@@ -15,7 +15,7 @@ Android 13+ · GPL-3.0 · bring your own ComfyUI server
 - **Images**: text to image and image to image on two tabs; editing and inpainting with a brush and feather control; up to 5 LoRAs per chain, strength -100 to 100
 - **Video**: text to video, image to video, video to video on three tabs; separate high-noise and low-noise chains; source video up to 100 MB
 - **H3 workspace**: 4 bundled templates, 4 modes that switch with the material you drop in; first frame, last frame, up to 9 references and 3 audio tracks; relay takes (needs the companion plugin), auto-written last-frame declaration, second-pass refinement, presets, resumable jobs
-- **Burst projects**: one chain split into segments that continue each other; public assets are shared across the chain and detach as soon as you edit a cell; the previous tail frame takes over, or upload the previous video and its last frame is used; every segment is submitted as a full graph, so models and sampler values really apply
+- **Burst projects**: one chain split into segments that continue each other; public assets are shared across the chain and detach as soon as you edit a cell; the previous tail frame takes over, or upload the previous video and its last frame is used; every segment is submitted as a full graph, so models and sampler values really apply; needs the server plugin
 - **Prompt tools**: 2625 words across 39 categories, split into SFW and NSFW libraries (SFW is 1518 words across 41 categories); four-act story composer with 4 cast sizes; optional rewrite by an external model
 - **Visible progress**: a status lamp that shows connection and model inventory at a glance, a progress bar that reports the stage and elapsed time, and a sampling preview that plays as an animation — stop the moment it looks wrong
 - **Keeps and hides**: the gallery cache survives a server restart (5 GB default cap), any result can be hidden with one tap, and memory-only mode leaves nothing on disk
@@ -64,19 +64,25 @@ Step 1 and step 3 of the same run. The frame resolves out of noise while the tit
 
 The tag composer on the SFW library (41 entries, 1518 words), the story composer, the NSFW library with its reinforcement switches, and the gallery filtered by type.
 
-### Burst project editor
+### Burst workspace
 
 <p align="center">
-  <img src="screenshots/12-burst-project.jpg" width="230" />
-  <img src="screenshots/13-burst-segment.jpg" width="230" />
-  <img src="screenshots/14-burst-defaults.jpg" width="230" />
+  <img src="screenshots/15-burst-workspace.jpg" width="180" />
+  <img src="screenshots/12-burst-project.jpg" width="180" />
+  <img src="screenshots/13-burst-segment.jpg" width="180" />
+  <img src="screenshots/14-burst-defaults.jpg" width="180" />
 </p>
 
-One chain is one clip. The top row holds public assets shared by the whole chain (order is the number, nine at most; replacing one updates every segment that uses it), and the cards below are the segments. Each segment keeps only what actually differs: prompt, duration, handover, its own references and its own LoRA.
+Break one long clip into several segments: create a project, set the parameters the whole chain shares once, then fill in each segment and submit the chain in one go.
 
-A segment is capped at 15 seconds and the value is corrected on the spot. From the second segment on, duration and handover sit on one row, and the last cell is the previous tail frame — if you would rather not wait for the automatic take-over, upload the previous video and the last frame is extracted as the handover reference.
+- **A project is a clip**: its own asset library, segments, reference slots and default parameters; drafts save themselves so you can stop and come back
+- **Shared assets across the chain**: nine at most, order is the number; replace one file and every segment using it follows; edit a single segment and it detaches
+- **A segment holds only what differs**: prompt, duration (1–15 s), handover, its own references and its own LoRA
+- **Two ways to continue**: take the previous tail frame, or upload the previous video and its last frame is extracted
+- **Full-graph submission**: each segment is rendered into a complete workflow graph, so models, LoRA and sampler values really apply instead of only numbers being sent
+- **Task management**: progress and results live in Burst tasks, where a chain can be paused, resumed or stopped
 
-Ratio, megapixels, steps, models, the second-pass Turbo block and the sampling settings each get their own card, shared by the whole chain. On submit every segment renders a full workflow graph, so models, LoRA and sampler values really do reach the graph instead of only numbers being sent.
+> **Needs the server plugin.** Burst is not a phone-only feature: the server must run [ComfyUI H3 Relay](https://github.com/mohuaji96/ComfyUI-H3Relay) 1.1.0 or newer. Without it, or with an older version, the burst entry in the app refuses to open and says why. See [Companion plugin](#companion-plugin-relay-needs-it).
 
 ---
 
@@ -88,7 +94,7 @@ A dedicated tab for MiniMax H3 work, from the first idea to a finished clip.
 
 **Material slots.** First frame, last frame, up to 9 references and up to 3 independent audio tracks. A reference can be disabled without being deleted, which makes it easy to try several compositions in turn. Audio can be reordered, replaced or removed track by track. Everything is numbered in submission order, matching the image references in the prompt.
 
-**Relay takes.** Add to chain stacks up segments, and Start chain hands the whole chain to the server in one go; it then runs them in order, taking each segment's last frame onto the front of the next. Once it is out there, a locked screen or a closed app changes nothing — progress lives in the queue drawer, where you can also pause, resume or stop. Up to 48 segments. Needs the companion server plugin, see [below](#companion-plugin-relay-needs-it).
+**Burst chains.** Split a long clip into segments that continue each other, up to 48. A segment can take the previous tail frame, or you upload the previous video and its last frame is extracted as the handover reference. The whole chain is submitted at once and the server runs it segment by segment, so a locked screen or a closed app changes nothing. Progress lives in the queue drawer, where you can pause, resume or stop. **Needs the companion server plugin**, see [below](#companion-plugin-relay-needs-it).
 
 **Auto-written last-frame declaration.** When you continue from a previous clip, the model has to know that the first image is the last frame of the previous segment, or it redraws the scene from scratch. The app can insert that sentence at the top of the prompt, checks for an existing one first (so it will not write a duplicate if you already did it by hand), and can take it back with one tap. If the prompt already declares a different picture number, it refuses to write and tells you to fix the prompt first.
 
