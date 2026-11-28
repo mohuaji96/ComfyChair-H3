@@ -5,6 +5,7 @@ package sh.hnet.comfychair.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,9 +19,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -33,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,10 +44,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.BuildConfig
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.storage.TagLibraryStore
 import sh.hnet.comfychair.ui.components.WhatsNew
 import sh.hnet.comfychair.ui.components.settings.SettingsGroup
@@ -52,8 +62,10 @@ import sh.hnet.comfychair.ui.components.settings.SettingsNavigationRow
 import sh.hnet.comfychair.ui.components.settings.SettingsPage
 import sh.hnet.comfychair.ui.components.settings.SettingsSwitchRow
 import sh.hnet.comfychair.update.UpdateCenter
+import sh.hnet.comfychair.update.UpdateChecker
 import sh.hnet.comfychair.update.UpdateInfo
 import sh.hnet.comfychair.update.UpdateState
+import sh.hnet.comfychair.workflow.H3RelayClient
 
 @Composable
 fun AboutSettingsScreen(
@@ -77,6 +89,44 @@ fun AboutSettingsScreen(
     var autoCheck by remember { mutableStateOf(UpdateCenter.isEnabled(context)) }
     var updateSheet by remember { mutableStateOf<UpdateInfo?>(null) }
     LaunchedEffect(Unit) { UpdateCenter.restore(context) }
+
+    val scope = rememberCoroutineScope()
+    var relayInfo by remember { mutableStateOf<H3RelayClient.Info?>(null) }
+    var relayLatestTag by remember { mutableStateOf<String?>(null) }
+    var isCheckingRelay by remember { mutableStateOf(false) }
+    var showRelayDialog by remember { mutableStateOf(false) }
+
+    fun refreshRelayStatus() {
+        val live = ConnectionManager.clientOrNull ?: return
+        isCheckingRelay = true
+        scope.launch(Dispatchers.IO) {
+            val found = H3RelayClient.info(live)
+            val latest = runCatching { UpdateChecker().fetchRelayLatest().tag }.getOrNull()
+            withContext(Dispatchers.Main) {
+                relayInfo = found
+                relayLatestTag = latest
+                isCheckingRelay = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val live = ConnectionManager.clientOrNull ?: return@LaunchedEffect
+        scope.launch(Dispatchers.IO) {
+            val found = H3RelayClient.info(live)
+            withContext(Dispatchers.Main) {
+                relayInfo = found
+            }
+        }
+    }
+
+    val relayStatusText = when {
+        ConnectionManager.clientOrNull == null -> stringResource(R.string.h3_relay_status_offline)
+        relayInfo == null -> stringResource(R.string.h3_relay_status_not_installed)
+        H3RelayClient.atLeast(relayInfo!!.version, H3RelayClient.MIN_VERSION) ->
+            stringResource(R.string.h3_relay_status_installed, relayInfo!!.version)
+        else -> stringResource(R.string.h3_relay_probe_old, relayInfo!!.version, H3RelayClient.MIN_VERSION)
+    }
 
     val statusText = when (val current = updateState) {
         is UpdateState.Checking -> stringResource(R.string.value_update_checking)
@@ -194,7 +244,90 @@ fun AboutSettingsScreen(
                     onClick = { openLink("https://$SOURCE_ADDRESS") }
                 )
             }
+            row { shapes ->
+                SettingsNavigationRow(
+                    shapes = shapes,
+                    icon = Icons.Rounded.Extension,
+                    title = stringResource(R.string.title_about_relay_plugin),
+                    supporting = relayStatusText,
+                    onClick = {
+                        refreshRelayStatus()
+                        showRelayDialog = true
+                    }
+                )
+            }
         }
+    }
+
+    if (showRelayDialog) {
+        AlertDialog(
+            onDismissRequest = { showRelayDialog = false },
+            title = {
+                Text(
+                    stringResource(R.string.title_about_relay_plugin),
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        text = relayStatusText,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (relayInfo != null && H3RelayClient.atLeast(relayInfo!!.version, H3RelayClient.MIN_VERSION))
+                            MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error
+                    )
+
+                    relayLatestTag?.let { latest ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "GitHub 最新版本：$latest",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Text(
+                        stringResource(R.string.h3_relay_dialog_requirement),
+                        style = MaterialTheme.typography.bodyMedium,
+                        lineHeight = 20.sp
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    Text(
+                        stringResource(R.string.h3_relay_help),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 18.sp
+                    )
+                }
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            openLink("https://github.com/mohuaji96/ComfyUI-H3Relay")
+                        }
+                    ) {
+                        Text(stringResource(R.string.h3_relay_dialog_open_repo))
+                    }
+                    Button(
+                        onClick = { refreshRelayStatus() },
+                        enabled = !isCheckingRelay && ConnectionManager.clientOrNull != null
+                    ) {
+                        Text(if (isCheckingRelay) "检测中…" else stringResource(R.string.h3_relay_dialog_recheck))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRelayDialog = false }) {
+                    Text(stringResource(R.string.h3_got_it))
+                }
+            }
+        )
     }
 
     updateSheet?.let { info ->

@@ -1,0 +1,11 @@
+v0.9.8.8382.635-h3
+Updates:
+- Overview: segments, project assets and total duration at a glance
+- Durations in seconds, or minutes and seconds past a minute
+- Total duration on each project card
+- A missing plugin says absent, too old or offline, and links the repo
+- Settings > About: a Relay plugin row with version, latest and re-check
+- "Server" now reads ComfyUI
+Fixes:
+- Back in the burst workspace goes back one level, not to the studio
+- Back from the task list returns to the project list

@@ -46,9 +46,34 @@ class UpdateChecker(private val client: OkHttpClient = defaultClient()) {
         }
     }
 
+    fun fetchRelayLatest(): UpdateInfo {
+        val request = Request.Builder()
+            .url(RELAY_RELEASES_LATEST)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", USER_AGENT)
+            .build()
+        client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+            val json = JSONObject(body)
+            val tag = json.optString("tag_name").trim()
+            if (tag.isEmpty()) throw IllegalStateException("no tag_name")
+            return UpdateInfo(
+                tag = tag,
+                versionName = tag.removePrefix("v"),
+                versionCode = null,
+                notes = json.optString("body").trim(),
+                pageUrl = json.optString("html_url").trim()
+            )
+        }
+    }
+
     companion object {
         const val RELEASES_LATEST =
             "https://api.github.com/repos/mohuaji96/ComfyChair-H3/releases/latest"
+
+        const val RELAY_RELEASES_LATEST =
+            "https://api.github.com/repos/mohuaji96/ComfyUI-H3Relay/releases/latest"
 
         private const val USER_AGENT = "ComfyChairH3"
 

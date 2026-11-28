@@ -239,7 +239,7 @@ fun H3PanelTile(
     icon: String = "",
     selected: Boolean = false,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    onClick: (() -> Unit)? = null
 ) {
     Column(
         modifier
@@ -254,7 +254,10 @@ fun H3PanelTile(
                 else MaterialTheme.colorScheme.outlineVariant,
                 RoundedCornerShape(12.dp)
             )
-            .clickable(onClick = onClick)
+            .then(
+                if (onClick != null) Modifier.clickable(onClick = onClick)
+                else Modifier
+            )
             .padding(horizontal = 10.dp, vertical = 9.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

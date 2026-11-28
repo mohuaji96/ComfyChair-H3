@@ -379,7 +379,7 @@ private fun ProjectDraftCard(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = project.name.ifBlank { "未命名连拍项目" },
+                        text = project.name.ifBlank { stringResource(R.string.h3_burst_new_project_name) },
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -393,7 +393,7 @@ private fun ProjectDraftCard(
                     )
                 }
                 BurstStatusBadge(
-                    text = "草稿",
+                    text = stringResource(R.string.h3_burst_badge_draft),
                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -401,8 +401,17 @@ private fun ProjectDraftCard(
 
             Spacer(Modifier.height(10.dp))
 
+            val isZh = Locale.getDefault().language.startsWith("zh")
+            val totalSeconds = project.segments.sumOf { it.durationSeconds }
+            val totalDurationText = formatBurstDuration(totalSeconds, isZh)
+
             Text(
-                text = "${project.segments.size} 个分段 · ${project.publicAssetIds.size} 张公共素材",
+                text = stringResource(
+                    R.string.h3_burst_project_stats,
+                    project.segments.size,
+                    project.publicAssetIds.size,
+                    totalDurationText
+                ),
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

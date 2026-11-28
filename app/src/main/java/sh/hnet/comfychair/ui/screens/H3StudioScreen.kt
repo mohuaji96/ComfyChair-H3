@@ -1,6 +1,7 @@
 package sh.hnet.comfychair.ui.screens
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
@@ -2225,41 +2226,101 @@ fun H3StudioContent(
         }
 
 
-        if (showRelayHelp) AlertDialog(
-            onDismissRequest = { showRelayHelp = false },
-            title = { Text(stringResource(R.string.h3_relay_title)) },
-            text = {
-                // Which plugin answered, said in the dialog rather than in a toast that is gone
-                // before it can be read. A chain is refused at the server when the plugin is
-                // too old for it, so the version belongs where the install steps are.
-                var probe by remember { mutableStateOf<H3RelayClient.Info?>(null) }
-                LaunchedEffect(Unit) {
-                    val live = ConnectionManager.clientOrNull ?: return@LaunchedEffect
+        if (showRelayHelp) {
+            var probe by remember { mutableStateOf<H3RelayClient.Info?>(null) }
+            var isChecking by remember { mutableStateOf(false) }
+
+            fun doProbe() {
+                val live = ConnectionManager.clientOrNull ?: return
+                isChecking = true
+                scope.launch {
                     val found = H3RelayClient.info(live)
-                    if (live === ConnectionManager.clientOrNull) probe = found
+                    main.post {
+                        probe = found
+                        relayProbe = found
+                        H3RelayState.remember(ConnectionManager.currentServerId, found)
+                        isChecking = false
+                        if (found != null && H3RelayClient.atLeast(found.version, H3RelayClient.MIN_VERSION)) {
+                            showRelayHelp = false
+                            burstModalScreen = BurstScreen.Center
+                        }
+                    }
                 }
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(stringResource(R.string.h3_relay_help))
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        when {
-                            ConnectionManager.clientOrNull == null -> stringResource(R.string.h3_relay_probe_offline)
-                            probe == null -> stringResource(R.string.h3_relay_probe_missing)
-                            H3RelayClient.atLeast(probe!!.version, H3RelayClient.GRAPH_MIN_VERSION) ->
-                                stringResource(R.string.h3_relay_probe_graph, probe!!.version)
-                            else -> stringResource(
-                                R.string.h3_relay_probe_old, probe!!.version, H3RelayClient.GRAPH_MIN_VERSION
-                            )
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showRelayHelp = false }) { Text(stringResource(R.string.h3_got_it)) }
             }
-        )
+
+            LaunchedEffect(Unit) {
+                val live = ConnectionManager.clientOrNull ?: return@LaunchedEffect
+                val found = H3RelayClient.info(live)
+                if (live === ConnectionManager.clientOrNull) probe = found
+            }
+
+            AlertDialog(
+                onDismissRequest = { showRelayHelp = false },
+                title = { Text(stringResource(R.string.h3_relay_title), fontWeight = FontWeight.SemiBold) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        val statusDesc = when {
+                            ConnectionManager.clientOrNull == null -> stringResource(R.string.h3_relay_status_offline)
+                            probe == null -> stringResource(R.string.h3_relay_status_not_installed)
+                            H3RelayClient.atLeast(probe!!.version, H3RelayClient.MIN_VERSION) ->
+                                stringResource(R.string.h3_relay_status_installed, probe!!.version)
+                            else -> stringResource(R.string.h3_relay_probe_old, probe!!.version, H3RelayClient.MIN_VERSION)
+                        }
+                        Text(
+                            text = statusDesc,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (probe != null && H3RelayClient.atLeast(probe!!.version, H3RelayClient.MIN_VERSION))
+                                LocalSemanticColors.current.success
+                            else MaterialTheme.colorScheme.error
+                        )
+
+                        Spacer(Modifier.height(10.dp))
+
+                        Text(
+                            stringResource(R.string.h3_relay_dialog_requirement),
+                            style = MaterialTheme.typography.bodyMedium,
+                            lineHeight = 20.sp
+                        )
+
+                        Spacer(Modifier.height(12.dp))
+
+                        Text(
+                            stringResource(R.string.h3_relay_help),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 18.sp
+                        )
+                    }
+                },
+                confirmButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://github.com/mohuaji96/ComfyUI-H3Relay")
+                                        )
+                                    )
+                                }
+                            }
+                        ) {
+                            Text(stringResource(R.string.h3_relay_dialog_open_repo))
+                        }
+                        Button(
+                            onClick = { doProbe() },
+                            enabled = !isChecking && ConnectionManager.clientOrNull != null
+                        ) {
+                            Text(if (isChecking) "检测中…" else stringResource(R.string.h3_relay_dialog_recheck))
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showRelayHelp = false }) { Text(stringResource(R.string.h3_got_it)) }
+                }
+            )
+        }
         if (showDeclareHelp) AlertDialog(
             onDismissRequest = { showDeclareHelp = false },
             title = { Text(stringResource(R.string.h3_declare_title)) },
@@ -4418,9 +4479,11 @@ private fun H3ContinuationSlot(
                         }
                     }
                     Text(
-                        text = stringResource(R.string.h3_burst_entry_sub),
+                        text = if (!pluginOk) stringResource(R.string.h3_burst_entry_no_plugin)
+                               else stringResource(R.string.h3_burst_entry_sub),
                         style = noteStyle,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                        color = if (!pluginOk) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
                     )
                     Text(
                         text = stringResource(R.string.h3_burst_entry_note),

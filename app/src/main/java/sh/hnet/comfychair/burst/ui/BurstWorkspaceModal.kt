@@ -101,7 +101,7 @@ fun BurstWorkspaceModal(
     }
 
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { navigateBack() },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false
@@ -190,7 +190,7 @@ fun BurstWorkspaceModal(
                             onSubmitProject = { toSubmit ->
                                 val client = ConnectionManager.clientOrNull
                                 if (client == null) {
-                                    Toast.makeText(context, "未连接到 ComfyUI 服务器", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "未连接到 ComfyUI", Toast.LENGTH_SHORT).show()
                                     return@BurstProjectEditorScreen
                                 }
                                 scope.launch {
@@ -205,7 +205,9 @@ fun BurstWorkspaceModal(
                                     if (result.isSuccess) {
                                         Toast.makeText(context, "连拍任务提交成功", Toast.LENGTH_SHORT).show()
                                         refreshTasks()
-                                        navigateTo(BurstScreen.TaskManager)
+                                        val baseStack = if (screenStack.isNotEmpty()) screenStack.dropLast(1) else emptyList()
+                                        screenStack = baseStack + BurstScreen.TaskManager
+                                        currentScreen = BurstScreen.TaskManager
                                     } else {
                                         val err = result.exceptionOrNull()?.message ?: "提交失败"
                                         Toast.makeText(context, err, Toast.LENGTH_LONG).show()

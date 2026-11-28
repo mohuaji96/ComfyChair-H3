@@ -98,6 +98,7 @@ import sh.hnet.comfychair.WorkflowManager
 import sh.hnet.comfychair.util.H3Frame
 import sh.hnet.comfychair.workflow.H3Seed
 import sh.hnet.comfychair.ui.components.H3ParamChip
+import java.util.Locale
 import sh.hnet.comfychair.ui.components.H3SeedField
 import android.graphics.BitmapFactory
 import androidx.compose.material3.CircularProgressIndicator
@@ -1235,23 +1236,36 @@ fun BurstProjectEditorScreen(
                 }
             }
 
-            // Card 6: 项目概览
+            // Card 6: 项目概览（三格紧凑卡片，与项目默认参数同一套 H3PanelTile）
             item {
+                val isZh = Locale.getDefault().language.startsWith("zh")
+                val totalSeconds = project.segments.sumOf { it.durationSeconds }
+                val totalDurationText = formatBurstDuration(totalSeconds, isZh)
+
                 EditorCard(title = stringResource(R.string.h3_burst_overview_title)) {
-                    OverviewRow(
-                        stringResource(R.string.h3_burst_overview_public),
-                        "${project.publicAssetIds.size}"
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OverviewRow(
-                        stringResource(R.string.h3_burst_overview_segments),
-                        "${project.segments.size}"
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OverviewRow(
-                        stringResource(R.string.h3_burst_overview_loras),
-                        "${project.loras.size + project.segments.sumOf { it.loras.size }}"
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        H3PanelTile(
+                            label = stringResource(R.string.h3_burst_overview_segments),
+                            value = "${project.segments.size}",
+                            icon = "▶",
+                            modifier = Modifier.weight(1f)
+                        )
+                        H3PanelTile(
+                            label = stringResource(R.string.h3_burst_overview_assets),
+                            value = "${project.publicAssetIds.size}",
+                            icon = "◫",
+                            modifier = Modifier.weight(1f)
+                        )
+                        H3PanelTile(
+                            label = stringResource(R.string.h3_burst_overview_total_duration),
+                            value = totalDurationText,
+                            icon = "⏱",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
 
@@ -1556,17 +1570,6 @@ private fun ExtraModelField(
         onValueChange = { onValueChange(ref.key, it) },
         modifier = Modifier.fillMaxWidth()
     )
-}
-
-@Composable
-private fun OverviewRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-    }
 }
 
 @Composable

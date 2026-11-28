@@ -18,13 +18,33 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import sh.hnet.comfychair.R
 import java.io.File
+
+/**
+ * 格式化连拍总时长：
+ * 小于 60 秒显示为 `${s}s`；
+ * 超过或等于 60 秒换算为 `${m}分${s}秒`（若整分且秒数为0，显示 `${m}分`）。
+ * 英文环境下对应为 `${s}s` 与 `${m}m ${s}s`。
+ */
+fun formatBurstDuration(totalSeconds: Int, isZh: Boolean = true): String {
+    if (totalSeconds <= 0) return if (isZh) "0s" else "0s"
+    if (totalSeconds < 60) return "${totalSeconds}s"
+    val m = totalSeconds / 60
+    val s = totalSeconds % 60
+    return if (isZh) {
+        if (s == 0) "${m}分" else "${m}分${s}秒"
+    } else {
+        if (s == 0) "${m}m" else "${m}m ${s}s"
+    }
+}
 
 /**
  * 连拍工作区通用 UI 组件
@@ -143,7 +163,7 @@ fun BurstConfirmDialog(
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.h3_cancel))
             }
         }
     )
@@ -182,7 +202,7 @@ fun BurstInputDialog(
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.h3_cancel))
             }
         }
     )
