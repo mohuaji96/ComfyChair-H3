@@ -1,0 +1,13 @@
+v0.9.8.8382.633-h3
+Updates:
+- Batch apply: pick segments, select all or none
+- Segment duration capped at 15 s
+- Duration and handover sit on one row, equal height
+- Upload a previous video; its last frame joins the chain
+- Only reference-image workflows are listed
+- Turbo workflows get a second-pass card
+- Sampling settings share the studio's compact fields
+- Random seed in common params, same as studio
+Fixes:
+- Segment images survive reopening
+- Overview: public assets in one row

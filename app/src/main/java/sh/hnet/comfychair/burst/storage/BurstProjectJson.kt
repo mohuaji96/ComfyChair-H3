@@ -1,0 +1,334 @@
+package sh.hnet.comfychair.burst.storage
+
+import org.json.JSONArray
+import org.json.JSONObject
+import sh.hnet.comfychair.burst.model.*
+
+object BurstProjectJson {
+
+    fun serializeProject(project: BurstProject): String {
+        val root = JSONObject().apply {
+            put("id", project.id)
+            put("name", project.name)
+            put("workflowId", project.workflowId)
+            put("createdAt", project.createdAt)
+            put("updatedAt", project.updatedAt)
+            put("archived", project.archived)
+            project.coverAssetId?.let { put("coverAssetId", it) }
+
+            val def = JSONObject().apply {
+                put("durationSeconds", project.defaultParams.durationSeconds)
+                put("steps", project.defaultParams.steps)
+                put("aspect", project.defaultParams.aspect)
+                put("resolution", project.defaultParams.resolution)
+            }
+            put("defaultParams", def)
+
+            val assetsArr = JSONArray()
+            project.assets.forEach { asset ->
+                assetsArr.put(JSONObject().apply {
+                    put("id", asset.id)
+                    put("localUri", asset.localUri)
+                    put("fileName", asset.fileName)
+                    asset.serverFileName?.let { put("serverFileName", it) }
+                    put("addedAt", asset.addedAt)
+                })
+            }
+            put("assets", assetsArr)
+
+            val slotsArr = JSONArray()
+            project.slots.forEach { slot ->
+                slotsArr.put(JSONObject().apply {
+                    put("slotIndex", slot.slotIndex)
+                    slot.assetId?.let { put("assetId", it) }
+                    put("isAutoTailSlot", slot.isAutoTailSlot)
+                })
+            }
+            put("slots", slotsArr)
+
+            val publicArr = JSONArray()
+            project.publicAssetIds.forEach { publicArr.put(it) }
+            put("publicAssetIds", publicArr)
+
+            val extrasObj = JSONObject()
+            project.extras.forEach { (k, v) -> extrasObj.put(k, v) }
+            put("extras", extrasObj)
+
+            val projectLorasArr = JSONArray()
+            project.loras.forEach { lora ->
+                projectLorasArr.put(JSONObject().apply {
+                    put("id", lora.id)
+                    put("modelName", lora.modelName)
+                    put("weight", lora.weight.toDouble())
+                })
+            }
+            put("loras", projectLorasArr)
+
+            val segsArr = JSONArray()
+            project.segments.forEach { seg ->
+                segsArr.put(JSONObject().apply {
+                    put("id", seg.id)
+                    put("name", seg.name)
+                    put("prompt", seg.prompt)
+                    put("durationSeconds", seg.durationSeconds)
+                    put("steps", seg.steps)
+                    put("aspect", seg.aspect)
+                    put("resolution", seg.resolution)
+                    put("continuationMode", seg.continuationMode.wire)
+                    seg.manualVideoUri?.let { put("manualVideoUri", it) }
+
+                    put("usePublicAssets", seg.usePublicAssets)
+                    val ownAssetsArr = JSONArray()
+                    seg.ownAssetIds.forEach { ownAssetsArr.put(it) }
+                    put("ownAssetIds", ownAssetsArr)
+
+                    val lorasArr = JSONArray()
+                    seg.loras.forEach { lora ->
+                        lorasArr.put(JSONObject().apply {
+                            put("id", lora.id)
+                            put("modelName", lora.modelName)
+                            put("weight", lora.weight.toDouble())
+                        })
+                    }
+                    put("loras", lorasArr)
+                })
+            }
+            put("segments", segsArr)
+        }
+        return root.toString(2)
+    }
+
+    fun parseProject(jsonText: String): BurstProject {
+        val root = JSONObject(jsonText)
+        val id = root.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
+        val name = root.optString("name", "未命名连拍项目")
+        val workflowId = root.optString("workflowId")
+        val createdAt = root.optLong("createdAt", System.currentTimeMillis())
+        val updatedAt = root.optLong("updatedAt", createdAt)
+        val archived = root.optBoolean("archived", false)
+        val coverAssetId = root.optString("coverAssetId").takeIf { it.isNotBlank() }
+
+        val defObj = root.optJSONObject("defaultParams")
+        val defaultParams = BurstDefaultParams(
+            durationSeconds = defObj?.optInt("durationSeconds", 10) ?: 10,
+            steps = defObj?.optInt("steps", 20) ?: 20,
+            aspect = defObj?.optString("aspect", "16:9") ?: "16:9",
+            resolution = defObj?.optString("resolution", "0.4 MP") ?: "0.4 MP"
+        )
+
+        val assets = mutableListOf<BurstAsset>()
+        val assetsArr = root.optJSONArray("assets")
+        if (assetsArr != null) {
+            for (i in 0 until assetsArr.length()) {
+                val item = assetsArr.optJSONObject(i) ?: continue
+                assets.add(
+                    BurstAsset(
+                        id = item.optString("id"),
+                        localUri = item.optString("localUri"),
+                        fileName = item.optString("fileName"),
+                        serverFileName = item.optString("serverFileName").takeIf { it.isNotBlank() },
+                        addedAt = item.optLong("addedAt", System.currentTimeMillis())
+                    )
+                )
+            }
+        }
+
+        val slots = mutableListOf<BurstSlot>()
+        val slotsArr = root.optJSONArray("slots")
+        if (slotsArr != null) {
+            for (i in 0 until slotsArr.length()) {
+                val item = slotsArr.optJSONObject(i) ?: continue
+                slots.add(
+                    BurstSlot(
+                        slotIndex = item.optInt("slotIndex", i + 1),
+                        assetId = item.optString("assetId").takeIf { it.isNotBlank() },
+                        isAutoTailSlot = item.optBoolean("isAutoTailSlot", false)
+                    )
+                )
+            }
+        }
+
+        val publicAssetIds = mutableListOf<String>()
+        val publicArr = root.optJSONArray("publicAssetIds")
+        if (publicArr != null) {
+            for (i in 0 until publicArr.length()) {
+                publicArr.optString(i).takeIf { it.isNotBlank() }?.let { publicAssetIds.add(it) }
+            }
+        }
+        // 老项目只有槽位表：按槽位顺序折成公共素材，读一次就够，之后一律以 publicAssetIds 为准。
+        if (publicAssetIds.isEmpty()) {
+            slots.sortedBy { it.slotIndex }.forEach { slot ->
+                slot.assetId?.let { publicAssetIds.add(it) }
+            }
+        }
+
+        val extras = LinkedHashMap<String, String>()
+        root.optJSONObject("extras")?.let { obj ->
+            obj.keys().forEach { key -> extras[key] = obj.optString(key) }
+        }
+
+        val projectLoras = mutableListOf<BurstLoRA>()
+        root.optJSONArray("loras")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                projectLoras.add(
+                    BurstLoRA(
+                        id = obj.optString("id"),
+                        modelName = obj.optString("modelName"),
+                        weight = obj.optDouble("weight", 1.0).toFloat()
+                    )
+                )
+            }
+        }
+
+        val segments = mutableListOf<BurstSegment>()
+        val segsArr = root.optJSONArray("segments")
+        if (segsArr != null) {
+            for (i in 0 until segsArr.length()) {
+                val item = segsArr.optJSONObject(i) ?: continue
+                val refAssets = mutableSetOf<String>()
+                val refAssetsArr = item.optJSONArray("referencedAssetIds")
+                if (refAssetsArr != null) {
+                    for (j in 0 until refAssetsArr.length()) {
+                        refAssets.add(refAssetsArr.optString(j))
+                    }
+                }
+
+                val loras = mutableListOf<BurstLoRA>()
+                val lorasArr = item.optJSONArray("loras")
+                if (lorasArr != null) {
+                    for (k in 0 until lorasArr.length()) {
+                        val loraObj = lorasArr.optJSONObject(k) ?: continue
+                        loras.add(
+                            BurstLoRA(
+                                id = loraObj.optString("id"),
+                                modelName = loraObj.optString("modelName"),
+                                weight = loraObj.optDouble("weight", 1.0).toFloat()
+                            )
+                        )
+                    }
+                }
+
+                segments.add(
+                    BurstSegment(
+                        id = item.optString("id"),
+                        name = item.optString("name", "分段 ${i + 1}"),
+                        prompt = item.optString("prompt", ""),
+                        durationSeconds = item.optInt("durationSeconds", defaultParams.durationSeconds),
+                        steps = item.optInt("steps", defaultParams.steps),
+                        aspect = item.optString("aspect", defaultParams.aspect),
+                        resolution = item.optString("resolution", defaultParams.resolution),
+                        continuationMode = ContinuationMode.fromWire(item.optString("continuationMode")),
+                        manualVideoUri = item.optString("manualVideoUri").takeIf { it.isNotBlank() },
+                        referencedAssetIds = refAssets,
+                        usePublicAssets = item.optBoolean("usePublicAssets", true),
+                        ownAssetIds = run {
+                            val own = mutableListOf<String>()
+                            item.optJSONArray("ownAssetIds")?.let { ownArr ->
+                                for (j in 0 until ownArr.length()) {
+                                    ownArr.optString(j).takeIf { it.isNotBlank() }?.let { own.add(it) }
+                                }
+                            }
+                            // 老项目没有 ownAssetIds，把当时勾选的素材当作本段自己的图。
+                            if (own.isEmpty() && !item.has("ownAssetIds")) {
+                                own.addAll(refAssets.sorted())
+                            }
+                            own
+                        },
+                        loras = loras
+                    )
+                )
+            }
+        }
+
+        return BurstProject(
+            id = id,
+            name = name,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+            workflowId = workflowId,
+            defaultParams = defaultParams,
+            assets = assets,
+            publicAssetIds = publicAssetIds,
+            extras = extras,
+            loras = projectLoras,
+            slots = slots,
+            segments = segments,
+            coverAssetId = coverAssetId,
+            archived = archived
+        )
+    }
+
+    fun serializeSummaries(summaries: List<BurstProjectSummary>): String {
+        val array = JSONArray()
+        summaries.forEach { s ->
+            array.put(JSONObject().apply {
+                put("id", s.id)
+                put("name", s.name)
+                put("updatedAt", s.updatedAt)
+                put("segmentCount", s.segmentCount)
+                put("assetCount", s.assetCount)
+                put("slotCount", s.slotCount)
+            })
+        }
+        return array.toString(2)
+    }
+
+    fun parseSummaries(jsonText: String): List<BurstProjectSummary> {
+        val list = mutableListOf<BurstProjectSummary>()
+        val array = JSONArray(jsonText)
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            list.add(
+                BurstProjectSummary(
+                    id = item.optString("id"),
+                    name = item.optString("name"),
+                    updatedAt = item.optLong("updatedAt"),
+                    segmentCount = item.optInt("segmentCount"),
+                    assetCount = item.optInt("assetCount"),
+                    slotCount = item.optInt("slotCount")
+                )
+            )
+        }
+        return list
+    }
+
+    fun serializeSnapshot(snapshot: BurstTaskSnapshot): String {
+        return JSONObject().apply {
+            put("id", snapshot.id)
+            put("taskId", snapshot.taskId)
+            put("name", snapshot.name)
+            put("projectName", snapshot.projectName)
+            put("projectId", snapshot.projectId)
+            put("createdAt", snapshot.createdAt)
+            put("submittedAt", snapshot.submittedAt)
+            put("templateId", snapshot.templateId)
+            put("totalSegments", snapshot.totalSegments)
+            put("currentSegment", snapshot.currentSegment)
+            put("progress", snapshot.progress)
+            put("status", snapshot.status)
+            snapshot.errorMessage?.let { put("errorMessage", it) }
+            put("rawChainPayload", snapshot.rawChainPayload)
+        }.toString(2)
+    }
+
+    fun parseSnapshot(jsonText: String): BurstTaskSnapshot {
+        val obj = JSONObject(jsonText)
+        val id = obj.optString("id").ifBlank { obj.optString("taskId") }
+        val name = obj.optString("name").ifBlank { obj.optString("projectName") }
+        return BurstTaskSnapshot(
+            id = id,
+            name = name,
+            projectId = obj.optString("projectId"),
+            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+            submittedAt = obj.optLong("submittedAt", System.currentTimeMillis()),
+            templateId = obj.optString("templateId"),
+            totalSegments = obj.optInt("totalSegments"),
+            currentSegment = obj.optInt("currentSegment", 1),
+            progress = obj.optInt("progress", 0),
+            status = obj.optString("status", "running"),
+            errorMessage = obj.optString("errorMessage").takeIf { it.isNotBlank() },
+            rawChainPayload = obj.optString("rawChainPayload")
+        )
+    }
+}

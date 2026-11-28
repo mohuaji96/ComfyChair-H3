@@ -1,0 +1,401 @@
+package sh.hnet.comfychair.burst.storage
+
+import android.content.Context
+import sh.hnet.comfychair.burst.model.*
+import sh.hnet.comfychair.storage.AtomicSwap
+import java.io.File
+import java.util.UUID
+
+/**
+ * 连拍多项目草稿持久化存储引擎。
+ *
+ * 目录规范：
+ * - 根目录：`filesDir/burst_projects/`
+ * - 索引文件：`projects_index.json`（存放快速加载的项目摘要列表）
+ * - 项目文件：`projects/<projectId>.json`（单项目完整持久化，AtomicSwap 防断电损坏）
+ */
+class BurstProjectStore(private val rootDir: File) {
+
+    constructor(context: Context) : this(File(context.filesDir, "burst_projects"))
+
+    init {
+        if (!rootDir.exists()) rootDir.mkdirs()
+    }
+
+    private val projectsDir = File(rootDir, "projects").apply { if (!exists()) mkdirs() }
+    private val indexFile = File(rootDir, "projects_index.json")
+
+    private val lock = Any()
+    private var cachedSummaries: MutableList<BurstProjectSummary>? = null
+
+    // ---- 列表与索引 -------------------------------------------------------------
+
+    fun listSummaries(): List<BurstProjectSummary> = synchronized(lock) {
+        cachedSummaries?.let { return it.toList() }
+        val summaries = if (indexFile.exists()) {
+            runCatching {
+                BurstProjectJson.parseSummaries(indexFile.readText(Charsets.UTF_8))
+            }.getOrDefault(emptyList())
+        } else {
+            rebuildIndexFromDisk()
+        }
+        val mutable = summaries.sortedByDescending { it.updatedAt }.toMutableList()
+        cachedSummaries = mutable
+        mutable.toList()
+    }
+
+    fun listProjects(): List<BurstProject> = synchronized(lock) {
+        listSummaries().mapNotNull { loadProject(it.id) }
+    }
+
+    private fun rebuildIndexFromDisk(): List<BurstProjectSummary> {
+        val files = projectsDir.listFiles { f -> f.extension == "json" } ?: return emptyList()
+        val list = mutableListOf<BurstProjectSummary>()
+        for (f in files) {
+            runCatching {
+                val proj = BurstProjectJson.parseProject(f.readText(Charsets.UTF_8))
+                list.add(proj.toSummary())
+            }
+        }
+        writeIndex(list)
+        return list
+    }
+
+    private fun writeIndex(list: List<BurstProjectSummary>) {
+        val temp = File(rootDir, "projects_index.json.tmp")
+        temp.writeText(BurstProjectJson.serializeSummaries(list), Charsets.UTF_8)
+        AtomicSwap.move(temp, indexFile)
+    }
+
+    // ---- 项目 CRUD --------------------------------------------------------------
+
+    /**
+     * 创建全新空白项目：
+     * 项目素材库、参考图槽位、视频分段均为空；不带入普通模式遗留数据。
+     */
+    fun createBlankProject(
+        name: String = "未命名连拍项目",
+        defaultParams: BurstDefaultParams = BurstDefaultParams(),
+        workflowId: String = ""
+    ): BurstProject = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        val project = BurstProject(
+            id = UUID.randomUUID().toString(),
+            name = name,
+            createdAt = now,
+            updatedAt = now,
+            workflowId = workflowId,
+            defaultParams = defaultParams,
+            assets = emptyList(),
+            publicAssetIds = emptyList(),
+            segments = emptyList()
+        )
+        saveProject(project)
+        project
+    }
+
+    fun loadProject(id: String): BurstProject? = synchronized(lock) {
+        val file = File(projectsDir, "$id.json")
+        if (!file.exists()) return null
+        runCatching {
+            BurstProjectJson.parseProject(file.readText(Charsets.UTF_8))
+        }.getOrNull()
+    }
+
+    fun saveProject(project: BurstProject) = synchronized(lock) {
+        val updated = project.copy(updatedAt = System.currentTimeMillis())
+        val target = File(projectsDir, "${updated.id}.json")
+        val temp = File(projectsDir, "${updated.id}.json.tmp")
+        temp.writeText(BurstProjectJson.serializeProject(updated), Charsets.UTF_8)
+        AtomicSwap.move(temp, target)
+
+        // 同步更新内存缓存与索引文件
+        val list = listSummaries().toMutableList()
+        val idx = list.indexOfFirst { it.id == updated.id }
+        val summary = updated.toSummary()
+        if (idx >= 0) {
+            list[idx] = summary
+        } else {
+            list.add(0, summary)
+        }
+        list.sortByDescending { it.updatedAt }
+        cachedSummaries = list
+        writeIndex(list)
+    }
+
+    fun deleteProject(id: String): Boolean = synchronized(lock) {
+        val file = File(projectsDir, "$id.json")
+        val deleted = if (file.exists()) file.delete() else false
+        val list = listSummaries().toMutableList()
+        val removed = list.removeAll { it.id == id }
+        if (removed) {
+            cachedSummaries = list
+            writeIndex(list)
+        }
+        deleted || removed
+    }
+
+    fun renameProject(id: String, newName: String): BurstProject? = synchronized(lock) {
+        val project = loadProject(id) ?: return null
+        val updated = project.copy(name = newName.trim().ifBlank { "未命名连拍项目" })
+        saveProject(updated)
+        updated
+    }
+
+    fun copyProject(id: String, newName: String? = null): BurstProject? = synchronized(lock) {
+        val original = loadProject(id) ?: return null
+        val now = System.currentTimeMillis()
+        val newId = UUID.randomUUID().toString()
+
+        // 素材深拷贝，换新素材 ID 并重新映射槽位和分段中的引用
+        val assetIdMap = original.assets.associate { it.id to UUID.randomUUID().toString() }
+        val newAssets = original.assets.map { asset ->
+            asset.copy(id = assetIdMap[asset.id] ?: UUID.randomUUID().toString(), addedAt = now)
+        }
+
+        val newPublicIds = original.publicAssetIds.mapNotNull { assetIdMap[it] }
+
+        val newSegments = original.segments.map { seg ->
+            seg.copy(
+                id = UUID.randomUUID().toString(),
+                ownAssetIds = seg.ownAssetIds.mapNotNull { assetIdMap[it] },
+                referencedAssetIds = seg.referencedAssetIds.mapNotNull { assetIdMap[it] }.toSet(),
+                loras = seg.loras.map { it.copy(id = UUID.randomUUID().toString()) }
+            )
+        }
+
+        val copied = original.copy(
+            id = newId,
+            name = newName ?: "${original.name} (副本)",
+            createdAt = now,
+            updatedAt = now,
+            assets = newAssets,
+            publicAssetIds = newPublicIds,
+            slots = emptyList(),
+            loras = original.loras.map { it.copy(id = UUID.randomUUID().toString()) },
+            segments = newSegments
+        )
+
+        saveProject(copied)
+        copied
+    }
+
+    fun duplicateProject(id: String, newName: String? = null): BurstProject? = copyProject(id, newName)
+
+    fun updateDefaultParams(id: String, params: BurstDefaultParams): BurstProject? = synchronized(lock) {
+        val project = loadProject(id) ?: return null
+        val updated = project.copy(defaultParams = params)
+        saveProject(updated)
+        updated
+    }
+
+    // ---- 公共素材 ---------------------------------------------------------------
+
+    /**
+     * 公共素材的名单就是顺序：下标 0 是 P1。超出 [capacity] 的部分截掉，避免画不出来的格子。
+     *
+     * 只动名单，不动文件：被截掉的图仍在 [BurstProject.assets] 里，已经脱离的分段照旧能读。
+     */
+    fun setPublicAssets(project: BurstProject, assetIds: List<String>, capacity: Int = 9): BurstProject {
+        val known = project.assets.map { it.id }.toSet()
+        val cleaned = assetIds.filter { it in known }.distinct().take(capacity.coerceAtLeast(0))
+        val updated = project.copy(publicAssetIds = cleaned)
+        saveProject(updated)
+        return updated
+    }
+
+    /**
+     * 从公共素材里去掉一张图。
+     *
+     * 分段仍可能引用它（脱离过的段、或本段自己加的），所以文件不删，只从公共名单移除。
+     */
+    fun detachPublicAsset(project: BurstProject, assetId: String): BurstProject {
+        val updated = project.copy(publicAssetIds = project.publicAssetIds - assetId)
+        saveProject(updated)
+        return updated
+    }
+
+    // ---- 素材库与引用维护 -------------------------------------------------------
+
+    fun addAsset(project: BurstProject, localUri: String, fileName: String): Pair<BurstProject, BurstAsset> {
+        val asset = BurstAsset(
+            id = UUID.randomUUID().toString(),
+            localUri = localUri,
+            fileName = fileName,
+            addedAt = System.currentTimeMillis()
+        )
+        val updated = project.copy(assets = project.assets + asset)
+        saveProject(updated)
+        return updated to asset
+    }
+
+    /**
+     * 替换素材：保持 assetId 不变，更新本地 URI 和文件名。
+     * 所有引用该素材的槽位和分段同步生效。
+     */
+    fun replaceAsset(
+        project: BurstProject,
+        assetId: String,
+        newLocalUri: String,
+        newFileName: String
+    ): BurstProject {
+        val updatedAssets = project.assets.map { asset ->
+            if (asset.id == assetId) {
+                asset.copy(
+                    localUri = newLocalUri,
+                    fileName = newFileName,
+                    serverFileName = null,
+                    addedAt = System.currentTimeMillis()
+                )
+            } else asset
+        }
+        val updated = project.copy(assets = updatedAssets)
+        saveProject(updated)
+        return updated
+    }
+
+    /**
+     * 检查素材被哪些公共位与分段引用。
+     */
+    fun checkAssetReferences(project: BurstProject, assetId: String): AssetReferences {
+        val positions = project.publicAssetIds.withIndex()
+            .filter { it.value == assetId }
+            .map { BurstSlot(slotIndex = it.index + 1, assetId = assetId) }
+        val refSegments = project.segments.filter {
+            it.ownAssetIds.contains(assetId) ||
+                (it.usePublicAssets && project.publicAssetIds.contains(assetId))
+        }
+        return AssetReferences(
+            assetId = assetId,
+            referencingSlots = positions,
+            referencingSegments = refSegments
+        )
+    }
+
+    /**
+     * 彻底删除素材：
+     * 1. 从项目素材库中移除；
+     * 2. 公共名单里的这一张去掉；
+     * 3. 各段自己的名单里也去掉；
+     * 4. 不删除分段本身。
+     */
+    fun removeAsset(project: BurstProject, assetId: String): BurstProject {
+        val updated = project.copy(
+            assets = project.assets.filter { it.id != assetId },
+            publicAssetIds = project.publicAssetIds - assetId,
+            segments = project.segments.map { seg ->
+                if (seg.ownAssetIds.contains(assetId) || seg.referencedAssetIds.contains(assetId)) {
+                    seg.copy(
+                        ownAssetIds = seg.ownAssetIds - assetId,
+                        referencedAssetIds = seg.referencedAssetIds - assetId
+                    )
+                } else seg
+            }
+        )
+        saveProject(updated)
+        return updated
+    }
+
+    // ---- 视频分段管理 -----------------------------------------------------------
+
+    /**
+     * 新增分段规则（任务书 3.5 严格要求）：
+     * 1. 继承上一段的视频参数（或首段继承项目默认参数）；
+     * 2. 继承上一段的公共素材引用；
+     * 3. 继承上一段的 LoRA 配置；
+     * 4. 提示词必须留空；
+     * 5. 分段名称自动递增（"分段 N"）；
+     * 6. 严禁复制上一段提示词。
+     */
+    fun addSegment(project: BurstProject): Pair<BurstProject, BurstSegment> {
+        val nextNumber = project.segments.size + 1
+        val lastSeg = project.segments.lastOrNull()
+
+        val segment = if (lastSeg != null) {
+            BurstSegment(
+                id = UUID.randomUUID().toString(),
+                name = "分段 $nextNumber",
+                prompt = "", // 提示词必须留空
+                durationSeconds = lastSeg.durationSeconds,
+                continuationMode = lastSeg.continuationMode,
+                manualVideoUri = null,
+                // 新建段默认跟随公共素材；自己加的图不继承，跟着上一段走的只有时长、衔接与 LoRA。
+                usePublicAssets = true,
+                ownAssetIds = emptyList(),
+                loras = lastSeg.loras.map { it.copy(id = UUID.randomUUID().toString()) }
+            )
+        } else {
+            BurstSegment(
+                id = UUID.randomUUID().toString(),
+                name = "分段 $nextNumber",
+                prompt = "",
+                durationSeconds = project.defaultParams.durationSeconds,
+                continuationMode = ContinuationMode.AUTO_TAIL,
+                manualVideoUri = null,
+                usePublicAssets = true,
+                ownAssetIds = emptyList(),
+                loras = emptyList()
+            )
+        }
+
+        val updated = project.copy(segments = project.segments + segment)
+        saveProject(updated)
+        return updated to segment
+    }
+
+    fun updateSegment(project: BurstProject, segment: BurstSegment): BurstProject {
+        val updatedSegs = project.segments.map { if (it.id == segment.id) segment else it }
+        val updated = project.copy(segments = updatedSegs)
+        saveProject(updated)
+        return updated
+    }
+
+    fun removeSegment(project: BurstProject, segmentId: String): BurstProject {
+        val updatedSegs = project.segments.filter { it.id != segmentId }
+        val updated = project.copy(segments = updatedSegs)
+        saveProject(updated)
+        return updated
+    }
+
+    fun reorderSegments(project: BurstProject, fromIndex: Int, toIndex: Int): BurstProject {
+        if (fromIndex !in project.segments.indices || toIndex !in project.segments.indices) return project
+        val mutable = project.segments.toMutableList()
+        val item = mutable.removeAt(fromIndex)
+        mutable.add(toIndex, item)
+        val updated = project.copy(segments = mutable)
+        saveProject(updated)
+        return updated
+    }
+
+    /**
+     * 素材批量应用（任务书 3.6）：
+     * 多选分段并一次性应用所选素材，只修改目标分段，不影响其他分段。
+     */
+    fun batchApplyAssets(
+        project: BurstProject,
+        targetSegmentIds: Set<String>,
+        assetIds: Set<String>
+    ): BurstProject {
+        val updatedSegs = project.segments.map { seg ->
+            if (seg.id in targetSegmentIds) {
+                // 批量塞图等于自己动手改了这一格，跟随关系随之断开，当前名单就地留下。
+                seg.copy(
+                    ownAssetIds = (seg.ownAssetIds + assetIds).distinct(),
+                    usePublicAssets = false
+                )
+            } else seg
+        }
+        val updated = project.copy(segments = updatedSegs)
+        saveProject(updated)
+        return updated
+    }
+
+    private fun BurstProject.toSummary() = BurstProjectSummary(
+        id = id,
+        name = name,
+        updatedAt = updatedAt,
+        segmentCount = segments.size,
+        assetCount = assets.size,
+        slotCount = publicAssetIds.size
+    )
+}

@@ -15,6 +15,7 @@ Android 13+ · GPL-3.0 · bring your own ComfyUI server
 - **Images**: text to image and image to image on two tabs; editing and inpainting with a brush and feather control; up to 5 LoRAs per chain, strength -100 to 100
 - **Video**: text to video, image to video, video to video on three tabs; separate high-noise and low-noise chains; source video up to 100 MB
 - **H3 workspace**: 4 bundled templates, 4 modes that switch with the material you drop in; first frame, last frame, up to 9 references and 3 audio tracks; relay takes (needs the companion plugin), auto-written last-frame declaration, second-pass refinement, presets, resumable jobs
+- **Burst projects**: one chain split into segments that continue each other; public assets are shared across the chain and detach as soon as you edit a cell; the previous tail frame takes over, or upload the previous video and its last frame is used; every segment is submitted as a full graph, so models and sampler values really apply
 - **Prompt tools**: 2625 words across 39 categories, split into SFW and NSFW libraries (SFW is 1518 words across 41 categories); four-act story composer with 4 cast sizes; optional rewrite by an external model
 - **Visible progress**: a status lamp that shows connection and model inventory at a glance, a progress bar that reports the stage and elapsed time, and a sampling preview that plays as an animation — stop the moment it looks wrong
 - **Keeps and hides**: the gallery cache survives a server restart (5 GB default cap), any result can be hidden with one tap, and memory-only mode leaves nothing on disk
@@ -62,6 +63,20 @@ Step 1 and step 3 of the same run. The frame resolves out of noise while the tit
 </p>
 
 The tag composer on the SFW library (41 entries, 1518 words), the story composer, the NSFW library with its reinforcement switches, and the gallery filtered by type.
+
+### Burst project editor
+
+<p align="center">
+  <img src="screenshots/12-burst-project.jpg" width="230" />
+  <img src="screenshots/13-burst-segment.jpg" width="230" />
+  <img src="screenshots/14-burst-defaults.jpg" width="230" />
+</p>
+
+One chain is one clip. The top row holds public assets shared by the whole chain (order is the number, nine at most; replacing one updates every segment that uses it), and the cards below are the segments. Each segment keeps only what actually differs: prompt, duration, handover, its own references and its own LoRA.
+
+A segment is capped at 15 seconds and the value is corrected on the spot. From the second segment on, duration and handover sit on one row, and the last cell is the previous tail frame — if you would rather not wait for the automatic take-over, upload the previous video and the last frame is extracted as the handover reference.
+
+Ratio, megapixels, steps, models, the second-pass Turbo block and the sampling settings each get their own card, shared by the whole chain. On submit every segment renders a full workflow graph, so models, LoRA and sampler values really do reach the graph instead of only numbers being sent.
 
 ---
 

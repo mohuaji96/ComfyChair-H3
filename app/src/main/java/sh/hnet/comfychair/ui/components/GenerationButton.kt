@@ -77,6 +77,8 @@ fun GenerationButton(
     onCancelOwnJob: () -> Unit,
     onAddToFrontOfQueue: () -> Unit = {},
     onClearQueue: (() -> Unit)? = null,
+    onOpenBurstTasks: (() -> Unit)? = null,
+    burstTaskCount: Int = 0,
     modifier: Modifier = Modifier,
     disabledReason: String? = null,
     /** Replaces the default 生成 wording when the button does something else. */
@@ -201,6 +203,32 @@ fun GenerationButton(
                                 colors = MenuDefaults.itemColors(textColor = error, leadingIconColor = error)
                             )
                         }
+                    }
+                }
+                if (onOpenBurstTasks != null) {
+                    Spacer(Modifier.height(MenuDefaults.GroupSpacing))
+                    DropdownMenuGroup(shapes = MenuDefaults.groupShape(if (hasStopGroup) 2 else 1, if (hasStopGroup) 3 else 2)) {
+                        DropdownMenuItem(
+                            text = {
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.h3_burst_task_manager))
+                                    if (burstTaskCount > 0) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = stringResource(R.string.h3_burst_task_manager_count, burstTaskCount),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            },
+                            shape = MenuDefaults.itemShape(0, 1).shape,
+                            onClick = {
+                                showMenu = false
+                                onOpenBurstTasks()
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) }
+                        )
                     }
                 }
             }

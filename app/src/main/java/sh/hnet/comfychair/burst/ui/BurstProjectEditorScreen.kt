@@ -1,0 +1,2165 @@
+package sh.hnet.comfychair.burst.ui
+
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.ViewTimeline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import sh.hnet.comfychair.connection.ConnectionManager
+import sh.hnet.comfychair.R
+import sh.hnet.comfychair.burst.model.BurstAsset
+import sh.hnet.comfychair.burst.model.BurstLoRA
+import sh.hnet.comfychair.burst.model.BurstProject
+import sh.hnet.comfychair.burst.model.BurstSegment
+import sh.hnet.comfychair.burst.model.ContinuationMode
+import sh.hnet.comfychair.burst.storage.BurstProjectStore
+import sh.hnet.comfychair.ui.components.H3ChoiceField
+import sh.hnet.comfychair.ui.components.H3CommonParam
+import sh.hnet.comfychair.ui.components.H3CommonParamsSheet
+import sh.hnet.comfychair.ui.components.H3LabeledChoice
+import sh.hnet.comfychair.ui.components.H3LabeledTextBox
+import sh.hnet.comfychair.ui.components.H3PanelTile
+import sh.hnet.comfychair.ui.components.H3SettingGroup
+import sh.hnet.comfychair.ui.components.H3TextBox
+import sh.hnet.comfychair.workflow.H3Plan
+import sh.hnet.comfychair.workflow.H3Resolution
+import sh.hnet.comfychair.WorkflowManager
+import sh.hnet.comfychair.util.H3Frame
+import sh.hnet.comfychair.workflow.H3Seed
+import sh.hnet.comfychair.ui.components.H3ParamChip
+import sh.hnet.comfychair.ui.components.H3SeedField
+import android.graphics.BitmapFactory
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
+
+/** 一格参考位最多 9 张；第二段起尾帧占掉最后一格。 */
+private const val MAX_REFS = 9
+
+/** 段内要替换的格子：记住段与位置，选完图再回填。 */
+private sealed interface PickTarget {
+    data class PublicReplace(val assetId: String) : PickTarget
+    data class SegmentReplace(val segmentId: String, val position: Int) : PickTarget
+}
+
+/** 二采 Turbo 关键参数解析。 */
+private data class H3TurboKeys(
+    val skip: String, val mp: String, val steps: String, val denoise: String,
+    val rtx: String, val frameGen: String
+) {
+    val complete get() = listOf(skip, mp, steps, rtx).all { it.isNotEmpty() }
+    companion object {
+        fun from(spec: H3Plan.Spec): H3TurboKeys {
+            fun key(label: Int) = spec.extras.filter { it.labelRes == label }.singleOrNull()?.key.orEmpty()
+            return H3TurboKeys(
+                key(R.string.h3_field_second_skip),
+                key(R.string.h3_field_second_mp),
+                key(R.string.h3_field_second_steps),
+                key(R.string.h3_field_second_denoise),
+                key(R.string.h3_field_rtx_video_scale),
+                key(R.string.h3_field_frame_gen)
+            )
+        }
+    }
+}
+
+/**
+ * 连拍项目编辑器。
+ *
+ * 一条链只有一份公共素材、一份项目参数；分段只保留真正按段不同的东西——提示词、时长、
+ * 参考素材、自己的 LoRA。所有改动边改边存，右上角不再放「保存退出」。
+ */
+@Composable
+fun BurstProjectEditorScreen(
+    initialProject: BurstProject,
+    store: BurstProjectStore,
+    onBack: () -> Unit,
+    onSaveAndExit: (BurstProject) -> Unit,
+    onSubmitProject: (BurstProject) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var project by remember { mutableStateOf(initialProject) }
+    var saveStateText by remember { mutableStateOf("已保存") }
+    var openSegmentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    var assetToDelete by remember { mutableStateOf<BurstAsset?>(null) }
+    var assetReferences by remember { mutableStateOf<AssetRefs?>(null) }
+    var pickTarget by remember { mutableStateOf<PickTarget?>(null) }
+    var pendingOwnSegmentId by remember { mutableStateOf<String?>(null) }
+
+    var segmentToDelete by remember { mutableStateOf<BurstSegment?>(null) }
+    var segmentToRename by remember { mutableStateOf<BurstSegment?>(null) }
+    var showBatchModal by remember { mutableStateOf(false) }
+    var showPreflightPromptWarning by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var showParams by remember { mutableStateOf(false) }
+    var showWorkflowPicker by remember { mutableStateOf(false) }
+    var showModels by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
+    var customParam by remember { mutableStateOf<H3CommonParam?>(null) }
+    var customText by remember { mutableStateOf("") }
+
+    /** 公共素材里选中的那一格，-1 表示没选。 */
+    var publicSelected by remember { mutableStateOf(-1) }
+    /** 每段选中的那一格；按段 id 记，滚出屏幕也不会丢。 */
+    var segmentSelected by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+
+    val defaultMegapixels = project.defaultParams.resolution.removeSuffix(" MP").trim()
+    val workflowChoices = remember {
+        WorkflowManager.getAllWorkflows(WorkflowManager.WorkflowSpace.H3)
+            .filter { WorkflowManager.isWorkflowEnabled(it.id) }
+            .filter { wf ->
+                val s = H3Plan.resolve(wf.jsonContent)
+                s != null && s.modes.contains(H3Plan.Mode.R2V)
+            }
+    }
+    val selectedWorkflowName = remember(project.workflowId, workflowChoices) {
+        workflowChoices.firstOrNull { it.id == project.workflowId }?.name
+            ?: WorkflowManager.getWorkflowById(project.workflowId)?.name
+            ?: "未选择工作流"
+    }
+    val aspectOptions = remember {
+        ConnectionManager.nodeTypeRegistry
+            .getInputDefinition("ResolutionSelector", "aspect_ratio")?.options.orEmpty()
+    }
+    val ratioPairs = remember(aspectOptions) {
+        H3Resolution.fromServer(aspectOptions).map { it.value to (it.w to it.h) }
+    }
+    // 模型与高级设置读的是这个项目选的工作流；换工作流，可选项跟着换。
+    val projectJson = remember(project.workflowId) {
+        WorkflowManager.getWorkflowById(project.workflowId)?.jsonContent
+    }
+    val spec = remember(projectJson) { projectJson?.let { H3Plan.resolve(it) } }
+    val models by ConnectionManager.modelCache.collectAsState()
+
+    val seedExtras = remember(spec) { spec?.extras?.filter { it.input in H3Seed.INPUTS }.orEmpty() }
+    val turboKeys = remember(spec) { spec?.let { H3TurboKeys.from(it) } }
+    val isTurbo = turboKeys?.complete == true
+    var seedAuto by remember(project.workflowId) { mutableStateOf(H3Seed.autoRandom(context)) }
+
+    fun markTouched(updated: BurstProject) {
+        project = updated.copy(updatedAt = System.currentTimeMillis())
+        saveStateText = "保存中…"
+        scope.launch {
+            withContext(Dispatchers.IO) { store.saveProject(project) }
+            saveStateText = "已自动保存"
+        }
+    }
+
+    fun assetOf(id: String?): BurstAsset? = project.assets.firstOrNull { it.id == id }
+
+    /** 项目级参数：没改过的键不存，读的时候回落到工作流自己的值。 */
+    fun extraText(key: String, fallback: String): String = project.extras[key] ?: fallback
+
+    fun setExtra(key: String, value: String) {
+        markTouched(project.copy(extras = project.extras + (key to value)))
+    }
+
+    /** 这一段真正会带上的图：跟随公共素材时先排公共的，再接自己的。 */
+    fun visibleRefIds(segment: BurstSegment): List<String> {
+        val own = segment.ownAssetIds.filter { assetOf(it) != null }
+        return if (segment.usePublicAssets) {
+            (project.publicAssetIds.filter { assetOf(it) != null } + own).distinct()
+        } else own
+    }
+
+    fun tailPresent(index: Int, segment: BurstSegment): Boolean =
+        index > 0 && segment.continuationMode == ContinuationMode.AUTO_TAIL
+
+    /**
+     * 段里动一格就脱离公共素材：当前看到的名单就地变成自己的名单，开关自己关掉。
+     */
+    fun mutateCells(segmentIndex: Int, segment: BurstSegment, transform: (MutableList<String>) -> Unit) {
+        val list = visibleRefIds(segment).toMutableList()
+        transform(list)
+        val cap = if (tailPresent(segmentIndex, segment)) MAX_REFS - 1 else MAX_REFS
+        val cleaned = list.distinct().take(cap)
+        markTouched(
+            project.copy(
+                segments = project.segments.map {
+                    if (it.id == segment.id) it.copy(ownAssetIds = cleaned, usePublicAssets = false) else it
+                }
+            )
+        )
+    }
+
+    fun updateSegment(segment: BurstSegment) {
+        markTouched(project.copy(segments = project.segments.map { if (it.id == segment.id) segment else it }))
+    }
+
+    /** 换公共素材里的某一张：文件换掉，id 不变，脱离的分段跟着换。 */
+    suspend fun replaceAssetFile(assetId: String, uri: Uri) {
+        val saved = withContext(Dispatchers.IO) {
+            runCatching {
+                val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
+                val dest = File(dir, "asset_${assetId.take(8)}_rep.png")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(dest).use { output -> input.copyTo(output) }
+                }
+                dest.absolutePath
+            }.getOrNull()
+        } ?: return
+        val name = withContext(Dispatchers.IO) { displayName(context, uri) } ?: "已替换素材"
+        val updated = project.copy(
+            assets = project.assets.map {
+                if (it.id == assetId) it.copy(localUri = saved, fileName = name, serverFileName = null) else it
+            }
+        )
+        markTouched(updated)
+        Toast.makeText(context, context.getString(R.string.h3_burst_asset_replaced), Toast.LENGTH_SHORT).show()
+    }
+
+    /** 段内换一格：新建一张素材放到这个位置，位置前后不动。 */
+    suspend fun replaceCell(segmentId: String, position: Int, uri: Uri) {
+        val asset = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) } ?: return
+        val segment = project.segments.firstOrNull { it.id == segmentId } ?: return
+        val index = project.segments.indexOf(segment)
+        val list = visibleRefIds(segment).toMutableList()
+        if (position !in list.indices) return
+        list[position] = asset.id
+        val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
+        markTouched(
+            project.copy(
+                assets = project.assets + asset,
+                segments = project.segments.map {
+                    if (it.id == segmentId) it.copy(ownAssetIds = list.distinct().take(cap), usePublicAssets = false) else it
+                }
+            )
+        )
+    }
+
+    val publicAddLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                uris.mapIndexedNotNull { i, uri -> importAsset(context, uri, project.assets.size + i + 1) }
+            }
+            if (imported.isEmpty()) return@launch
+            markTouched(
+                project.copy(
+                    assets = project.assets + imported,
+                    publicAssetIds = (project.publicAssetIds + imported.map { it.id }).take(MAX_REFS)
+                )
+            )
+            Toast.makeText(
+                context,
+                context.getString(R.string.h3_burst_public_added, imported.size),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    val ownAddLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        val segmentId = pendingOwnSegmentId ?: return@rememberLauncherForActivityResult
+        pendingOwnSegmentId = null
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        val segment = project.segments.firstOrNull { it.id == segmentId } ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val imported = withContext(Dispatchers.IO) {
+                uris.mapIndexedNotNull { i, uri -> importAsset(context, uri, project.assets.size + i + 1) }
+            }
+            if (imported.isEmpty()) return@launch
+            val index = project.segments.indexOf(segment)
+            val list = (visibleRefIds(segment) + imported.map { it.id }).toMutableList()
+            val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
+            markTouched(
+                project.copy(
+                    assets = project.assets + imported,
+                    segments = project.segments.map {
+                        if (it.id == segmentId) it.copy(ownAssetIds = list.distinct().take(cap), usePublicAssets = false) else it
+                    }
+                )
+            )
+        }
+    }
+
+    val singlePickLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        val target = pickTarget
+        pickTarget = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            when (target) {
+                is PickTarget.PublicReplace -> replaceAssetFile(target.assetId, uri)
+                is PickTarget.SegmentReplace -> replaceCell(target.segmentId, target.position, uri)
+            }
+        }
+    }
+
+    // 参数面板：整条链共用一套，只有比例、像素量、步数三项。
+    if (showParams) H3CommonParamsSheet(
+        seconds = project.defaultParams.durationSeconds.toString(),
+        ratio = project.defaultParams.aspect,
+        megapixels = defaultMegapixels,
+        steps = project.defaultParams.steps.toString(),
+        ratioPairs = ratioPairs,
+        extraRatioPairs = emptyList(),
+        ratioEnabled = true,
+        busy = false,
+        onSeconds = {},
+        onRatio = { r -> markTouched(project.copy(defaultParams = project.defaultParams.copy(aspect = r))) },
+        onMegapixels = { v ->
+            markTouched(project.copy(defaultParams = project.defaultParams.copy(resolution = "$v MP")))
+        },
+        onSteps = { v ->
+            val n = v.toIntOrNull() ?: project.defaultParams.steps
+            markTouched(project.copy(defaultParams = project.defaultParams.copy(steps = n)))
+        },
+        onCustom = { param, current ->
+            customParam = param
+            customText = current
+        },
+        onDismiss = { showParams = false },
+        showSeconds = false,
+        footer = if (seedExtras.isEmpty()) null else {
+            {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        stringResource(R.string.h3_panel_seed),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    H3SeedField(
+                        value = seedExtras.firstOrNull()?.let { project.extras[it.key] ?: it.value.toString() }.orEmpty(),
+                        auto = seedAuto,
+                        enabled = true,
+                        onAutoChange = { on -> H3Seed.setAutoRandom(context, on); seedAuto = on },
+                        onRoll = {
+                            val rolls = seedExtras.associate { e -> e.key to H3Seed.next().toString() }
+                            markTouched(project.copy(extras = project.extras + rolls))
+                        },
+                        onValueChange = { text ->
+                            val key = seedExtras.firstOrNull()?.key
+                            if (key != null) markTouched(project.copy(extras = project.extras + (key to text)))
+                        }
+                    )
+                }
+            }
+        }
+    )
+
+    customParam?.let { param ->
+        AlertDialog(
+            onDismissRequest = { customParam = null },
+            title = {
+                Text(
+                    when (param) {
+                        H3CommonParam.SECONDS -> stringResource(R.string.h3_panel_duration)
+                        H3CommonParam.MEGAPIXELS -> stringResource(R.string.h3_megapixels)
+                        H3CommonParam.STEPS -> stringResource(R.string.h3_sampling_steps)
+                    }
+                )
+            },
+            text = {
+                OutlinedTextField(
+                    value = customText,
+                    onValueChange = { customText = it },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val text = customText.trim()
+                    when (param) {
+                        H3CommonParam.SECONDS -> text.toDoubleOrNull()?.takeIf { it in 1.0..60.0 }?.let { v ->
+                            markTouched(project.copy(defaultParams = project.defaultParams.copy(durationSeconds = v.toInt())))
+                        }
+                        H3CommonParam.MEGAPIXELS -> text.toDoubleOrNull()?.takeIf { it in 0.1..1.0 }?.let { v ->
+                            markTouched(project.copy(defaultParams = project.defaultParams.copy(resolution = "$v MP")))
+                        }
+                        H3CommonParam.STEPS -> text.toIntOrNull()?.takeIf { it in 1..100 }?.let { v ->
+                            markTouched(project.copy(defaultParams = project.defaultParams.copy(steps = v)))
+                        }
+                    }
+                    customParam = null
+                }) { Text(stringResource(R.string.h3_apply)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { customParam = null }) { Text(stringResource(R.string.h3_cancel)) }
+            }
+        )
+    }
+
+    if (showWorkflowPicker) AlertDialog(
+        onDismissRequest = { showWorkflowPicker = false },
+        title = { Text(stringResource(R.string.h3_burst_workflow_label)) },
+        text = {
+            Column(
+                Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                workflowChoices.forEach { wf ->
+                    TextButton(
+                        onClick = {
+                            // 换工作流就换一整套节点；旧工作流的参数键不再适用，一并清掉。
+                            markTouched(project.copy(workflowId = wf.id, extras = emptyMap()))
+                            showWorkflowPicker = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                wf.name,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Start
+                            )
+                            if (wf.id == project.workflowId) Text("✓")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { showWorkflowPicker = false }) { Text(stringResource(R.string.h3_close)) }
+        }
+    )
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = stringResource(R.string.h3_burst_editor_title),
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = saveStateText,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                navigationIcon = {
+                    IconButton(onClick = { onSaveAndExit(project) }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.h3_burst_back)
+                        )
+                    }
+                }
+            )
+        }
+    ) { paddingValues ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = project.name,
+                        onValueChange = { markTouched(project.copy(name = it)) },
+                        label = { Text(stringResource(R.string.h3_burst_project_name_label)) },
+                        placeholder = { Text(stringResource(R.string.h3_burst_project_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        IconButton(onClick = { showMoreMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.h3_burst_more))
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.h3_burst_export_project)) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    val json = sh.hnet.comfychair.burst.storage.BurstProjectJson.serializeProject(project)
+                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("BurstProject", json))
+                                    Toast.makeText(context, context.getString(R.string.h3_burst_export_project_desc), Toast.LENGTH_SHORT).show()
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Card 1: 公共素材
+            item {
+                EditorCard(
+                    title = stringResource(R.string.h3_burst_public_title),
+                    subtitle = stringResource(R.string.h3_burst_public_sub)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.h3_burst_public_count,
+                                project.publicAssetIds.size,
+                                MAX_REFS
+                            ),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(onClick = { publicAddLauncher.launch("image/*") }) {
+                            Text(stringResource(R.string.h3_burst_add_asset))
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.h3_burst_public_help),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 17.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    if (project.publicAssetIds.isEmpty()) {
+                        EmptyHint(
+                            icon = Icons.Outlined.PhotoLibrary,
+                            title = stringResource(R.string.h3_burst_no_assets),
+                            desc = stringResource(R.string.h3_burst_no_assets_desc)
+                        )
+                    } else {
+                        BurstRefGrid(
+                            cells = project.publicAssetIds.mapIndexed { index, id ->
+                                val asset = assetOf(id)
+                                BurstRefCell(
+                                    assetId = id,
+                                    number = index + 1,
+                                    fileName = asset?.fileName.orEmpty(),
+                                    localPath = asset?.localUri.orEmpty()
+                                )
+                            },
+                            selectedIndex = publicSelected,
+                            canAdd = project.publicAssetIds.size < MAX_REFS,
+                            onSelect = { publicSelected = it },
+                            onAdd = { publicAddLauncher.launch("image/*") }
+                        )
+
+                        if (publicSelected in project.publicAssetIds.indices) {
+                            val id = project.publicAssetIds[publicSelected]
+                            Spacer(Modifier.height(8.dp))
+                            BurstRefActionRow(
+                                actions = listOf(
+                                    stringResource(R.string.h3_burst_prepend) to if (publicSelected > 0) {
+                                        {
+                                            val list = project.publicAssetIds.toMutableList()
+                                            java.util.Collections.swap(list, publicSelected, publicSelected - 1)
+                                            publicSelected -= 1
+                                            markTouched(project.copy(publicAssetIds = list))
+                                        }
+                                    } else null,
+                                    stringResource(R.string.h3_burst_append) to if (publicSelected < project.publicAssetIds.size - 1) {
+                                        {
+                                            val list = project.publicAssetIds.toMutableList()
+                                            java.util.Collections.swap(list, publicSelected, publicSelected + 1)
+                                            publicSelected += 1
+                                            markTouched(project.copy(publicAssetIds = list))
+                                        }
+                                    } else null,
+                                    stringResource(R.string.h3_burst_replace) to {
+                                        pickTarget = PickTarget.PublicReplace(id)
+                                        singlePickLauncher.launch("image/*")
+                                    },
+                                    stringResource(R.string.h3_burst_unuse) to {
+                                        publicSelected = -1
+                                        markTouched(store.detachPublicAsset(project, id))
+                                    },
+                                    stringResource(R.string.h3_burst_delete) to {
+                                        val asset = assetOf(id)
+                                        if (asset != null) {
+                                            val refs = store.checkAssetReferences(project, id)
+                                            if (refs.isReferenced) {
+                                                assetReferences = AssetRefs(
+                                                    positions = refs.referencingSlots.map { it.slotIndex },
+                                                    segments = refs.referencingSegments.map { it.name }
+                                                )
+                                                assetToDelete = asset
+                                            } else {
+                                                publicSelected = -1
+                                                markTouched(store.removeAsset(project, id))
+                                            }
+                                        }
+                                    }
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Card 2: 视频分段
+            item {
+                EditorCard(
+                    title = stringResource(R.string.h3_burst_segments_title),
+                    subtitle = stringResource(R.string.h3_burst_segments_sub)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.h3_burst_segment_count, project.segments.size),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (project.segments.isNotEmpty() && project.assets.isNotEmpty()) {
+                            TextButton(onClick = { showBatchModal = true }) {
+                                Text(stringResource(R.string.h3_burst_batch_apply_asset))
+                            }
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Button(
+                            onClick = {
+                                val (updated, newSeg) = store.addSegment(project)
+                                openSegmentIds = openSegmentIds + newSeg.id
+                                markTouched(updated)
+                            }
+                        ) {
+                            Text(stringResource(R.string.h3_burst_add_segment))
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    if (project.segments.isEmpty()) {
+                        EmptyHint(
+                            icon = Icons.Outlined.ViewTimeline,
+                            title = stringResource(R.string.h3_burst_no_segments),
+                            desc = stringResource(R.string.h3_burst_no_segments_desc)
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            project.segments.forEachIndexed { index, segment ->
+                                val isOpen = openSegmentIds.contains(segment.id)
+                                SegmentCard(
+                                    segment = segment,
+                                    index = index,
+                                    total = project.segments.size,
+                                    isOpen = isOpen,
+                                    selectedCell = segmentSelected[segment.id] ?: -1,
+                                    publicAssets = project.publicAssetIds.mapNotNull { assetOf(it) },
+                                    assetOf = ::assetOf,
+                                    loraOptions = models.loras,
+                                    canMoveUp = index > 0,
+                                    canMoveDown = index < project.segments.size - 1,
+                                    onToggleOpen = {
+                                        openSegmentIds = if (isOpen) openSegmentIds - segment.id
+                                        else openSegmentIds + segment.id
+                                    },
+                                    onSelectCell = { cell ->
+                                        segmentSelected = segmentSelected + (segment.id to cell)
+                                    },
+                                    onRename = { segmentToRename = segment },
+                                    onUpdate = { updateSegment(it) },
+                                    onAddAsset = { newAsset ->
+                                        markTouched(project.copy(assets = project.assets + newAsset))
+                                    },
+                                    onDelete = { segmentToDelete = segment },
+                                    onMoveUp = {
+                                        val list = project.segments.toMutableList()
+                                        java.util.Collections.swap(list, index, index - 1)
+                                        markTouched(project.copy(segments = renumber(list)))
+                                    },
+                                    onMoveDown = {
+                                        val list = project.segments.toMutableList()
+                                        java.util.Collections.swap(list, index, index + 1)
+                                        markTouched(project.copy(segments = renumber(list)))
+                                    },
+                                    onAddRef = {
+                                        pendingOwnSegmentId = segment.id
+                                        ownAddLauncher.launch("image/*")
+                                    },
+                                    onPickReplace = { position ->
+                                        pickTarget = PickTarget.SegmentReplace(segment.id, position)
+                                        singlePickLauncher.launch("image/*")
+                                    },
+                                    onMutateCells = { transform -> mutateCells(index, segment, transform) },
+                                    onToggleFollow = { follow ->
+                                        val visible = visibleRefIds(segment)
+                                        val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
+                                        updateSegment(
+                                            if (follow) {
+                                                val own = visible.filter { it !in project.publicAssetIds }
+                                                segment.copy(usePublicAssets = true, ownAssetIds = own.distinct().take(cap))
+                                            } else {
+                                                segment.copy(usePublicAssets = false, ownAssetIds = visible.distinct().take(cap))
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Card 3: 项目默认参数（一行三格，与主屏同一套格子）
+            item {
+                EditorCard(
+                    title = stringResource(R.string.h3_burst_default_params_title),
+                    subtitle = stringResource(R.string.h3_burst_default_params_sub),
+                    trailing = {
+                        TextButton(onClick = { showParams = true }) {
+                            Text(stringResource(R.string.h3_panel_title) + " ›")
+                        }
+                    }
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        H3PanelTile(
+                            label = stringResource(R.string.h3_aspect_ratio),
+                            value = project.defaultParams.aspect,
+                            icon = "▣",
+                            modifier = Modifier.weight(1f),
+                            onClick = { showParams = true }
+                        )
+                        H3PanelTile(
+                            label = stringResource(R.string.h3_megapixels),
+                            value = "$defaultMegapixels MP",
+                            icon = "▧",
+                            modifier = Modifier.weight(1f),
+                            onClick = { showParams = true }
+                        )
+                        H3PanelTile(
+                            label = stringResource(R.string.h3_sampling_steps),
+                            value = stringResource(R.string.h3_steps_value, project.defaultParams.steps.toString()),
+                            icon = "◉",
+                            modifier = Modifier.weight(1f),
+                            onClick = { showParams = true }
+                        )
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        thickness = 0.5.dp
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    // 工作流：进项目时继承主屏当前那只，之后跟着项目走。
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showWorkflowPicker = true },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.h3_burst_workflow_label),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = selectedWorkflowName,
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            stringResource(R.string.h3_switch),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = stringResource(R.string.h3_burst_default_params_help),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+
+            // Card 4: 模型与 LoRA（整条链共用，排在本段 LoRA 之前）
+            item {
+                EditorCard(
+                    title = stringResource(R.string.h3_section_models),
+                    subtitle = stringResource(R.string.h3_burst_model_hint),
+                    trailing = {
+                        TextButton(onClick = { showModels = !showModels }) {
+                            Text(if (showModels) stringResource(R.string.h3_collapse) else stringResource(R.string.h3_expand))
+                        }
+                    }
+                ) {
+                    if (!showModels) {
+                        val names = listOfNotNull(spec?.unet?.value, spec?.clip?.value)
+                            .map { it.substringAfterLast('\\').substringAfterLast('/') }
+                        Text(
+                            text = if (names.isEmpty()) stringResource(R.string.h3_no_scalar_params) else names.joinToString(" · "),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        if (spec == null) {
+                            Text(
+                                text = stringResource(R.string.h3_workflow_not_h3),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            H3SettingGroup(stringResource(R.string.h3_group_unet)) {
+                                spec.unet?.let { ref ->
+                                    H3ChoiceField(
+                                        label = "UNET",
+                                        selectedValue = extraText(ref.key, ref.value.toString()),
+                                        options = models.unets,
+                                        onValueChange = { setExtra(ref.key, it) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+
+                            H3SettingGroup(
+                                title = stringResource(R.string.h3_burst_project_lora),
+                                hint = stringResource(R.string.h3_lora_count_short, project.loras.size, H3Plan.LoraAdd.MAX_ENTRIES),
+                                action = {
+                                    TextButton(
+                                        enabled = project.loras.size < H3Plan.LoraAdd.MAX_ENTRIES,
+                                        onClick = { markTouched(project.copy(loras = project.loras + BurstLoRA(modelName = ""))) }
+                                    ) { Text("+ " + stringResource(R.string.h3_add)) }
+                                }
+                            ) {
+                                Text(
+                                    stringResource(R.string.h3_burst_project_lora_hint),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 16.sp
+                                )
+                                if (project.loras.isEmpty()) {
+                                    Text(
+                                        stringResource(R.string.h3_burst_no_lora_yet),
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                project.loras.forEachIndexed { idx, lora ->
+                                    LoraRow(
+                                        lora = lora,
+                                        options = models.loras,
+                                        onChange = { changed ->
+                                            val list = project.loras.toMutableList()
+                                            list[idx] = changed
+                                            markTouched(project.copy(loras = list))
+                                        },
+                                        onRemove = {
+                                            markTouched(project.copy(loras = project.loras.filterIndexed { i, _ -> i != idx }))
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Card 4b: 二采与 Turbo 增强（选了 Turbo 加速工作流时展示）
+            if (isTurbo && spec != null && turboKeys != null) {
+                item {
+                    var showTurbo by remember { mutableStateOf(true) }
+                    val secondPassEnabled = extraText(turboKeys.skip, "false").toBooleanStrictOrNull() != true
+                    val secondPassMp = extraText(turboKeys.mp, "0.7")
+                    val secondPassSteps = extraText(turboKeys.steps, "3")
+                    val rtxScale = extraText(turboKeys.rtx, "1.2")
+                    val frameGen = extraText(turboKeys.frameGen, "1")
+
+                    EditorCard(
+                        title = stringResource(R.string.h3_second_pass_title),
+                        subtitle = if (secondPassEnabled) "二采 $secondPassMp MP · $secondPassSteps 步 · RTX ${rtxScale}x"
+                        else "二采已跳过 · RTX ${rtxScale}x",
+                        trailing = {
+                            TextButton(onClick = { showTurbo = !showTurbo }) {
+                                Text(if (showTurbo) stringResource(R.string.h3_collapse) else stringResource(R.string.h3_expand))
+                            }
+                        }
+                    ) {
+                        if (showTurbo) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                // 1. 二采总开关
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            stringResource(R.string.h3_second_pass_label),
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                        Text(
+                                            "二次采样细化画面，关闭后直接由一采送超分",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = secondPassEnabled,
+                                        onCheckedChange = { checked ->
+                                            setExtra(turboKeys.skip, (!checked).toString())
+                                        }
+                                    )
+                                }
+
+                                if (secondPassEnabled) {
+                                    // 2. 二采像素量
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            stringResource(R.string.h3_second_pass_mp),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf("0.5", "0.6", "0.7", "0.8").forEach { preset ->
+                                                H3ParamChip(
+                                                    text = "$preset MP",
+                                                    selected = secondPassMp == preset,
+                                                    enabled = true,
+                                                    modifier = Modifier.weight(1f)
+                                                ) { setExtra(turboKeys.mp, preset) }
+                                            }
+                                        }
+                                    }
+
+                                    // 3. 二采步数
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            stringResource(R.string.h3_second_pass_steps),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf("3", "4", "5").forEach { preset ->
+                                                H3ParamChip(
+                                                    text = "$preset 步",
+                                                    selected = secondPassSteps == preset,
+                                                    enabled = true,
+                                                    modifier = Modifier.weight(1f)
+                                                ) { setExtra(turboKeys.steps, preset) }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 4. RTX 超分倍率
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        stringResource(R.string.h3_rtx_scale),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf("1.0", "1.2", "1.5", "2.0").forEach { preset ->
+                                            H3ParamChip(
+                                                text = "${preset}x",
+                                                selected = rtxScale == preset,
+                                                enabled = true,
+                                                modifier = Modifier.weight(1f)
+                                            ) { setExtra(turboKeys.rtx, preset) }
+                                        }
+                                    }
+                                }
+
+                                // 5. 插帧倍数
+                                if (turboKeys.frameGen.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            stringResource(R.string.h3_interp_toggle),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf(
+                                                "1" to stringResource(R.string.h3_interp_option_off),
+                                                "2" to stringResource(R.string.h3_interp_option_2x),
+                                                "3" to stringResource(R.string.h3_interp_option_3x)
+                                            ).forEach { (optVal, optLabel) ->
+                                                H3ParamChip(
+                                                    text = optLabel,
+                                                    selected = frameGen == optVal,
+                                                    enabled = true,
+                                                    modifier = Modifier.weight(1f)
+                                                ) { setExtra(turboKeys.frameGen, optVal) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Card 5: 高级设置（采样参数整条链共用，双列网格排版）
+            item {
+                EditorCard(
+                    title = stringResource(R.string.h3_section_advanced),
+                    subtitle = stringResource(R.string.h3_burst_advanced_hint),
+                    trailing = {
+                        TextButton(onClick = { showAdvanced = !showAdvanced }) {
+                            Text(if (showAdvanced) stringResource(R.string.h3_collapse) else stringResource(R.string.h3_expand))
+                        }
+                    }
+                ) {
+                    val turboKeysSet = remember(turboKeys, isTurbo) {
+                        if (isTurbo && turboKeys != null) {
+                            setOf(turboKeys.skip, turboKeys.mp, turboKeys.steps, turboKeys.rtx, turboKeys.frameGen).filter { it.isNotEmpty() }.toSet()
+                        } else emptySet()
+                    }
+                    val visibleExtras = remember(spec, turboKeysSet) {
+                        spec?.extras?.filter { !it.hidden && it.input !in H3Seed.INPUTS && it.key !in turboKeysSet }.orEmpty()
+                    }
+                    if (!showAdvanced) {
+                        Text(
+                            text = stringResource(R.string.h3_extras_count, visibleExtras.size),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (spec == null) {
+                        Text(
+                            text = stringResource(R.string.h3_workflow_not_h3),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        H3SettingGroup(stringResource(R.string.h3_group_model_files)) {
+                            ExtraModelField(
+                                label = stringResource(R.string.h3_clip_encoder),
+                                ref = spec.clip,
+                                value = { ref -> extraText(ref.key, ref.value) },
+                                options = models.clips.ifEmpty { models.textEncoders },
+                                onValueChange = { key, v -> setExtra(key, v) }
+                            )
+                            ExtraModelField(
+                                label = stringResource(R.string.h3_video_vae),
+                                ref = spec.videoVae,
+                                value = { ref -> extraText(ref.key, ref.value) },
+                                options = models.vaes,
+                                onValueChange = { key, v -> setExtra(key, v) }
+                            )
+                            ExtraModelField(
+                                label = stringResource(R.string.h3_audio_vae),
+                                ref = spec.audioVae,
+                                value = { ref -> extraText(ref.key, ref.value) },
+                                options = models.vaes,
+                                onValueChange = { key, v -> setExtra(key, v) }
+                            )
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        H3SettingGroup(stringResource(R.string.h3_group_sampling)) {
+                            if (visibleExtras.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.h3_no_scalar_params),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            visibleExtras.chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    pair.forEach { extra ->
+                                        val label = if (extra.labelRes != 0) stringResource(extra.labelRes) else extra.label
+                                        val options = remember(extra.key, models.nodeDefinitionsRevision) {
+                                            ConnectionManager.nodeTypeRegistry
+                                                .getInputDefinition(extra.nodeClass, extra.input)?.options.orEmpty()
+                                        }
+                                        val raw = extraText(extra.key, extra.value.toString())
+                                        if (extra.isSwitch) {
+                                            Row(
+                                                modifier = Modifier.weight(1f).height(42.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.weight(1f),
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Switch(
+                                                    checked = raw.toBooleanStrictOrNull()
+                                                        ?: (extra.value as? Boolean ?: false),
+                                                    onCheckedChange = { setExtra(extra.key, it.toString()) }
+                                                )
+                                            }
+                                        } else if (options.isNotEmpty()) {
+                                            H3LabeledChoice(
+                                                label = label,
+                                                selectedValue = raw,
+                                                options = options,
+                                                onValueChange = { setExtra(extra.key, it) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        } else {
+                                            H3LabeledTextBox(
+                                                label = label,
+                                                value = raw,
+                                                onValueChange = { text ->
+                                                    setExtra(
+                                                        extra.key,
+                                                        if (isNumericValue(extra.value)) text.filter { c -> c.isDigit() || c == '.' || c == '-' }
+                                                        else text
+                                                    )
+                                                },
+                                                keyboardType = if (isNumericValue(extra.value)) KeyboardType.Number else KeyboardType.Text,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                                Spacer(Modifier.height(8.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Card 6: 项目概览
+            item {
+                EditorCard(title = stringResource(R.string.h3_burst_overview_title)) {
+                    OverviewRow(
+                        stringResource(R.string.h3_burst_overview_public),
+                        "${project.publicAssetIds.size}"
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OverviewRow(
+                        stringResource(R.string.h3_burst_overview_segments),
+                        "${project.segments.size}"
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OverviewRow(
+                        stringResource(R.string.h3_burst_overview_loras),
+                        "${project.loras.size + project.segments.sumOf { it.loras.size }}"
+                    )
+                }
+            }
+
+            // Card 7: 提交前检查
+            item {
+                EditorCard(title = stringResource(R.string.h3_burst_preflight_title)) {
+                    Text(
+                        text = if (project.segments.isEmpty()) stringResource(R.string.h3_burst_preflight_empty)
+                        else stringResource(R.string.h3_burst_preflight_ready, project.segments.size),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Button(
+                        onClick = {
+                            if (project.segments.isEmpty()) {
+                                Toast.makeText(context, context.getString(R.string.h3_burst_need_segment), Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            val missing = project.segments.filter { it.prompt.trim().isBlank() }
+                            if (missing.isNotEmpty()) showPreflightPromptWarning = true
+                            else onSubmitProject(project)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.h3_burst_submit_task))
+                    }
+                }
+            }
+
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+    }
+
+    // Dialog: 删除素材（仍被引用）
+    assetToDelete?.let { asset ->
+        val refsMessage = buildList {
+            assetReferences?.positions?.forEach { add("P$it") }
+            assetReferences?.segments?.forEach { add(it) }
+        }.joinToString("、")
+        BurstConfirmDialog(
+            title = stringResource(R.string.h3_burst_delete_asset_title),
+            message = stringResource(R.string.h3_burst_delete_asset_msg_refs, refsMessage),
+            confirmText = stringResource(R.string.h3_burst_unlink_and_delete),
+            onConfirm = {
+                publicSelected = -1
+                markTouched(store.removeAsset(project, asset.id))
+                assetToDelete = null
+                assetReferences = null
+            },
+            onDismiss = { assetToDelete = null; assetReferences = null },
+            danger = true
+        )
+    }
+
+    // Dialog: 删除分段
+    segmentToDelete?.let { seg ->
+        BurstConfirmDialog(
+            title = stringResource(R.string.h3_burst_delete_segment_title),
+            message = stringResource(R.string.h3_burst_delete_segment_msg),
+            confirmText = stringResource(R.string.h3_burst_delete),
+            onConfirm = {
+                markTouched(project.copy(segments = renumber(project.segments.filter { it.id != seg.id })))
+                segmentToDelete = null
+            },
+            onDismiss = { segmentToDelete = null },
+            danger = true
+        )
+    }
+
+    // Dialog: 修改分段名称
+    segmentToRename?.let { seg ->
+        BurstInputDialog(
+            title = stringResource(R.string.h3_burst_rename_title),
+            initialValue = seg.name,
+            label = stringResource(R.string.h3_burst_segment_name_label),
+            confirmText = stringResource(R.string.h3_burst_save),
+            onConfirm = { newName ->
+                updateSegment(seg.copy(name = newName))
+                segmentToRename = null
+            },
+            onDismiss = { segmentToRename = null }
+        )
+    }
+
+    // Dialog: 提示词未填警告
+    if (showPreflightPromptWarning) {
+        val missingCount = project.segments.count { it.prompt.trim().isBlank() }
+        BurstConfirmDialog(
+            title = stringResource(R.string.h3_burst_missing_prompt_title),
+            message = stringResource(R.string.h3_burst_missing_prompt_msg, missingCount),
+            confirmText = stringResource(R.string.h3_burst_confirm_submit_anyway),
+            onConfirm = {
+                showPreflightPromptWarning = false
+                onSubmitProject(project)
+            },
+            onDismiss = { showPreflightPromptWarning = false }
+        )
+    }
+
+    // Dialog: 批量应用素材
+    if (showBatchModal) {
+        var batchSelectedAssetIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+        var batchTargetSegmentIds by remember { mutableStateOf<Set<String>>(project.segments.map { it.id }.toSet()) }
+
+        AlertDialog(
+            onDismissRequest = { showBatchModal = false },
+            title = { Text(stringResource(R.string.h3_burst_batch_apply_title)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.h3_burst_select_segments),
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = {
+                                batchTargetSegmentIds = if (batchTargetSegmentIds.size == project.segments.size) {
+                                    emptySet()
+                                } else {
+                                    project.segments.map { it.id }.toSet()
+                                }
+                            }
+                        ) {
+                            Text(
+                                if (batchTargetSegmentIds.size == project.segments.size) "取消全选"
+                                else stringResource(R.string.h3_burst_select_all)
+                            )
+                        }
+                    }
+                    project.segments.forEachIndexed { i, seg ->
+                        val isChecked = batchTargetSegmentIds.contains(seg.id)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    batchTargetSegmentIds = if (isChecked) batchTargetSegmentIds - seg.id
+                                    else batchTargetSegmentIds + seg.id
+                                }
+                                .padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { check ->
+                                    batchTargetSegmentIds = if (check) batchTargetSegmentIds + seg.id
+                                    else batchTargetSegmentIds - seg.id
+                                }
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = seg.name.takeIf { it.isNotBlank() } ?: "分段 ${i + 1}",
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(thickness = 0.5.dp)
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        text = "选择要应用的项目公共素材：",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    project.publicAssetIds.mapNotNull { assetOf(it) }.forEach { a ->
+                        val isChecked = batchSelectedAssetIds.contains(a.id)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    batchSelectedAssetIds = if (isChecked) batchSelectedAssetIds - a.id
+                                    else batchSelectedAssetIds + a.id
+                                }
+                                .padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { check ->
+                                    batchSelectedAssetIds = if (check) batchSelectedAssetIds + a.id
+                                    else batchSelectedAssetIds - a.id
+                                }
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(a.fileName, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        markTouched(store.batchApplyAssets(project, batchTargetSegmentIds, batchSelectedAssetIds))
+                        showBatchModal = false
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.h3_burst_batch_applied, batchTargetSegmentIds.size),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    enabled = batchSelectedAssetIds.isNotEmpty() && batchTargetSegmentIds.isNotEmpty()
+                ) {
+                    Text(stringResource(R.string.h3_burst_batch_apply_btn))
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showBatchModal = false }) {
+                    Text(stringResource(R.string.h3_cancel))
+                }
+            }
+        )
+    }
+
+}
+
+/** 素材引用摘要，只用于删除确认里那句话。 */
+private data class AssetRefs(val positions: List<Int>, val segments: List<String>)
+
+private fun renumber(segments: List<BurstSegment>): List<BurstSegment> =
+    segments.mapIndexed { idx, s -> s.copy(name = "分段 ${idx + 1}") }
+
+private fun isNumericValue(value: Any): Boolean =
+    value is Number || (value as? String)?.toDoubleOrNull() != null
+
+@Composable
+private fun LoraRow(
+    lora: BurstLoRA,
+    options: List<String>,
+    onChange: (BurstLoRA) -> Unit,
+    onRemove: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f)) {
+            if (options.isEmpty()) {
+                H3TextBox(
+                    value = lora.modelName,
+                    onValueChange = { onChange(lora.copy(modelName = it)) },
+                    placeholder = stringResource(R.string.h3_burst_lora_name_hint),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                H3ChoiceField(
+                    label = stringResource(R.string.h3_lora_file),
+                    selectedValue = lora.modelName,
+                    options = options,
+                    onValueChange = { onChange(lora.copy(modelName = it)) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        H3TextBox(
+            value = lora.weight.toString(),
+            onValueChange = { text ->
+                text.toFloatOrNull()?.let { onChange(lora.copy(weight = it.coerceIn(0f, 2f))) }
+            },
+            keyboardType = KeyboardType.Decimal,
+            modifier = Modifier.width(72.dp)
+        )
+        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Default.Close,
+                contentDescription = stringResource(R.string.h3_remove),
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExtraModelField(
+    label: String,
+    ref: H3Plan.ModelRef?,
+    value: (H3Plan.ModelRef) -> String,
+    options: List<String>,
+    onValueChange: (String, String) -> Unit
+) {
+    if (ref == null) return
+    H3LabeledChoice(
+        label = label,
+        selectedValue = value(ref),
+        options = options,
+        onValueChange = { onValueChange(ref.key, it) },
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun OverviewRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun EmptyHint(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    desc: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            modifier = Modifier.size(36.dp)
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(4.dp))
+        Text(desc, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** 编辑器的统一卡片：标题 + 副标题 + 可选右上按钮。 */
+@Composable
+private fun EditorCard(
+    title: String,
+    subtitle: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    if (subtitle != null) Text(
+                        subtitle,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                trailing?.invoke()
+            }
+            Spacer(Modifier.height(10.dp))
+            content()
+        }
+    }
+}
+
+private fun displayName(context: android.content.Context, uri: Uri): String? =
+    runCatching {
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() } else null
+            } else null
+        }
+    }.getOrNull()
+
+private fun importAsset(context: android.content.Context, uri: Uri, ordinal: Int): BurstAsset? =
+    runCatching {
+        val id = UUID.randomUUID().toString()
+        val fileName = "asset_${id.take(8)}.png"
+        val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
+        val dest = File(dir, fileName)
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(dest).use { output -> input.copyTo(output) }
+        } ?: return null
+        var display = "素材_$ordinal"
+        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() }?.let { display = it }
+            }
+        }
+        BurstAsset(id = id, localUri = dest.absolutePath, fileName = display)
+    }.getOrNull()
+
+private fun saveTailPng(context: android.content.Context, png: ByteArray, segmentId: String): BurstAsset {
+    val id = UUID.randomUUID().toString()
+    val fileName = "tail_${segmentId.take(6)}_${id.take(6)}.png"
+    val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
+    val dest = File(dir, fileName)
+    dest.writeBytes(png)
+    return BurstAsset(id = id, localUri = dest.absolutePath, fileName = "上一段尾帧_${id.take(4)}.png")
+}
+
+/**
+ * 一个分段：折叠时只报摘要，展开后只剩真正按段不同的东西。
+ *
+ * 参考素材那一块与公共素材同一套网格：跟随公共素材时，前面的格子就是公共素材，
+ * 动任意一格即脱离（开关自己关掉，当前内容就地留下）。
+ */
+@Composable
+private fun SegmentCard(
+    segment: BurstSegment,
+    index: Int,
+    total: Int,
+    isOpen: Boolean,
+    selectedCell: Int,
+    publicAssets: List<BurstAsset>,
+    assetOf: (String?) -> BurstAsset?,
+    loraOptions: List<String>,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onToggleOpen: () -> Unit,
+    onSelectCell: (Int) -> Unit,
+    onRename: () -> Unit,
+    onUpdate: (BurstSegment) -> Unit,
+    onAddAsset: (BurstAsset) -> Unit,
+    onDelete: () -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onAddRef: () -> Unit,
+    onPickReplace: (Int) -> Unit,
+    onMutateCells: ((MutableList<String>) -> Unit) -> Unit,
+    onToggleFollow: (Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val isAutoTail = index > 0 && segment.continuationMode == ContinuationMode.AUTO_TAIL
+    val manualTailAsset = if (index > 0 && segment.continuationMode == ContinuationMode.MANUAL_VIDEO) {
+        segment.manualVideoUri?.let { assetOf(it) }
+    } else null
+    val tail = isAutoTail || manualTailAsset != null
+
+    val publicIds = publicAssets.map { it.id }
+    val own = segment.ownAssetIds.filter { assetOf(it) != null }
+    val visible = if (segment.usePublicAssets) (publicIds + own).distinct() else own
+    val cap = if (tail) MAX_REFS - 1 else MAX_REFS
+
+    val cells = buildList {
+        visible.forEachIndexed { i, id ->
+            val asset = assetOf(id)
+            add(
+                BurstRefCell(
+                    assetId = id,
+                    number = i + 1,
+                    fileName = asset?.fileName.orEmpty(),
+                    localPath = asset?.localUri.orEmpty(),
+                    locked = segment.usePublicAssets && id in publicIds
+                )
+            )
+        }
+        if (isAutoTail) {
+            add(BurstRefCell(number = visible.size + 1, isTail = true))
+        } else if (manualTailAsset != null) {
+            add(
+                BurstRefCell(
+                    assetId = manualTailAsset.id,
+                    number = visible.size + 1,
+                    fileName = manualTailAsset.fileName,
+                    localPath = manualTailAsset.localUri,
+                    locked = true
+                )
+            )
+        }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleOpen() },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${index + 1}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    val customName = segment.name.takeIf { it.isNotBlank() && it != "分段 ${index + 1}" }
+                    Text(
+                        text = customName ?: stringResource(R.string.h3_burst_segment_of, index + 1, total),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${segment.durationSeconds}s · " +
+                            stringResource(R.string.h3_burst_seg_refs_n, visible.size) +
+                            " · ${segment.loras.size} LoRA",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onRename, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        Icons.Outlined.Edit,
+                        contentDescription = stringResource(R.string.h3_burst_rename),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Icon(
+                    imageVector = if (isOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = isOpen) {
+                Column(modifier = Modifier.padding(top = 12.dp)) {
+                    OutlinedTextField(
+                        value = segment.prompt,
+                        onValueChange = { onUpdate(segment.copy(prompt = it)) },
+                        label = { Text(stringResource(R.string.h3_burst_segment_prompt_label)) },
+                        placeholder = { Text(stringResource(R.string.h3_burst_segment_prompt_hint)) },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+
+                    val onDurationChange: (String) -> Unit = { text ->
+                        val digits = text.filter { it.isDigit() }
+                        if (digits.isEmpty()) {
+                            onUpdate(segment.copy(durationSeconds = 1))
+                        } else {
+                            val num = digits.toIntOrNull() ?: 1
+                            if (num > 15) {
+                                Toast.makeText(context, context.getString(R.string.h3_burst_duration_max_15), Toast.LENGTH_SHORT).show()
+                                onUpdate(segment.copy(durationSeconds = 15))
+                            } else if (num < 1) {
+                                onUpdate(segment.copy(durationSeconds = 1))
+                            } else {
+                                onUpdate(segment.copy(durationSeconds = num))
+                            }
+                        }
+                    }
+
+                    if (index == 0) {
+                        H3LabeledTextBox(
+                            label = stringResource(R.string.h3_burst_duration_short),
+                            value = segment.durationSeconds.toString(),
+                            onValueChange = onDurationChange,
+                            keyboardType = KeyboardType.Number,
+                            modifier = Modifier.width(120.dp)
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            H3LabeledTextBox(
+                                label = stringResource(R.string.h3_burst_duration_short),
+                                value = segment.durationSeconds.toString(),
+                                onValueChange = onDurationChange,
+                                keyboardType = KeyboardType.Number,
+                                modifier = Modifier.width(92.dp)
+                            )
+
+                            val transitionOptions = listOf(
+                                stringResource(R.string.h3_burst_transition_auto_tail),
+                                stringResource(R.string.h3_burst_transition_none),
+                                stringResource(R.string.h3_burst_transition_manual_video)
+                            )
+                            val transitionLabel = when (segment.continuationMode) {
+                                ContinuationMode.AUTO_TAIL -> transitionOptions[0]
+                                ContinuationMode.NO_TAIL -> transitionOptions[1]
+                                ContinuationMode.MANUAL_VIDEO -> transitionOptions[2]
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                H3LabeledChoice(
+                                    label = stringResource(R.string.h3_burst_transition_label),
+                                    selectedValue = transitionLabel,
+                                    options = transitionOptions,
+                                    onValueChange = { picked ->
+                                        when (picked) {
+                                            transitionOptions[0] -> onUpdate(segment.copy(continuationMode = ContinuationMode.AUTO_TAIL))
+                                            transitionOptions[1] -> onUpdate(segment.copy(continuationMode = ContinuationMode.NO_TAIL))
+                                            else -> onUpdate(segment.copy(continuationMode = ContinuationMode.MANUAL_VIDEO))
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    if (index > 0 && segment.continuationMode == ContinuationMode.MANUAL_VIDEO) {
+                        Spacer(Modifier.height(10.dp))
+                        var extracting by remember { mutableStateOf(false) }
+
+                        val videoPicker = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.GetContent()
+                        ) { uri: Uri? ->
+                            if (uri == null) return@rememberLauncherForActivityResult
+                            extracting = true
+                            scope.launch {
+                                val png = withContext(Dispatchers.IO) { H3Frame.lastFramePng(context, uri) }
+                                extracting = false
+                                if (png != null) {
+                                    val asset = withContext(Dispatchers.IO) { saveTailPng(context, png, segment.id) }
+                                    onAddAsset(asset)
+                                    onUpdate(segment.copy(manualVideoUri = asset.id))
+                                    Toast.makeText(context, context.getString(R.string.h3_burst_tail_extracted), Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, "提取视频尾帧失败，请检查视频格式", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                            tonalElevation = 1.dp
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "手动视频末帧衔接",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (manualTailAsset != null) {
+                                        TextButton(
+                                            onClick = { videoPicker.launch("video/*") },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(28.dp)
+                                        ) {
+                                            Text(stringResource(R.string.h3_burst_reupload_video), fontSize = 12.sp)
+                                        }
+                                        TextButton(
+                                            onClick = { onUpdate(segment.copy(manualVideoUri = null)) },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(28.dp)
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.h3_burst_clear_video),
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(6.dp))
+
+                                when {
+                                    extracting -> {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.padding(vertical = 8.dp)
+                                        ) {
+                                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                            Text(
+                                                stringResource(R.string.h3_burst_extracting_tail),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    manualTailAsset != null -> {
+                                        val thumbBitmap = remember(manualTailAsset.localUri) {
+                                            runCatching { BitmapFactory.decodeFile(manualTailAsset.localUri)?.asImageBitmap() }.getOrNull()
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            if (thumbBitmap != null) {
+                                                Image(
+                                                    bitmap = thumbBitmap,
+                                                    contentDescription = null,
+                                                    modifier = Modifier
+                                                        .size(52.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                                    contentScale = ContentScale.Crop
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(52.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    stringResource(R.string.h3_burst_tail_extracted),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Medium
+                                                )
+                                                Text(
+                                                    manualTailAsset.fileName,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                    else -> {
+                                        OutlinedButton(
+                                            onClick = { videoPicker.launch("video/*") },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(8.dp)
+                                        ) {
+                                            Text(stringResource(R.string.h3_burst_upload_prev_video), fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.h3_burst_seg_refs_title),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = stringResource(R.string.h3_burst_use_public),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Switch(
+                            checked = segment.usePublicAssets,
+                            onCheckedChange = onToggleFollow
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.h3_burst_seg_refs_help),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!segment.usePublicAssets) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = stringResource(R.string.h3_burst_detached_hint),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            TextButton(onClick = { onToggleFollow(true) }) {
+                                Text(stringResource(R.string.h3_burst_follow_again), fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+
+                    BurstRefGrid(
+                        cells = cells,
+                        selectedIndex = selectedCell,
+                        canAdd = visible.size < cap,
+                        onSelect = { if (it < visible.size) onSelectCell(it) },
+                        onAdd = onAddRef
+                    )
+
+                    if (selectedCell in visible.indices) {
+                        Spacer(Modifier.height(8.dp))
+                        BurstRefActionRow(
+                            actions = listOf(
+                                stringResource(R.string.h3_burst_prepend) to if (selectedCell > 0) {
+                                    {
+                                        onMutateCells { list ->
+                                            java.util.Collections.swap(list, selectedCell, selectedCell - 1)
+                                        }
+                                        onSelectCell(selectedCell - 1)
+                                    }
+                                } else null,
+                                stringResource(R.string.h3_burst_append) to if (selectedCell < visible.size - 1) {
+                                    {
+                                        onMutateCells { list ->
+                                            java.util.Collections.swap(list, selectedCell, selectedCell + 1)
+                                        }
+                                        onSelectCell(selectedCell + 1)
+                                    }
+                                } else null,
+                                stringResource(R.string.h3_burst_replace) to {
+                                    onPickReplace(selectedCell)
+                                },
+                                stringResource(R.string.h3_remove) to {
+                                    onMutateCells { list -> if (selectedCell in list.indices) list.removeAt(selectedCell) }
+                                    onSelectCell(-1)
+                                }
+                            )
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.h3_burst_segment_lora_title),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                onUpdate(segment.copy(loras = segment.loras + BurstLoRA(modelName = "", weight = 1.0f)))
+                            }
+                        ) {
+                            Text(stringResource(R.string.h3_burst_add_lora))
+                        }
+                    }
+
+                    segment.loras.forEachIndexed { loraIdx, lora ->
+                        LoraRow(
+                            lora = lora,
+                            options = loraOptions,
+                            onChange = { changed ->
+                                val list = segment.loras.toMutableList()
+                                list[loraIdx] = changed
+                                onUpdate(segment.copy(loras = list))
+                            },
+                            onRemove = {
+                                onUpdate(segment.copy(loras = segment.loras.filterIndexed { i, _ -> i != loraIdx }))
+                            }
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        thickness = 0.5.dp
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = onDelete,
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                        ) {
+                            Text(stringResource(R.string.h3_burst_delete_segment))
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = onMoveUp, enabled = canMoveUp) {
+                            Text(stringResource(R.string.h3_burst_move_up))
+                        }
+                        TextButton(onClick = onMoveDown, enabled = canMoveDown) {
+                            Text(stringResource(R.string.h3_burst_move_down))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

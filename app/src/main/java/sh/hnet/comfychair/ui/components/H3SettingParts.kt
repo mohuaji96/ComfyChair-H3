@@ -1,0 +1,247 @@
+package sh.hnet.comfychair.ui.components
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import sh.hnet.comfychair.ui.components.shared.ChoiceMenu
+
+/**
+ * 卡内分组标题 + 一层浅底，与主屏「模型与 LoRA」「高级设置」里的分组同一套样式。
+ *
+ * 连拍工作区是独立的第三个模式，设置项要长成同一副样子，不能另造一套。
+ */
+@Composable
+fun H3SettingGroup(
+    title: String,
+    hint: String? = null,
+    action: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f)
+            )
+            if (hint != null) Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            action?.invoke()
+        }
+        content()
+    }
+}
+
+/**
+ * 只读值 + 下拉菜单的字段，与主屏模型下拉同一副样子（42dp 高、圆角 10、描边一档）。
+ *
+ * 值显示只取文件名，路径藏在选项里，免得一行被长路径撑爆。
+ */
+@Composable
+fun H3ChoiceField(
+    label: String,
+    selectedValue: String,
+    options: List<String>,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val headline = remember(selectedValue) {
+        selectedValue.substringAfterLast('\\').substringAfterLast('/')
+    }
+    val density = LocalDensity.current
+    var rowWidth by remember { mutableStateOf<Dp?>(null) }
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "arrowRotation"
+    )
+
+    Box(
+        modifier = modifier.onSizeChanged { rowWidth = with(density) { it.width.toDp() } }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                .clickable(enabled = enabled) { expanded = true }
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (headline.isNotBlank()) headline else label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (headline.isNotBlank()) MaterialTheme.colorScheme.onSurface
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                Icons.Rounded.ArrowDropDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.rotate(arrowRotation)
+            )
+        }
+        ChoiceMenu(
+            expanded = expanded,
+            onDismiss = { expanded = false },
+            options = options,
+            selectedValue = selectedValue,
+            onSelect = {
+                expanded = false
+                onValueChange(it)
+            },
+            width = rowWidth
+        )
+    }
+}
+
+/**
+ * 单行数值/文本输入框，与下拉同一副骨架：42dp 高、圆角 10、浅底细描边。
+ *
+ * 之前这里用的是 Material 的 OutlinedTextField，最小高度 56dp，还带浮标标签，和下拉并排时
+ * 矮一截、宽一截，看着就不像一套东西。主屏的高级设置早就是这一套，这里补齐。
+ */
+@Composable
+fun H3TextBox(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    placeholder: String? = null
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+        decorationBox = { inner ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty() && placeholder != null) {
+                    Text(
+                        placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                inner()
+            }
+        },
+        modifier = modifier
+    )
+}
+
+/** 标签在上、控件在下的统一样式，与主屏高级设置逐字对齐。 */
+@Composable
+fun H3LabeledField(
+    label: String,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Column(modifier) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(3.dp))
+        content()
+    }
+}
+
+/** 带标签的下拉字段。 */
+@Composable
+fun H3LabeledChoice(
+    label: String,
+    selectedValue: String,
+    options: List<String>,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    H3LabeledField(label, modifier) {
+        H3ChoiceField(
+            label = label,
+            selectedValue = selectedValue,
+            options = options,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+/** 带标签的输入字段。 */
+@Composable
+fun H3LabeledTextBox(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    keyboardType: KeyboardType = KeyboardType.Text
+) {
+    H3LabeledField(label, modifier) {
+        H3TextBox(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            keyboardType = keyboardType,
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}

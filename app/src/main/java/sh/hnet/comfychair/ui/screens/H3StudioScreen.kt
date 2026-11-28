@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.ui.theme.LocalAppElevations
+import sh.hnet.comfychair.ui.theme.LocalSemanticColors
 import sh.hnet.comfychair.ui.components.shared.ModelDropdown
 import sh.hnet.comfychair.ui.components.shared.ChoiceMenu
 import androidx.compose.animation.core.animateFloatAsState
@@ -87,14 +88,17 @@ import sh.hnet.comfychair.model.localizedText
 import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.cache.MediaCacheKey
 import sh.hnet.comfychair.storage.MetadataStore
-import sh.hnet.comfychair.storage.SequenceStore
-import sh.hnet.comfychair.queue.H3RelayChain
 import sh.hnet.comfychair.workflow.ProgressStage
 import sh.hnet.comfychair.ui.components.GenerationButton
+import sh.hnet.comfychair.ui.components.H3ChipGrid
+import sh.hnet.comfychair.ui.components.H3CommonParam
+import sh.hnet.comfychair.ui.components.H3CommonParamsGrid
+import sh.hnet.comfychair.ui.components.H3CommonParamsSheet
+import sh.hnet.comfychair.ui.components.H3PanelChips
+import sh.hnet.comfychair.ui.components.H3ParamChip
 import sh.hnet.comfychair.ui.components.H3SamplingPreviewState
 import sh.hnet.comfychair.ui.components.H3SamplingPreviewStrip
 import sh.hnet.comfychair.ui.components.H3SeedField
-import sh.hnet.comfychair.workflow.H3Naming
 import sh.hnet.comfychair.ComfyUIClient
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.connection.WebSocketMessage
@@ -114,6 +118,12 @@ import sh.hnet.comfychair.workflow.H3Seed
 import sh.hnet.comfychair.workflow.JobRecovery
 import sh.hnet.comfychair.workflow.PendingJobStore
 import sh.hnet.comfychair.workflow.SubmitPreflight
+import androidx.compose.ui.text.font.FontWeight
+import sh.hnet.comfychair.burst.model.BurstDefaultParams
+import sh.hnet.comfychair.burst.storage.BurstProjectStore
+import sh.hnet.comfychair.burst.storage.BurstTaskStore
+import sh.hnet.comfychair.burst.ui.BurstScreen
+import sh.hnet.comfychair.burst.ui.BurstWorkspaceModal
 import sh.hnet.comfychair.viewmodel.ContentType
 import sh.hnet.comfychair.viewmodel.GenerationViewModel
 import java.util.UUID
@@ -128,7 +138,6 @@ private const val H3_CELL_TAIL = -2
 private const val H3_MAX_PICTURES = 9
 // The plugin refuses a chain longer than this, so the phone stops staging at the same number
 // instead of letting the user build a batch that can only be rejected at the very end.
-private const val H3_MAX_CHAIN = 48
 
 /**
  * H3 studio: card sections on top, a fixed generate bar at the bottom.
@@ -211,17 +220,31 @@ fun H3StudioContent(
     val scope = rememberCoroutineScope()
     val main = remember { Handler(Looper.getMainLooper()) }
     val pendingStore = remember { PendingJobStore(context) }
-    // The chain record and the staged cursor both live in [H3RelayChain], because the server
-    // owns the run: this page only reads it back after a restart and pushes what it sees.
-    // The follow loop lives there too, so leaving this page no longer freezes the progress.
-    LaunchedEffect(client) {
-        H3RelayChain.restore(context)
-        H3RelayChain.watch(context)
+    val burstProjectStore = remember { BurstProjectStore(context) }
+    val burstTaskStore = remember { BurstTaskStore(context) }
+    var burstProjectCount by remember { mutableIntStateOf(0) }
+    var burstTaskCount by remember { mutableIntStateOf(0) }
+    var burstModalScreen by remember { mutableStateOf<BurstScreen?>(null) }
+    LaunchedEffect(Unit, burstModalScreen) {
+        withContext(Dispatchers.IO) {
+            burstProjectCount = burstProjectStore.listSummaries().size
+            burstTaskCount = burstTaskStore.listSnapshots().count { it.status == "running" || it.status == "queued" }
+        }
     }
-    val chainState by H3RelayChain.state.collectAsState()
-    val stagedSegments by H3RelayChain.staged.collectAsState()
+    // 插件探活：入口卡上的小圆点靠它，装没装、版本够不够一眼看得出。
+    var relayProbe by remember(workflowId, client) { mutableStateOf<H3RelayClient.Info?>(null) }
+    LaunchedEffect(client) {
+        if (client == null) {
+            relayProbe = null
+            return@LaunchedEffect
+        }
+        val found = H3RelayClient.info(client)
+        if (client !== ConnectionManager.clientOrNull) return@LaunchedEffect
+        H3RelayState.remember(ConnectionManager.currentServerId, found)
+        relayProbe = found
+    }
     // The last prompt this page submitted by itself, watched for the poster and the时长 line
-    // only. A chain is watched through [chainState] instead.
+    // only.
     var pendingRunId by remember { mutableStateOf<String?>(null) }
 
     var message by remember { mutableStateOf("") }
@@ -283,48 +306,6 @@ fun H3StudioContent(
     val previewVisible by H3SamplingPreviewState.visible.collectAsState()
     val genState = generationViewModel?.generationState?.collectAsState()?.value
 
-    // 完整连拍: staged segments are draft snapshots, so each keeps the settings it was staged with.
-    // The batch is sent as one chain — the server runs every segment back to back, so nothing here
-    // has to stay alive between them.
-    suspend fun segmentSave(index: Int, d: H3Draft): Boolean =
-        withContext(Dispatchers.IO) { draftStore.saveDurable("__relay$index", area, d) }
-
-    fun segmentLoad(index: Int): H3Draft = draftStore.load("__relay$index", area, spec)
-
-    fun stageSegment() {
-        if (busy) return
-        if (chainState.active) {
-            message = context.getString(R.string.h3_chain_busy)
-            return
-        }
-        if (!H3RelayChain.ownsStaging(context, ConnectionManager.currentServerId, workflowId, area.name)) {
-            message = context.getString(R.string.h3_msg_relay_context_mismatch)
-            return
-        }
-        // The draft on screen is itself the last segment of the batch, so staging stops one
-        // short of the ceiling: 47 staged + this one is 48, which is what the plugin takes.
-        if (stagedSegments >= H3_MAX_CHAIN - 1) {
-            message = context.getString(R.string.h3_chain_full, H3_MAX_CHAIN)
-            return
-        }
-        busy = true
-        val queuedDraft = draft
-        val index = H3RelayChain.nextIndex(context)
-        scope.launch {
-            val saved = segmentSave(index, queuedDraft) && withContext(Dispatchers.IO) {
-                H3RelayChain.stage(context, ConnectionManager.currentServerId, workflowId, area.name)
-            }
-            main.post {
-                busy = false
-                if (!saved) {
-                    message = context.getString(R.string.h3_msg_relay_persist_failed)
-                    return@post
-                }
-                message = context.getString(R.string.h3_chain_added, H3RelayChain.staged.value + 1)
-            }
-        }
-    }
-
     // Reference tiles. The template itself wires `ref_image_0..N`, so those slots are always
     // legal without asking anyone; only going past them needs the server's own declaration.
     var probedCeiling by remember(workflowId, client) { mutableStateOf(0) }
@@ -334,11 +315,9 @@ fun H3StudioContent(
     val templateSlots = if (knownRefCeiling > 0) minOf(spec.refIndices.size, knownRefCeiling) else spec.refIndices.size
     val filledRefs = draft.refs.filterIndexed { i, f -> f.isNotBlank() && i !in draft.disabledRefs }
 
-    // 连拍: the previous segment's last frame is always the final picture of the next segment, so
-    // that segment can only spend capacity-1 on its own references. Counted here, once, so the
-    // subtitle, the add button and the submission all agree instead of failing at the server.
-    val reservesTailSlot = draft.continuationAuto &&
-        (stagedSegments > 0 || draft.continuation.isNotBlank())
+    // 末帧衔接占掉最后一张图的位置，剩下的才是自己的参考图。连拍链在工作区里跑，
+    // 主屏只在挂了尾帧时让出一格。
+    val reservesTailSlot = draft.continuation.isNotBlank()
     val refCapacity = H3_MAX_PICTURES - if (reservesTailSlot) 1 else 0
 
     val aspectOptions = remember(models.nodeDefinitionsRevision) {
@@ -412,166 +391,6 @@ fun H3StudioContent(
         )
     }
 
-    /**
-     * Every segment as a finished workflow, built the way 生成 builds a single run so the chain
-     * keeps this phone's model, LoRA stack and advanced scalars. The sampling-preview node is
-     * left out on purpose: no one on this side is watching a run it did not submit, and the node
-     * would write frames for no reader.
-     */
-    suspend fun chainGraphs(drafts: List<H3Draft>): List<JSONObject> = withContext(Dispatchers.IO) {
-        val exported = WorkflowManager.exportWorkflowToComfyUIFormat(workflowId).getOrThrow()
-        val expObj = JSONObject(exported)
-        val apiDoc = if (expObj.optJSONArray("nodes") != null || expObj.has("last_node_id") || expObj.has("links")) {
-            sh.hnet.comfychair.workflow.H3LiteGraphAdapter.convert(expObj)
-        } else {
-            expObj
-        }
-        val wrappedObj = if (apiDoc.optJSONObject("nodes") != null) apiDoc else JSONObject().put("nodes", apiDoc)
-        spec?.modes?.let { mList -> wrappedObj.put("modes", org.json.JSONArray(mList.map { it.name })) }
-        val attributed = WorkflowManager.applyNodeAttributeEdits(wrappedObj.toString(), workflowId)
-        val plan = H3Plan.resolve(attributed) ?: error(context.getString(R.string.h3_err_workflow_unresolved))
-        drafts.mapIndexed { index, d ->
-            // Every segment after the first begins on the frame the previous one ended with. What
-            // goes in that slot is this literal, not a file name: only the plugin knows what the
-            // previous segment actually produced. Without it the chain would replay the first
-            // segment's pictures, and the plugin refuses a continuing segment it cannot wire.
-            // The picture also has to be named in the wording: the model reads the tail off the
-            // prompt, not off the socket, so a segment that carries the frame without saying so
-            // starts a fresh shot. Only the line this object owns is added; a claim for another
-            // picture is refused below rather than layered on top of.
-            val segment = if (index == 0) d else {
-                val own = d.refs.filterIndexed { i, file ->
-                    file.isNotBlank() && i !in d.disabledRefs
-                }.size
-                val picture = own + 1
-                val applied = H3Continuation.apply(d.prompt, picture, true)
-                // A claim for a different picture is a hand-written one, and two claims cancel
-                // each other out: the model would take the named picture as the opening frame
-                // while the plugin puts the real tail in another slot. Refuse the batch instead
-                // of running a chain that is quietly wrong from its second segment on.
-                val claimed = applied.declared.takeIf { it != H3Continuation.NONE }
-                    ?: H3Continuation.declaredPicture(applied.prompt)
-                if (claimed != null && claimed != picture) {
-                    error(context.getString(R.string.h3_msg_tail_conflict, index + 1, claimed, picture))
-                }
-                d.copy(
-                    continuation = H3RelayClient.TAIL_PLACEHOLDER,
-                    continuationAuto = true,
-                    continuationOwner = picture,
-                    prompt = applied.prompt
-                )
-            }
-            val built = H3Plan.build(attributed, plan, requestFor(segment, plan), aspectOptions)
-            if (!built.ok) error(built.errors.joinToString("; ") { it.format(context) })
-            val preflight = SubmitPreflight.prepare(built.json) { ct, key ->
-                ConnectionManager.nodeTypeRegistry.getInputDefinition(ct, key)?.options
-            }
-            if (!preflight.ok) error(preflight.issues.joinToString("; ") { it.format(context) })
-            JSONObject(preflight.prompt)
-        }
-    }
-
-    /**
-     * Hands the whole batch to the server in one request. After this the phone is only a viewer:
-     * the plugin runs segment after segment, and closing the app stops nothing.
-     */
-    fun startChain() {
-        if (busy) return
-        if (chainState.active) {
-            message = context.getString(R.string.h3_chain_busy)
-            return
-        }
-        val live = ConnectionManager.clientOrNull ?: run {
-            message = context.getString(R.string.h3_msg_connect_first)
-            return
-        }
-        if (stagedSegments > 0 &&
-            !H3RelayChain.ownsStaging(context, ConnectionManager.currentServerId, workflowId, area.name)
-        ) {
-            message = context.getString(R.string.h3_msg_relay_context_mismatch)
-            return
-        }
-        // staged + the one on screen is the whole batch; a batch the plugin would refuse for
-        // length must not be sent at all, because the refusal costs the graphs built for it.
-        if (stagedSegments >= H3_MAX_CHAIN) {
-            message = context.getString(R.string.h3_chain_full, H3_MAX_CHAIN)
-            return
-        }
-        val drafts = buildList {
-            repeat(stagedSegments) { add(segmentLoad(H3RelayChain.headIndex(context) + it)) }
-            add(draft)
-        }
-        val project = H3Naming.chainName(draft.sequenceName, true)
-        busy = true
-        message = context.getString(R.string.h3_msg_preparing)
-        scope.launch {
-            val graphs = runCatching { chainGraphs(drafts) }.getOrElse {
-                busy = false
-                message = context.getString(R.string.h3_msg_prepare_failed, it.localizedText(context))
-                return@launch
-            }
-            val segments = drafts.mapIndexed { index, d ->
-                H3RelayClient.Segment(
-                    prompt = d.prompt,
-                    // Informational: the graph carries the real settings, but the plugin's own
-                    // sidebar shows these, and a chain whose rows say nothing is hard to read.
-                    // Size is written the way the segment actually asked for it — exact pixels
-                    // when the user typed them, the ratio otherwise.
-                    params = JSONObject().apply {
-                        put("seconds", d.seconds.toDoubleOrNull() ?: 0.0)
-                        put("steps", d.steps.toIntOrNull() ?: 0)
-                        val width = d.customW.trim().toIntOrNull()
-                        val height = d.customH.trim().toIntOrNull()
-                        if (width != null && height != null) {
-                            put("width", width)
-                            put("height", height)
-                        } else {
-                            put("ratio", d.ratio)
-                            d.mp.toDoubleOrNull()?.let { put("megapixels", it) }
-                        }
-                    },
-                    references = d.refs.filterIndexed { i, f -> f.isNotBlank() && i !in d.disabledRefs },
-                    graph = graphs[index]
-                )
-            }
-            // The id is minted and written down before the request goes out, so a lost answer
-            // can be settled by asking about this chain instead of guessing whether it exists.
-            val chainId = withContext(Dispatchers.IO) { H3RelayChain.pendingChainId(context) }
-            val body = H3RelayClient.chainBody(chainId, "", project, segments)
-            when (val answer = H3RelayClient.submitChain(live, body)) {
-                is H3RelayClient.Answer.Ok -> {
-                    val accepted = answer.value
-                    // The chain runs on the server either way, so a failed write must not stop
-                    // the run — it only means this phone will not recognise the chain after a
-                    // restart, which the user has to be told rather than discover.
-                    val kept = withContext(Dispatchers.IO) {
-                        H3RelayChain.begin(context, accepted.chainId, accepted.project, accepted.segments)
-                    }
-                    H3RelayChain.resetStaging(context)
-                    busy = false
-                    message = if (kept) {
-                        context.getString(R.string.h3_chain_submitted, accepted.project, accepted.segments)
-                    } else {
-                        context.getString(R.string.h3_chain_submitted_unkept, accepted.project)
-                    }
-                }
-                is H3RelayClient.Answer.Rejected -> {
-                    busy = false
-                    message = context.getString(
-                        R.string.h3_chain_refused,
-                        answer.refused.message ?: answer.refused.failure.wire
-                    )
-                }
-                else -> {
-                    busy = false
-                    message = context.getString(R.string.h3_chain_unreachable)
-                }
-            }
-        }
-    }
-
-    // Every user action clears the previous answer, so a stale "上限" notice can never sit
-    // under the tiles long after the click that produced it.
     fun update(next: H3Draft) {
         // The tail frame is whatever the live reference count says it is, so a declaration we
         // wrote has to follow that number. A hand-written one is never touched here; the prompt
@@ -635,31 +454,25 @@ fun H3StudioContent(
     }
 
     /**
-     * 连拍模式 is the plugin's switch, so turning it on is also the moment to ask whether this
-     * server has one. The knob flips at once — a switch that only moves after a round trip feels
-     * broken — and flips back with a reason when the answer is no. Nothing is left in a state
-     * where the user believes a chain will run and nothing is going to.
+     * Opens 连拍工作区, first asking the server whether it has the plugin at all. The entry card
+     * shows the same answer as a dot, so a server without it is caught here rather than after a
+     * whole chain has been configured and refused.
      */
-    fun setRelayMode(on: Boolean) {
-        if (!on) {
-            update(draft.copy(continuationAuto = false))
-            return
-        }
+    fun openBurstWorkspace() {
         val live = ConnectionManager.clientOrNull ?: run {
             message = context.getString(R.string.h3_msg_connect_first)
             return
         }
-        update(draft.copy(continuationAuto = true))
         scope.launch {
             val found = H3RelayClient.info(live)
             main.post {
                 if (live !== ConnectionManager.clientOrNull) return@post
+                relayProbe = found
                 H3RelayState.remember(ConnectionManager.currentServerId, found)
-                if (found == null) {
-                    update(draft.copy(continuationAuto = false))
-                    message = context.getString(R.string.h3_relay_probe_failed)
+                if (found == null || !H3RelayClient.atLeast(found.version, H3RelayClient.MIN_VERSION)) {
+                    showRelayHelp = true
                 } else {
-                    message = context.getString(R.string.h3_relay_probe_ok, found.version)
+                    burstModalScreen = BurstScreen.Center
                 }
             }
         }
@@ -794,8 +607,8 @@ fun H3StudioContent(
         }
     }
 
-    // The poster for a single run this page submitted. A chain is watched through [chainState],
-    // and its clips arrive through the gallery instead of a prompt id.
+    // The poster for a single run this page submitted. A chain runs inside 连拍工作区 and its clips
+    // arrive through the gallery instead of a prompt id.
     LaunchedEffect(pendingRunId, isVisible) {
         val id = pendingRunId ?: return@LaunchedEffect
         if (result?.promptId == id) return@LaunchedEffect
@@ -999,25 +812,8 @@ fun H3StudioContent(
         }
     }
 
-    // Two rapid submissions must not both read 01 from the store and produce the same prefix.
-    val chainPositions = remember { mutableMapOf<String, Int>() }
-
-    fun nextChainPosition(chain: String): Int {
-        val next = (chainPositions[chain] ?: (SequenceStore.nextPosition(context, chain) - 1)) + 1
-        chainPositions[chain] = next
-        return next
-    }
-
-    /** Whether this mode may refill the tail frame right now. */
-    fun autoCaptureAllowed(): Boolean = when (draft.continuationMode) {
-        // One at a time and "queue without relaying" both wait until nothing else is ours.
-        0, 1 -> queueState.ownActiveJobCount == 0
-        else -> true
-    }
-
     /** Clears only the segments this phone queued; the running one is cancelled separately. */
     fun clearOwnQueue() {
-        H3RelayChain.resetStaging(context)
         val live = ConnectionManager.clientOrNull ?: run { message = context.getString(R.string.h3_msg_connect_first); return }
         val pending = queueState.ownJobs.values
             .filter { it.status == sh.hnet.comfychair.queue.JobStatus.PENDING }
@@ -1042,14 +838,8 @@ fun H3StudioContent(
         }
     }
 
-      fun submit(front: Boolean = false) {
+    fun submit(front: Boolean = false) {
         if (busy) return
-        // 完整连拍 puts the draft in the batch instead of sending it: the server needs the whole
-        // chain in one request, so 生成 only collects segments and 开始连拍 sends them.
-        if (draft.continuationAuto) {
-            stageSegment()
-            return
-        }
         val live = ConnectionManager.clientOrNull ?: run { message = context.getString(R.string.h3_msg_connect_first); return }
         val errors = mutableListOf<String>()
         // Disabled slots and empty slots are compressed away, so the submitted order is
@@ -1061,10 +851,7 @@ fun H3StudioContent(
         // else is picked, and one slot serves every segment of a chain.
         val submittedRefs = if (draft.continuation.isNotBlank()) refs + draft.continuation else refs
         if (mode == H3Plan.Mode.R2V && submittedRefs.size > refCapacity) {
-            errors.add(
-                if (draft.continuationAuto) context.getString(R.string.h3_refs_reserve_tail, refCapacity)
-                else context.getString(R.string.h3_err_tail_over_limit, submittedRefs.size, refCapacity)
-            )
+            errors.add(context.getString(R.string.h3_err_tail_over_limit, submittedRefs.size, refCapacity))
         }
         when (mode) {
             H3Plan.Mode.R2V -> if (refs.isEmpty()) errors.add(context.getString(R.string.h3_err_ref_required))
@@ -1185,18 +972,7 @@ fun H3StudioContent(
                 message = context.getString(R.string.h3_msg_preflight_failed, preflight.issues.joinToString("; ") { it.format(context) })
                 return@launch
             }
-            // 连拍 naming: one prefix per chain, numbered per submission, so the gallery can tell
-            // a chain apart and the files stay recognisable on the PC too.
             var prompt = preflight.prompt
-            var chain: String? = null
-            var chainPosition = 0
-            if (draft.numbered) {
-                // A named run is numbered on purpose: the project name is what the gallery groups
-                // by and what the server keeps on disk, so both single runs and chains use it.
-                chain = H3Naming.chainName(draft.sequenceName, true)
-                chainPosition = nextChainPosition(chain)
-                prompt = H3Naming.applyPrefix(prompt, H3Naming.prefixFor(chain, chainPosition, true))
-            }
             // 采样预览: decided once per run, on the payload that actually goes out. The stored graph
             // is never edited, so a template keeps working whichever way the switch points.
             // Over mobile 5G the full 20 MB `/object_info` may still be downloading when the user
@@ -1244,7 +1020,6 @@ fun H3StudioContent(
                     busy = false
                     if (live !== ConnectionManager.clientOrNull) return@post
                     if (ok && id != null) {
-                        chain?.let { SequenceStore.record(context, id, it, chainPosition) }
                         pendingStore.save(PendingJobStore.PendingJob(
                             id, live.getBaseUrl().orEmpty(), "H3 ${context.getString(mode.labelRes)}",
                             System.currentTimeMillis(), "QUEUED"))
@@ -1388,12 +1163,8 @@ fun H3StudioContent(
                     }
                 ) {
                     // Only where a tail frame can live: this switch writes the declaration for
-                    // that slot, and the other tabs have no such slot at all. 连拍模式 shows it
-                    // before a frame is attached, because that is when a continuing segment's
-                    // prompt still has to be told which picture is its predecessor's last.
-                    if (area == H3Plan.Area.R2V &&
-                        (draft.continuation.isNotBlank() || draft.continuationAuto)
-                    ) {
+                    // that slot, and the other tabs have no such slot at all.
+                    if (area == H3Plan.Area.R2V && draft.continuation.isNotBlank()) {
                         val picture = filledRefs.size + 1
                         val claim = H3Continuation.declaredPicture(draft.prompt)
                         val mismatch = claim != null && claim != picture
@@ -1548,8 +1319,7 @@ fun H3StudioContent(
                                             showFullscreenPrompt = false
                                             submit(front = false)
                                         },
-                                        enabled = !busy && client != null && !draft.mpOutOfRange &&
-                                            !draft.relayNameMissing
+                                        enabled = !busy && client != null && !draft.mpOutOfRange
                                     ) {
                                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
@@ -1716,24 +1486,17 @@ fun H3StudioContent(
                         )
 
 
-                        // Last-frame continuation: one slot, reused by every segment of a chain.
+                        // 末帧衔接：一张可选的尾帧，外加连拍工作区的入口。
                         H3ContinuationSlot(
                             file = draft.continuation,
-                            auto = draft.continuationAuto,
                             enabled = !busy,
                             hasResult = result != null,
-                            mode = 0,
-                        onRelayHelp = { showRelayHelp = true },
-                            autoName = draft.numbered,
-                            sequenceName = draft.sequenceName,
-                            staged = stagedSegments,
-                            chain = chainState,
-                            onStartChain = { startChain() },
-                            onMode = { update(draft.copy(continuationMode = it)) },
-                            onSequenceName = { update(draft.copy(sequenceName = it)) },
+                            plugin = relayProbe,
+                            connected = client != null,
+                            projectCount = burstProjectCount,
                             onCapture = { captureLastFrame(auto = false) },
                             onPickVideo = { tailVideoPicker.launch("video/*") },
-                            onToggleAuto = { setRelayMode(it) },
+                            onOpenBurstWorkspace = { openBurstWorkspace() },
                             onClear = {
                                 val owned = draft.continuationOwner
                                 update(
@@ -1846,38 +1609,13 @@ fun H3StudioContent(
                         }
                     }
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        H3PanelTile(
-                            label = stringResource(R.string.h3_panel_duration),
-                            value = stringResource(R.string.h3_seconds_value, draft.seconds.ifBlank { "—" }),
-                            icon = "◷",
-                            selected = false,
-                            modifier = Modifier.weight(1f)
-                        ) { showPanel = true }
-                        H3PanelTile(
-                            label = stringResource(R.string.h3_aspect_ratio),
-                            value = H3Resolution.label(context, draft.ratio),
-                            icon = "▣",
-                            selected = false,
-                            modifier = Modifier.weight(1f)
-                        ) { showPanel = true }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        H3PanelTile(
-                            label = stringResource(R.string.h3_megapixels),
-                            value = "${draft.mp} MP",
-                            icon = "▧",
-                            selected = false,
-                            modifier = Modifier.weight(1f)
-                        ) { showPanel = true }
-                        H3PanelTile(
-                            label = stringResource(R.string.h3_sampling_steps),
-                            value = stringResource(R.string.h3_steps_value, stepsShown.ifBlank { "—" }),
-                            icon = "◉",
-                            selected = false,
-                            modifier = Modifier.weight(1f)
-                        ) { showPanel = true }
-                    }
+                    H3CommonParamsGrid(
+                        seconds = draft.seconds,
+                        ratioLabel = H3Resolution.label(context, draft.ratio),
+                        megapixels = draft.mp,
+                        steps = stepsShown,
+                        onOpenPanel = { showPanel = true }
+                    )
                 }
             }
 
@@ -2234,24 +1972,56 @@ fun H3StudioContent(
             }
         }
 
-        if (showPanel) H3ParamPanel(
-            draft = draft,
+        if (showPanel) H3CommonParamsSheet(
+            seconds = draft.seconds,
+            ratio = draft.ratio,
+            megapixels = draft.mp,
+            steps = draft.steps,
             ratioPairs = commonRatioPairs,
             extraRatioPairs = extraRatioPairs,
             ratioEnabled = ratioEnabled,
             busy = busy,
-            seedPresent = seedExtras.isNotEmpty(),
-            seedAuto = seedAutoState.value,
-            seedKey = seedExtras.firstOrNull()?.key,
-            seedValue = seedExtras.firstOrNull()?.let { draft.extras[it.key] ?: it.value.toString() },
-            onUpdate = { update(it) },
-            onPickRatio = { pickRatio(it) },
-            onSeedAuto = { on -> H3Seed.setAutoRandom(context, on); seedAutoState.value = on },
-            onSeedRoll = {
-                seedExtras.forEach { e -> update(draft.copy(extras = draft.extras + (e.key to H3Seed.next().toString()))) }
+            onSeconds = { update(draft.copy(seconds = it)) },
+            onRatio = { pickRatio(it) },
+            onMegapixels = { update(draft.copy(mp = it, customW = "", customH = "", mpOutOfRange = false)) },
+            onSteps = { update(draft.copy(steps = it)) },
+            onCustom = { param, current ->
+                editText = current
+                editing = when (param) {
+                    H3CommonParam.SECONDS -> H3NumberParam.SECONDS
+                    H3CommonParam.MEGAPIXELS -> H3NumberParam.MEGAPIXELS
+                    H3CommonParam.STEPS -> H3NumberParam.STEPS
+                }
             },
-            onCustom = { param, current -> editText = current; editing = param },
-            onDismiss = { showPanel = false }
+            onDismiss = { showPanel = false },
+            // 种子只在工作流真的带这一格时出现，所以它跟着面板走而不是单独一张卡。
+            footer = if (seedExtras.isEmpty()) null else {
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            stringResource(R.string.h3_panel_seed),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        H3SeedField(
+                            value = seedExtras.firstOrNull()?.let { draft.extras[it.key] ?: it.value.toString() }
+                                .orEmpty(),
+                            auto = seedAutoState.value,
+                            enabled = !busy,
+                            onAutoChange = { on -> H3Seed.setAutoRandom(context, on); seedAutoState.value = on },
+                            onRoll = {
+                                seedExtras.forEach { e ->
+                                    update(draft.copy(extras = draft.extras + (e.key to H3Seed.next().toString())))
+                                }
+                            },
+                            onValueChange = { text ->
+                                val key = seedExtras.firstOrNull()?.key
+                                if (key != null) update(draft.copy(extras = draft.extras + (key to text)))
+                            }
+                        )
+                    }
+                }
+            }
         )
 
         // 数值弹窗放在页面级：原来它长在基础参数展开体里，收起二采卡片后自定义框会静默失效。
@@ -2634,15 +2404,6 @@ fun H3StudioContent(
                         val queueLine = when {
                             failure != null -> context.getString(R.string.h3_status_failed, h3FailureGroup(failure.nodeType, context)) +
                                 (failure.message.take(46).let { if (it.isBlank()) "" else "：$it" })
-                            // A chain outranks the single-job lines: it is the thing costing minutes.
-                            chainState.active -> context.getString(
-                                R.string.h3_chain_progress, chainState.current, chainState.of
-                            )
-                            chainState.started && chainState.state == H3RelayClient.ChainState.FAILED ->
-                                context.getString(
-                                    R.string.h3_chain_failed,
-                                    chainState.error?.take(46) ?: context.getString(R.string.h3_status_failed, "?")
-                                )
                             ownJobExecuting -> context.getString(R.string.h3_status_generating, queueState.totalQueueSize)
                             ownJobWaiting && queueState.ownQueuePosition != null ->
                                 context.getString(R.string.h3_status_queued, queueState.ownQueuePosition)
@@ -2668,22 +2429,32 @@ fun H3StudioContent(
                     GenerationButton(
                         modifier = Modifier.width(180.dp),
                         canCancelOwnJob = ownJobExecuting,
-                        isEnabled = !busy && client != null && !draft.mpOutOfRange &&
-                            !draft.relayNameMissing,
+                        isEnabled = !busy && client != null && !draft.mpOutOfRange,
                         isUploading = busy,
-                        disabledReason = if (draft.relayNameMissing)
-                            context.getString(R.string.h3_msg_project_required) else null,
-                        // 连拍 collects instead of sending, so the button must not claim it will
-                        // start anything: the chain leaves only from 开始连拍.
-                        label = if (draft.continuationAuto) context.getString(R.string.h3_chain_add)
-                        else null,
                         onGenerate = { submit(front = false) },
                         onAddToFrontOfQueue = { submit(front = true) },
                         onCancelOwnJob = { abortOwnJob() },
-                        onClearQueue = { clearOwnQueue() }
+                        onClearQueue = { clearOwnQueue() },
+                        onOpenBurstTasks = { burstModalScreen = BurstScreen.TaskManager },
+                        burstTaskCount = burstTaskCount
                     )
                 }
             }
+        }
+
+        // 连拍工作区：项目素材、分段与提交都在里面，主屏只留入口。
+        burstModalScreen?.let { initialScreen ->
+            BurstWorkspaceModal(
+                initialScreen = initialScreen,
+                workflowId = workflowId,
+                initialDefaults = BurstDefaultParams(
+                    durationSeconds = draft.seconds.toDoubleOrNull()?.toInt() ?: 10,
+                    steps = draft.steps.toIntOrNull() ?: 20,
+                    aspect = draft.ratio,
+                    resolution = "${draft.mp} MP"
+                ),
+                onDismissRequest = { burstModalScreen = null }
+            )
         }
 
         if (sourcePickerSlot != null) {
@@ -2894,34 +2665,13 @@ private data class H3Draft(
     val disabledRefs: List<Int> = emptyList(),
     /** Last frame of the previous clip, uploaded and submitted as the final reference image. */
     val continuation: String = "",
-    /** 连拍: after every finished run, refill the continuation frame without being asked. */
-    val continuationAuto: Boolean = false,
-    /**
-     * What 连拍 does while other segments are still queued:
-     * 0 = one at a time, 1 = queue freely but stop relaying, 2 = relay every finished segment.
-     */
-    val continuationMode: Int = 0,
-    /** Name the files of a chain automatically (`h3_seq_01`); off means use [sequenceName]. */
-    val sequenceAutoName: Boolean = true,
-    /** Custom prefix for a chain; blank keeps the default. */
-    val sequenceName: String = "",
     /** Write the continuation claim into the prompt automatically; off leaves the text alone. */
     val continuationInject: Boolean = true,
     /** Picture number of the declaration this app wrote, or -1 when the prompt is the user's. */
     val continuationOwner: Int = H3Continuation.NONE,
     /** True when the `[video continuation]` summary marker is ours and may be taken back. */
     val continuationFlag: Boolean = false
-) {
-    /**
-     * Whether files carry a `_01` segment number. 连拍模式 only: a plain single run keeps the
-     * template's own `h3_00001` name and stays outside any chain group, exactly as before. The
-     * project name is a chain's identity, so it must not start renaming or grouping single runs.
-     */
-    val numbered: Boolean get() = continuationAuto
-
-    /** 连拍模式 cannot start without a project name: it is how the server tells chains apart. */
-    val relayNameMissing: Boolean get() = continuationAuto && H3Naming.sanitize(sequenceName).isBlank()
-}
+)
 
 private data class H3LoraAdd(val name: String = "", val strength: String = "1.0")
 
@@ -3265,10 +3015,6 @@ private class H3DraftStore(context: android.content.Context) {
                 (0 until arr.length()).map { arr.optInt(it) }
             }.orEmpty(),
             continuation = o.optString("continuation", ""),
-            continuationAuto = o.optBoolean("continuationAuto", false),
-            continuationMode = o.optInt("continuationMode", 0),
-            sequenceAutoName = o.optBoolean("sequenceAutoName", true),
-            sequenceName = o.optString("sequenceName", ""),
             continuationInject = o.optBoolean("continuationInject", true),
             continuationOwner = o.optInt("continuationOwner", H3Continuation.NONE),
             continuationFlag = o.optBoolean("continuationFlag", false)
@@ -3281,10 +3027,7 @@ private class H3DraftStore(context: android.content.Context) {
             .put("seconds", draft.seconds).put("steps", draft.steps)
             .put("customW", draft.customW).put("customH", draft.customH)
             .put("first", draft.first).put("last", draft.last).put("unet", draft.unet)
-            .put("continuation", draft.continuation).put("continuationAuto", draft.continuationAuto)
-            .put("continuationMode", draft.continuationMode)
-            .put("sequenceAutoName", draft.sequenceAutoName)
-            .put("sequenceName", draft.sequenceName)
+            .put("continuation", draft.continuation)
             .put("continuationInject", draft.continuationInject)
             .put("continuationOwner", draft.continuationOwner)
             .put("continuationFlag", draft.continuationFlag)
@@ -3393,170 +3136,6 @@ private fun H3Divider() {
         .background(MaterialTheme.colorScheme.outlineVariant))
 }
 
-/**
- * 参数面板：四项基础参数（有种子时再加一项）收进底部弹层。
- *
- * 主屏只留四宫格，想看细节才进来；但每一项的预设仍是一格点到位，
- * 不因为进了弹层就退化成「先开数值弹窗再输入」。
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun H3ParamPanel(
-    draft: H3Draft,
-    ratioPairs: List<Pair<String, Pair<Int, Int>>>,
-    extraRatioPairs: List<Pair<String, Pair<Int, Int>>>,
-    ratioEnabled: Boolean,
-    busy: Boolean,
-    seedPresent: Boolean,
-    seedAuto: Boolean,
-    seedKey: String?,
-    seedValue: String?,
-    onUpdate: (H3Draft) -> Unit,
-    onPickRatio: (String) -> Unit,
-    onSeedAuto: (Boolean) -> Unit,
-    onSeedRoll: () -> Unit,
-    onCustom: (H3NumberParam, String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isPicked = { value: String ->
-        draft.customW.isBlank() && draft.customH.isBlank() && draft.ratio == value
-    }
-
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // 顶栏：标题 + 右上角关闭图标按钮
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    stringResource(R.string.h3_panel_sheet_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = stringResource(R.string.content_description_close),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // 1. 视频时长
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    stringResource(R.string.h3_panel_duration),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                H3PanelChips(
-                    presets = listOf("6", "10", "15"),
-                    value = draft.seconds,
-                    enabled = !busy,
-                    onPreset = { onUpdate(draft.copy(seconds = it)) },
-                    onCustom = { onCustom(H3NumberParam.SECONDS, draft.seconds) }
-                )
-            }
-
-            // 2. 画面比例
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    stringResource(R.string.h3_aspect_ratio),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (ratioPairs.isEmpty()) {
-                    Text(
-                        stringResource(R.string.h3_no_ratio_editor),
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                } else {
-                    H3ChipGrid(
-                        items = ratioPairs.map { H3Resolution.label(context, it.first) to it.first },
-                        selected = isPicked,
-                        enabled = ratioEnabled
-                    ) { onPickRatio(it) }
-                    if (extraRatioPairs.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        H3ChipGrid(
-                            items = extraRatioPairs.map { H3Resolution.label(context, it.first) to it.first },
-                            selected = isPicked,
-                            enabled = ratioEnabled
-                        ) { onPickRatio(it) }
-                    }
-                }
-            }
-
-            // 3. 像素量
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    stringResource(R.string.h3_megapixels),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                H3PanelChips(
-                    presets = H3Resolution.megapixelPresets.map { it.toString() },
-                    value = draft.mp,
-                    enabled = ratioEnabled,
-                    onPreset = { picked ->
-                        onUpdate(draft.copy(mp = picked, customW = "", customH = "", mpOutOfRange = false))
-                    },
-                    onCustom = { onCustom(H3NumberParam.MEGAPIXELS, draft.mp) }
-                )
-            }
-
-            // 4. 采样步数
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    stringResource(R.string.h3_sampling_steps),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                H3PanelChips(
-                    presets = listOf("4", "8", "20"),
-                    value = draft.steps,
-                    enabled = !busy,
-                    onPreset = { onUpdate(draft.copy(steps = it)) },
-                    onCustom = { onCustom(H3NumberParam.STEPS, draft.steps) }
-                )
-            }
-
-            // 5. 随机种子（若存在）
-            if (seedPresent) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        stringResource(R.string.h3_panel_seed),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    H3SeedField(
-                        value = seedValue.orEmpty(),
-                        auto = seedAuto,
-                        enabled = !busy,
-                        onAutoChange = onSeedAuto,
-                        onRoll = onSeedRoll,
-                        onValueChange = { text ->
-                            if (seedKey != null) {
-                                onUpdate(draft.copy(extras = draft.extras + (seedKey to text)))
-                            }
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** 面板里的一行：左边名称、右边当前值，点一下展开它自己的设置。 */
 @Composable
 private fun H3PanelRow(
@@ -3590,84 +3169,6 @@ private fun H3PanelRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-    }
-}
-
-/** 四宫格里的一格：标签在上、当前值在下，主屏上只读，点开进面板。 */
-@Composable
-private fun H3PanelTile(
-    label: String,
-    value: String,
-    icon: String = "",
-    selected: Boolean = false,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                else MaterialTheme.colorScheme.surfaceContainerLow
-            )
-            .border(
-                1.dp,
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                else MaterialTheme.colorScheme.outlineVariant,
-                RoundedCornerShape(12.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 9.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (icon.isNotBlank()) {
-                Text(
-                    icon,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                )
-                Spacer(Modifier.width(3.dp))
-            }
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(Modifier.height(3.dp))
-        // 关键参数值按 20sp 拉一级：四宫格里最先被看的就是这四个数。
-        Text(
-            value,
-            fontSize = 20.sp,
-            lineHeight = 24.sp,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-/** 三个预设 + 一格自定义，四格等宽。 */
-@Composable
-private fun H3PanelChips(
-    presets: List<String>,
-    value: String,
-    enabled: Boolean,
-    onPreset: (String) -> Unit,
-    onCustom: () -> Unit
-) {
-    val customActive = value.isNotBlank() && value !in presets
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        presets.forEach { preset ->
-            H3ParamChip(preset, preset == value, enabled, Modifier.weight(1f)) { onPreset(preset) }
-        }
-        H3ParamChip(
-            if (customActive) value else stringResource(R.string.h3_custom),
-            customActive, enabled, Modifier.weight(1f), onCustom
-        )
     }
 }
 
@@ -3980,27 +3481,6 @@ private fun H3ParamBlock(
     }
 }
 
-@Composable
-private fun H3ParamChip(
-    text: String,
-    selected: Boolean,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier,
-        label = {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text(text, maxLines = 1, softWrap = false)
-            }
-        }
-    )
-}
-
 /**
  * One dialog for all three numbers. 确定 is the only write, so 取消 is a true discard rather than
  * a reverse patch. The unit rides inside the field so the number itself stays centred.
@@ -4280,44 +3760,6 @@ private fun H3LocalOrRemotePreview(
 }
 
 // ---------------------------------------------------------------- small parts
-
-/**
- * Equal-width chip grid. A single Row squeezed six ratios into ~49dp each, which wrapped "21:9"
- * across two lines; three per row keeps every label on one line.
- */
-@Composable
-private fun H3ChipGrid(
-    items: List<Pair<String, String>>,
-    selected: (String) -> Boolean,
-    enabled: Boolean,
-    columns: Int = 3,
-    onClick: (String) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        items.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { (label, value) ->
-                    FilterChip(
-                        selected = selected(value),
-                        onClick = { onClick(value) },
-                        label = {
-                            Text(
-                                label,
-                                maxLines = 1,
-                                softWrap = false,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        },
-                        enabled = enabled,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
 
 // ---------------------------------------------------------------- material tiles
 
@@ -4858,39 +4300,34 @@ private fun H3MiniAction(label: String, enabled: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * One-line continuation control. The frame is kept out of the reference grid on purpose: it is
- * replaced on every segment, while the picked references stay put.
+ * 末帧衔接 + 连拍工作区入口。
+ *
+ * 尾帧不再是连拍开关的一部分：主屏只负责单条生成，需要接力就从下面这张卡进工作区。
+ * 卡片右边那个小圆点说的是插件装没装、版本够不够，免得配完一整条链才在提交时被打回。
  */
 @Composable
 private fun H3ContinuationSlot(
     file: String,
-    auto: Boolean,
     enabled: Boolean,
     hasResult: Boolean,
-    mode: Int,
-    autoName: Boolean,
-    sequenceName: String,
-    staged: Int,
-    chain: H3RelayChain.Snapshot,
-    onStartChain: () -> Unit,
-    onMode: (Int) -> Unit,
-    onRelayHelp: () -> Unit,
-    onSequenceName: (String) -> Unit,
+    plugin: H3RelayClient.Info?,
+    connected: Boolean,
+    projectCount: Int,
     onCapture: () -> Unit,
     onPickVideo: () -> Unit,
-    onToggleAuto: (Boolean) -> Unit,
-    onClear: () -> Unit
+    onClear: () -> Unit,
+    onOpenBurstWorkspace: () -> Unit
 ) {
     val attached = file.isNotBlank()
-    // 10sp against a 170dp column fits 15 Chinese characters, which is what keeps the
-    // explanation at two lines on a 320dp phone instead of wrapping to four.
     val noteStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 16.sp)
-    val faint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-    // The server appends its own _00001 counter, so the whole name is predictable here and the
-    // prefix alone was ambiguous about what would actually land on disk.
-    val fileName = H3Naming.prefixFor(
-        H3Naming.chainName(sequenceName, autoName), 1, autoName
-    ) + "_00001.mp4 …"
+    val pluginOk = plugin != null && H3RelayClient.atLeast(plugin.version, H3RelayClient.MIN_VERSION)
+    val dotColor = if (pluginOk) LocalSemanticColors.current.success else MaterialTheme.colorScheme.error
+    val pluginText = when {
+        !connected -> stringResource(R.string.h3_burst_plugin_offline)
+        plugin == null -> stringResource(R.string.h3_burst_plugin_missing)
+        pluginOk -> stringResource(R.string.h3_burst_plugin_ok, plugin.version)
+        else -> stringResource(R.string.h3_burst_plugin_old, plugin.version)
+    }
 
     Column(Modifier.fillMaxWidth()) {
         // Title and actions share one line: 取帧 / 上传 answer "where did this frame come from",
@@ -4944,153 +4381,73 @@ private fun H3ContinuationSlot(
 
         H3Divider()
 
-        // One switch, one required field. The project name is the chain's identity: the server
-        // writes it into every filename and the gallery groups by it, so an unnamed chain is a
-        // chain that cannot be handed back. The old 「自动编号」 switch is gone — a name implies
-        // numbering, and a blank one simply keeps the plain single-run filename.
-        Row(
-            Modifier.height(36.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // 入口：整张可点，右边是插件状态。没有开关、没有项目名、没有文件名预演 —— 那些都搬进了
+        // 工作区，主屏只留一条能走进去的路。
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onOpenBurstWorkspace),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+            shape = RoundedCornerShape(10.dp)
         ) {
-            Text(
-                stringResource(R.string.h3_relay_title),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(Modifier.width(4.dp))
-            Switch(
-                checked = auto,
-                enabled = enabled,
-                onCheckedChange = onToggleAuto
-            )
-            Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier
-                    .size(18.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .border(
-                        0.8.dp,
-                        MaterialTheme.colorScheme.onSurfaceVariant,
-                        RoundedCornerShape(9.dp)
-                    )
-                    .clickable { onRelayHelp() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    "?",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Text(
-            stringResource(R.string.h3_relay_auto_tail),
-            style = noteStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            stringResource(R.string.h3_relay_fail_wait),
-            style = noteStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.height(6.dp))
-        // Only the chain is named. With the switch off this cell is dead weight — it would change
-        // nothing about the file — so it dims and stops taking input rather than accepting a name
-        // that the submission is going to ignore.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                stringResource(R.string.h3_project_name),
-                style = noteStyle,
-                color = if (auto) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.width(6.dp))
-            Box(
-                Modifier
-                    .weight(1f)
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(
-                        if (auto) MaterialTheme.colorScheme.surface
-                        else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    )
-                    .border(
-                        0.8.dp,
-                        when {
-                            !auto -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                            sequenceName.isBlank() -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.outlineVariant
-                        },
-                        RoundedCornerShape(4.dp)
-                    )
-                    .padding(horizontal = 6.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                BasicTextField(
-                    value = sequenceName,
-                    onValueChange = onSequenceName,
-                    singleLine = true,
-                    enabled = enabled && auto,
-                    textStyle = noteStyle.copy(
-                        color = if (auto) MaterialTheme.colorScheme.onSurface else faint
-                    ),
-                    decorationBox = { inner ->
-                        if (sequenceName.isBlank()) Text(
-                            stringResource(R.string.h3_relay_prefix_hint),
-                            style = noteStyle.copy(color = faint)
-                        )
-                        inner()
-                    }
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            fileName,
-            style = noteStyle,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        // The button is already greyed out on an unnamed chain; this says why, next to the
-        // field that fixes it rather than in a toast that has scrolled away.
-        if (auto && sequenceName.isBlank()) Text(
-            stringResource(R.string.h3_msg_project_required),
-            style = noteStyle,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.padding(top = 2.dp)
-        )
-
-        // Where the chain stands, and the one button that hands it over. The batch stays on the
-        // phone until 开始: the server takes a whole chain in one request, so there is no such
-        // thing as appending to a chain that is already running.
-        if (auto && chain.active) {
-            Text(
-                if (chain.paused) stringResource(R.string.h3_chain_paused, chain.current, chain.of)
-                else stringResource(R.string.h3_chain_progress, chain.current, chain.of),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        } else if (auto && staged > 0) {
             Row(
-                Modifier.padding(top = 4.dp).fillMaxWidth(),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    stringResource(R.string.h3_chain_staged, staged),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(
-                    onClick = onStartChain,
-                    enabled = enabled && sequenceName.isNotBlank(),
-                    modifier = Modifier.heightIn(min = 36.dp)
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (projectCount > 0) stringResource(R.string.h3_burst_entry_continue)
+                            else stringResource(R.string.h3_burst_entry_title),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        if (projectCount > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "$projectCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.primary)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
                     Text(
-                        stringResource(R.string.h3_chain_start),
-                        style = MaterialTheme.typography.labelMedium
+                        text = stringResource(R.string.h3_burst_entry_sub),
+                        style = noteStyle,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                    )
+                    Text(
+                        text = stringResource(R.string.h3_burst_entry_note),
+                        style = noteStyle,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .background(dotColor, androidx.compose.foundation.shape.CircleShape)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = pluginText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                    }
+                    Text(
+                        text = "›",
+                        fontSize = 18.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
