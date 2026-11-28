@@ -15,10 +15,10 @@ Android 13+ · GPL-3.0 · bring your own ComfyUI server
 - **Images**: text to image and image to image on two tabs; editing and inpainting with a brush and feather control; up to 5 LoRAs per chain, strength -100 to 100
 - **Video**: text to video, image to video, video to video on three tabs; separate high-noise and low-noise chains; source video up to 100 MB
 - **H3 workspace**: 4 bundled templates, 4 modes that switch with the material you drop in; first frame, last frame, up to 9 references and 3 audio tracks; relay takes (needs the companion plugin), auto-written last-frame declaration, second-pass refinement, presets, resumable jobs
-- **Burst projects**: one chain split into segments that continue each other; public assets are shared across the chain and detach as soon as you edit a cell; the previous tail frame takes over, or upload the previous video and its last frame is used; every segment is submitted as a full graph, so models and sampler values really apply; needs the server plugin
+- **Burst projects**: one chain split into segments that continue each other; public assets are shared across the chain and detach as soon as you edit a cell; the previous tail frame takes over, or upload the previous video and its last frame is used; every segment is submitted as a full graph, so models and sampler values really apply; needs the ComfyUI plugin
 - **Prompt tools**: 2625 words across 39 categories, split into SFW and NSFW libraries (SFW is 1518 words across 41 categories); four-act story composer with 4 cast sizes; optional rewrite by an external model
 - **Visible progress**: a status lamp that shows connection and model inventory at a glance, a progress bar that reports the stage and elapsed time, and a sampling preview that plays as an animation — stop the moment it looks wrong
-- **Keeps and hides**: the gallery cache survives a server restart (5 GB default cap), any result can be hidden with one tap, and memory-only mode leaves nothing on disk
+- **Keeps and hides**: the gallery cache survives a ComfyUI restart (5 GB default cap), any result can be hidden with one tap, and memory-only mode leaves nothing on disk
 
 ---
 
@@ -82,7 +82,7 @@ Break one long clip into several segments: create a project, set the parameters 
 - **Full-graph submission**: each segment is rendered into a complete workflow graph, so models, LoRA and sampler values really apply instead of only numbers being sent
 - **Task management**: progress and results live in Burst tasks, where a chain can be paused, resumed or stopped
 
-> **Needs the server plugin.** Burst is not a phone-only feature: the server must run [ComfyUI H3 Relay](https://github.com/mohuaji96/ComfyUI-H3Relay) 1.1.0 or newer. Without it, or with an older version, the burst entry in the app refuses to open and says why. See [Companion plugin](#companion-plugin-relay-needs-it).
+> **Needs the ComfyUI plugin.** Burst is not a phone-only feature: your ComfyUI must run [ComfyUI H3 Relay](https://github.com/mohuaji96/ComfyUI-H3Relay) 1.1.0 or newer. Without it, or with an older version, the burst entry in the app refuses to open and says why. See [Companion plugin](#companion-plugin-relay-needs-it).
 
 ---
 
@@ -94,7 +94,7 @@ A dedicated tab for MiniMax H3 work, from the first idea to a finished clip.
 
 **Material slots.** First frame, last frame, up to 9 references and up to 3 independent audio tracks. A reference can be disabled without being deleted, which makes it easy to try several compositions in turn. Audio can be reordered, replaced or removed track by track. Everything is numbered in submission order, matching the image references in the prompt.
 
-**Burst chains.** Split a long clip into segments that continue each other, up to 48. A segment can take the previous tail frame, or you upload the previous video and its last frame is extracted as the handover reference. The whole chain is submitted at once and the server runs it segment by segment, so a locked screen or a closed app changes nothing. Progress lives in the queue drawer, where you can pause, resume or stop. **Needs the companion server plugin**, see [below](#companion-plugin-relay-needs-it).
+**Burst chains.** Split a long clip into segments that continue each other, up to 48. A segment can take the previous tail frame, or you upload the previous video and its last frame is extracted as the handover reference. The whole chain is submitted at once and ComfyUI runs it segment by segment, so a locked screen or a closed app changes nothing. Progress lives in the queue drawer, where you can pause, resume or stop. **Needs the companion ComfyUI plugin**, see [below](#companion-plugin-relay-needs-it).
 
 **Auto-written last-frame declaration.** When you continue from a previous clip, the model has to know that the first image is the last frame of the previous segment, or it redraws the scene from scratch. The app can insert that sentence at the top of the prompt, checks for an existing one first (so it will not write a duplicate if you already did it by hand), and can take it back with one tap. If the prompt already declares a different picture number, it refuses to write and tells you to fix the prompt first.
 
@@ -104,7 +104,7 @@ A dedicated tab for MiniMax H3 work, from the first idea to a finished clip.
 
 **Parameter presets.** Save a full set of settings under a name and apply it next time in one tap, or save the current settings as a new version of the workflow while leaving the original alone.
 
-**Pre-flight checks.** Missing first frame, too many references, out-of-range megapixels, dimensions that are not valid integers — all listed before submission instead of waiting for the server to reject the job.
+**Pre-flight checks.** Missing first frame, too many references, out-of-range megapixels, dimensions that are not valid integers — all listed before submission instead of waiting for ComfyUI to reject the job.
 
 **Resumable jobs.** The job id is written locally at submission. If the app is recycled, sent to the background or the phone is locked, reopening it reattaches to the running job instead of losing a clip that took a minute to render.
 
@@ -128,16 +128,16 @@ Four phone-oriented H3 templates ship with the app, so it runs the moment you in
 | [`workflows/itv_h3_mobile_guide_turbo.json`](workflows/itv_h3_mobile_guide_turbo.json) | Drag straight into ComfyUI; contains subgraphs |
 | [`workflows/itv_h3_mobile_r2v_turbo.json`](workflows/itv_h3_mobile_r2v_turbo.json) | Drag straight into ComfyUI; contains subgraphs |
 
-The two two-pass templates are built on **LokkenJP**'s TenEros two-pass examples (`H3_Turbo_2Pass_ErosMax_b7_simple_v7` and `advanced_refmods_v9` from [SampleWorkFlowTwoPassOptimized](https://huggingface.co/LokkenJP/TenEros_Max_optimized_learned/tree/main/SampleWorkFlowTwoPassOptimized)): two `BasicScheduler` + `SamplerCustomAdvanced` pairs, the first producing a low-resolution result, `MiniMaxH3LatentUpscaleWithModel` scaling it up before the second pass, `MiniMaxH3SigmaShift` aligning the noise schedule, and `LokkenVideoPostProcessing` at the end. The templates were redrawn for phones and the two passes sit inside a subgraph, so nodes and links do not map one-to-one onto the examples — reselect the models for your own server before use.
+The two two-pass templates are built on **LokkenJP**'s TenEros two-pass examples (`H3_Turbo_2Pass_ErosMax_b7_simple_v7` and `advanced_refmods_v9` from [SampleWorkFlowTwoPassOptimized](https://huggingface.co/LokkenJP/TenEros_Max_optimized_learned/tree/main/SampleWorkFlowTwoPassOptimized)): two `BasicScheduler` + `SamplerCustomAdvanced` pairs, the first producing a low-resolution result, `MiniMaxH3LatentUpscaleWithModel` scaling it up before the second pass, `MiniMaxH3SigmaShift` aligning the noise schedule, and `LokkenVideoPostProcessing` at the end. The templates were redrawn for phones and the two passes sit inside a subgraph, so nodes and links do not map one-to-one onto the examples — reselect the models for your own ComfyUI before use.
 
 The UNET and LoRA names inside the bundled templates are the filenames from the machine they were built on, so they will not match yours. Two ways forward:
 
-- Keep the bundled template and reselect the files on your server under "Models and LoRA";
+- Keep the bundled template and reselect the files on your ComfyUI under "Models and LoRA";
 - Or drag the JSON from `workflows/` into ComfyUI, where a missing node fails loudly and a missing model is visible in the loader.
 
 All four are in **ComfyUI UI format** (`nodes` / `links`), so they open when dropped into the web app. The app stores the same graphs in **API format**, which is what gets submitted. The two two-pass templates keep both passes inside a subgraph and need a ComfyUI build with subgraph support — all four open without errors on 0.46.1.
 
-To import a workflow someone shared: Workflow management → Import JSON → pick the file. Bundled or imported, **reselect UNET / CLIP / VAE / LoRA from your own server**, otherwise the job fails with a missing-model error.
+To import a workflow someone shared: Workflow management → Import JSON → pick the file. Bundled or imported, **reselect UNET / CLIP / VAE / LoRA from your own ComfyUI**, otherwise the job fails with a missing-model error.
 
 ### Required custom nodes
 
@@ -204,13 +204,13 @@ The sample workflows ship with a stack of accelerators so they fit on modest har
 
 **Status lamp**: one small lamp in the same corner on every screen.
 
-- Green: the server is reachable, the model inventory and node parameters are loaded
-- Amber with "Connecting": the phone is reaching the server
+- Green: ComfyUI is reachable, the model inventory and node parameters are loaded
+- Amber with "Connecting": the phone is reaching ComfyUI
 - Amber with "Reading": connected, counting models, LoRAs and VAEs
-- Red with "Offline": cannot reach the server
+- Red with "Offline": cannot reach ComfyUI
 - Red with "Read failed": connected, but the parameters cannot be read
 
-Tap it to open a card with the address, the connection state, whether node parameters are ready, and how many models, LoRAs, text encoders and VAEs the server reports.
+Tap it to open a card with the address, the connection state, whether node parameters are ready, and how many models, LoRAs, text encoders and VAEs ComfyUI reports.
 
 **Progress bar**: a thin line under the title, stage on the left, elapsed time on the right.
 
@@ -232,13 +232,13 @@ Stages advance in real order: preparing → loading models → sampling → deco
 
 **Cache and favourites**: thumbnails and full-size images are cached separately, evicted least-recently-used past the cap (5 GB default, adjustable). Favourites are never evicted, and clearing removes only what is not favourited, reporting how much space that frees.
 
-**Still usable after a server restart**: ComfyUI keeps its history in memory, so a restart empties it — but the phone's cache is still there.
+**Still usable after a ComfyUI restart**: ComfyUI keeps its history in memory, so a restart empties it — but the phone's cache is still there.
 
 - Entries with a local copy become "local only" and stay in the gallery
-- Picking from "Past results" reads the original from the gallery cache and re-uploads it as a server input asset
-- Re-uploaded assets live in their own subfolder of the server's input directory, so a deleted original or a cleared history no longer matters
+- Picking from "Past results" reads the original from the gallery cache and re-uploads it as a ComfyUI input asset
+- Re-uploaded assets live in their own subfolder of ComfyUI's input directory, so a deleted original or a cleared history no longer matters
 
-As long as the cache is there, those assets can still be selected, used and submitted. If the cache was evicted and the server has also cleared the file, selecting the entry says so instead of failing silently.
+As long as the cache is there, those assets can still be selected, used and submitted. If the cache was evicted and ComfyUI has also cleared the file, selecting the entry says so instead of failing silently.
 
 ## Queue and recovery
 
@@ -250,19 +250,19 @@ As long as the cache is there, those assets can still be selected, used and subm
 
 - Adaptive grid, collapsing top bar, pull to refresh, duration shown on video
 - Filter by type: all, images, video, extracted frames, favourites, relay takes
-- Long-press to select, then save, share or delete in bulk; other results from the same job are flagged, because the server deletes by whole job
+- Long-press to select, then save, share or delete in bulk; other results from the same job are flagged, because ComfyUI deletes by whole job
 - Open an item for its generation parameters: prompt, model, seed, steps
-- Deletion can be undone for a few seconds before it reaches the server
+- Deletion can be undone for a few seconds before it reaches ComfyUI
 - Extracted frames are grouped separately and can be saved, shared or used as material
 
-## Server and connection
+## ComfyUI and connection
 
-- **Multiple servers**: store several ComfyUI instances, each with its own settings and optional automatic sign-in
-- **Protocol**: HTTPS and HTTP both work, HTTPS preferred; a server that has been used over HTTPS never drops to plain HTTP without confirmation
+- **Multiple ComfyUI instances**: each with its own settings and optional automatic sign-in
+- **Protocol**: HTTPS and HTTP both work, HTTPS preferred; a ComfyUI that has been used over HTTPS never drops to plain HTTP without confirmation
 - **Certificates**: system-trusted certificates pass straight through; a self-signed or private CA asks you to confirm its SHA-256 fingerprint once, and only that certificate is accepted afterwards
 - **Authentication**: HTTP basic auth, API key or bearer token, and browser single sign-on behind a reverse proxy
-- **Offline mode**: offered automatically when the server cannot be reached, letting you browse what is already on the phone
-- **Server check-up**: ComfyUI, OS, Python and PyTorch versions, RAM and VRAM use, and one-tap free memory, unload models and clear server history
+- **Offline mode**: offered automatically when ComfyUI cannot be reached, letting you browse what is already on the phone
+- **ComfyUI check-up**: ComfyUI, OS, Python and PyTorch versions, RAM and VRAM use, and one-tap free memory, unload models and clear ComfyUI history
 
 ## Workflow editor
 
@@ -279,16 +279,16 @@ As long as the cache is there, those assets can still be selected, used and subm
 
 ## Settings and updates
 
-- **Server**: connection, certificates, model list refresh
+- **ComfyUI**: connection, certificates, model list refresh
 - **Generation**: default parameters, media and privacy, language, workflow editor
-- **Data**: backup and restore (connections, workflows, custom settings, never passwords or tokens), cache clearing, debug log, reset to a fresh state while keeping servers
+- **Data**: backup and restore (connections, workflows, custom settings, never passwords or tokens), cache clearing, debug log, reset to a fresh state while keeping ComfyUI connections
 - **Updates**: an in-app check against the published release, comparing version codes rather than version strings, once a day; release notes ship in the package in both Chinese and English and follow the system language
 
 ## Getting started
 
 **1. Install.** Download the APK from the releases page. The package name differs from the upstream app, so both can be installed side by side.
 
-**2. Connect.** Enter the server address and port (for example `http://192.168.1.10:8188`). Servers with a password or token ask for it here; behind a reverse proxy that needs a login, choose browser sign-in. A self-signed certificate asks you to confirm its SHA-256 fingerprint once.
+**2. Connect.** Enter the ComfyUI address and port (for example `http://192.168.1.10:8188`). A ComfyUI with a password or token ask for it here; behind a reverse proxy that needs a login, choose browser sign-in. A self-signed certificate asks you to confirm its SHA-256 fingerprint once.
 
 **3. Wait for a green lamp.** When the lamp turns green the model list and node parameters are loaded and generation can start. If it is red, open the card first instead of tapping generate.
 
@@ -301,9 +301,9 @@ As long as the cache is there, those assets can still be selected, used and subm
 ## Requirements
 
 - Android 13 (API 33) or newer
-- A reachable ComfyUI server
-- A network path between the phone and the server (LAN, tunnel or reverse proxy all work)
-- Relay additionally needs the companion [ComfyUI H3 Relay](https://github.com/mohuaji96/ComfyUI-H3Relay) plugin, 1.1.0 or newer, on the server; nothing else does
+- A reachable ComfyUI
+- A network path between the phone and ComfyUI (LAN, tunnel or reverse proxy all work)
+- Relay additionally needs the companion [ComfyUI H3 Relay](https://github.com/mohuaji96/ComfyUI-H3Relay) plugin, 1.1.0 or newer, on your ComfyUI; nothing else does
 
 ## Building
 
@@ -315,23 +315,23 @@ Release builds need a signing configuration. Debug builds install directly, but 
 
 ## Companion plugin: relay needs it
 
-**Relay is a two-sided feature.** The phone plans the segments, composes the prompts and packs each segment's complete workflow; the [ComfyUI H3 Relay](https://github.com/mohuaji96/ComfyUI-H3Relay) plugin on the server takes the whole chain, runs every segment inside ComfyUI in order, and hangs each last frame on the front of the next segment.
+**Relay is a two-sided feature.** The phone plans the segments, composes the prompts and packs each segment's complete workflow; the [ComfyUI H3 Relay](https://github.com/mohuaji96/ComfyUI-H3Relay) plugin on your ComfyUI takes the whole chain, runs every segment inside ComfyUI in order, and hangs each last frame on the front of the next segment.
 
 | Side | Does | Does not |
 | --- | --- | --- |
-| ComfyChair H3 (this app) | Plan the segments, compose the prompts, write the last-frame declaration, hand the whole chain over once, watch progress | Touch your workflow, clean up files on the server |
-| ComfyUI H3 Relay (plugin) | Run each segment on the server in order, take the last frame, chain the next one | Delete files, rewrite prompts, take over your queue |
+| ComfyChair H3 (this app) | Plan the segments, compose the prompts, write the last-frame declaration, hand the whole chain over once, watch progress | Touch your workflow, clean up files on your ComfyUI |
+| ComfyUI H3 Relay (plugin) | Run each segment on ComfyUI in order, take the last frame, chain the next one | Delete files, rewrite prompts, take over your queue |
 
-With the plugin installed, the relay switch in the H3 workspace becomes usable. Flipping it first asks the server whether a plugin is there and new enough; if not, the switch flips straight back with a reason, so you are never left with something that looks like it is running and is not.
+With the plugin installed, the relay switch in the H3 workspace becomes usable. Flipping it first asks ComfyUI whether a plugin is there and new enough; if not, the switch flips straight back with a reason, so you are never left with something that looks like it is running and is not.
 
 - **Repository**: [mohuaji96/ComfyUI-H3Relay](https://github.com/mohuaji96/ComfyUI-H3Relay) (public, with the full endpoint list)
 - **Version pairing**: plugin 1.1.0 or newer with app 0.9.8.8382.629-h3 (versionCode 393) or newer; turning relay on checks the plugin version and refuses with an upgrade hint if it is too old
-- **Install**: drop the folder into ComfyUI's `custom_nodes` and restart ComfyUI; the server console prints whether the plugin mounted
+- **Install**: drop the folder into ComfyUI's `custom_nodes` and restart ComfyUI; the ComfyUI console prints whether the plugin mounted
 - **The plugin alone is not enough**: it has no UI of its own and only accepts work from this app, so installing it starts nothing by itself
 
 **Each segment runs with your own model and settings.** What the phone sends is a complete workflow per segment, not a handful of numbers, so the plugin never overwrites your UNet and LoRA with the ones in its bundled template — model, LoRA weights, resolution, steps, sampler and scheduler all stay exactly as you planned them. From the second segment on, the last-frame slot holds a placeholder that the plugin swaps for the real tail frame it just produced; if it cannot find the placeholder it errors out rather than quietly falling back to the sample image in the template.
 
-**Hand it over and forget the phone.** The whole chain goes to the server in one request and the server does the running; the phone only asks for progress every two seconds. A locked screen, a backgrounded app or a closed app changes nothing, and reopening picks the progress back up. To stop, use Stop in the queue drawer — the segment that is running is allowed to finish and is kept, so no compute goes to waste.
+**Hand it over and forget the phone.** The whole chain goes to ComfyUI in one request and ComfyUI does the running; the phone only asks for progress every two seconds. A locked screen, a backgrounded app or a closed app changes nothing, and reopening picks the progress back up. To stop, use Stop in the queue drawer — the segment that is running is allowed to finish and is kept, so no compute goes to waste.
 
 ## Companion tool
 
@@ -341,7 +341,7 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 
 - Hiding results is wired into the five image and video generation screens; the H3 workspace does not have it yet
 - The local cache defaults to 5 GB and is adjustable in settings; past it, entries are evicted least-recently-used except favourites
-- Assets copied to the server cannot be cleaned up by the client, since ComfyUI exposes no delete endpoint; a dedicated subfolder and hash-based filenames keep the growth bounded
+- Assets copied to ComfyUI cannot be cleaned up by the client, since ComfyUI exposes no delete endpoint; a dedicated subfolder and hash-based filenames keep the growth bounded
 - A single reference is capped at 32 MB, an audio track at 64 MB, and a source video at 100 MB
 - The tag and story libraries are bundled resources: raise the library version whenever you change them, or an upgrade keeps reading the copy already on the phone
 
