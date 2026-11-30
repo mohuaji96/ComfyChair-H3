@@ -142,10 +142,13 @@ object BurstTaskCoordinator {
                 manualTailName = manualTailName
             ).names
 
+            // 一段一张图都没有，就是纯文字：模板自己认文生就按文生走，只认参考图的模板
+            // 把参考节点断空，同样能跑（电脑端一直这么用）。
             val mode = if (distinct.isEmpty() && H3Plan.Mode.T2V in spec.modes) H3Plan.Mode.T2V
             else H3Plan.Mode.R2V
             val request = H3Plan.Request(
                 mode = mode,
+                allowNoReferences = true,
                 prompt = seg.prompt,
                 ratio = project.defaultParams.aspect,
                 megapixels = project.defaultParams.resolution.removeSuffix(" MP").trim().toDoubleOrNull(),

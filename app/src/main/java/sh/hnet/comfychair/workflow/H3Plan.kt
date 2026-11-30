@@ -180,6 +180,11 @@ object H3Plan {
         val steps: Int? = null,
         /** Ordered reference images, index 0 is `ref_image_0`. */
         val references: List<String?> = emptyList(),
+        /**
+         * 参考图允许一张都不给。这类模板的参考节点本来就能断开，断光了就是纯文字生成——
+         * 连拍里「这一段不带图」靠它放行；主屏的参考生视频仍要求至少一张。
+         */
+        val allowNoReferences: Boolean = false,
         /** Uploaded standalone reference audio, in slot order; each one not given is pruned. */
         val refAudios: List<String?> = emptyList(),
         val firstFrame: String? = null,
@@ -750,7 +755,9 @@ object H3Plan {
                 )
             }
             Mode.R2V -> {
-                if (request.references.none { it != null }) errors.add(H3Message(R.string.plan_err_r2v_ref))
+                if (!request.allowNoReferences && request.references.none { it != null }) {
+                    errors.add(H3Message(R.string.plan_err_r2v_ref))
+                }
                 notes.add(H3Message(R.string.plan_note_r2v, request.references.count { it != null }))
             }
         }

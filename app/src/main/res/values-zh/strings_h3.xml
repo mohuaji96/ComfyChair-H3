@@ -672,6 +672,7 @@
     <string name="h3_burst_follow_again">恢复跟随</string>
     <string name="h3_burst_seg_refs_title">本段参考素材</string>
     <string name="h3_burst_seg_refs_help">第二段起最后一格留给上一段的尾帧。</string>
+    <string name="h3_burst_seg_text_only">本段不带参考图，按提示词直接生成</string>
     <string name="h3_burst_tail_cell">上一段尾帧</string>
     <string name="h3_burst_project_lora">项目 LoRA</string>
     <string name="h3_burst_overview_public">公共素材</string>

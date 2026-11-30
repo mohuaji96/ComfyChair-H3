@@ -146,6 +146,21 @@ class H3PlanTest {
     }
 
     @Test
+    fun anEmptyReferenceListIsRefusedUnlessTheCallerSaysItIsATextRun() {
+        val spec = H3Plan.resolve(r2v)!!
+        val refused = H3Plan.build(r2v, spec, H3Plan.Request(mode = H3Plan.Mode.R2V))
+        assertFalse("the studio still needs one picture", refused.ok)
+
+        // 连拍里「这一段不带图」就是这么跑的：参考节点全部断开，和电脑端手动禁用一样。
+        val out = H3Plan.build(r2v, spec, H3Plan.Request(
+            mode = H3Plan.Mode.R2V, allowNoReferences = true, prompt = "a quiet street"))
+        assertTrue(out.errors.toString(), out.ok)
+        val core = JSONObject(out.json).getJSONObject(spec.coreId).getJSONObject("inputs")
+        val leftovers = core.keys().asSequence().filter { it.startsWith("ref_images.") }.toList()
+        assertEquals("every reference socket is cut", emptyList<String>(), leftovers)
+    }
+
+    @Test
     fun nineReferencesFillEveryWiredSlotAndLeaveNoOrphanLoader() {
         val spec = H3Plan.resolve(r2v)!!
         val out = H3Plan.build(r2v, spec, H3Plan.Request(

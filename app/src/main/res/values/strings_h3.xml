@@ -672,6 +672,7 @@
     <string name="h3_burst_follow_again">Follow again</string>
     <string name="h3_burst_seg_refs_title">Segment references</string>
     <string name="h3_burst_seg_refs_help">From the second segment on, the last cell is the previous tail frame.</string>
+    <string name="h3_burst_seg_text_only">No reference images in this segment: it runs from the prompt alone</string>
     <string name="h3_burst_tail_cell">Previous tail</string>
     <string name="h3_burst_project_lora">Project LoRA</string>
     <string name="h3_burst_overview_public">Public assets</string>

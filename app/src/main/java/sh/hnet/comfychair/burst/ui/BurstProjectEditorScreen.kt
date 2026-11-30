@@ -3,6 +3,7 @@ package sh.hnet.comfychair.burst.ui
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -109,7 +110,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.UUID
 
 /** 一格参考位最多 9 张；第二段起尾帧占掉最后一格。 */
@@ -321,7 +324,7 @@ fun BurstProjectEditorScreen(
     }
 
     val publicAddLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
+        contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_REFS)
     ) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
@@ -359,7 +362,7 @@ fun BurstProjectEditorScreen(
     }
 
     val ownAddLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
+        contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_REFS)
     ) { uris: List<Uri> ->
         val segmentId = pendingOwnSegmentId ?: return@rememberLauncherForActivityResult
         pendingOwnSegmentId = null
@@ -394,7 +397,7 @@ fun BurstProjectEditorScreen(
     }
 
     val singlePickLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         val target = pickTarget
         pickTarget = null
@@ -633,7 +636,7 @@ fun BurstProjectEditorScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
                         )
-                        OutlinedButton(onClick = { publicAddLauncher.launch("image/*") }) {
+                        OutlinedButton(onClick = { publicAddLauncher.launch(imagePick()) }) {
                             Text(stringResource(R.string.h3_burst_add_asset))
                         }
                     }
@@ -667,7 +670,7 @@ fun BurstProjectEditorScreen(
                             selectedIndex = publicSelected,
                             canAdd = project.publicAssetIds.size < MAX_REFS,
                             onSelect = { publicSelected = it },
-                            onAdd = { publicAddLauncher.launch("image/*") }
+                            onAdd = { publicAddLauncher.launch(imagePick()) }
                         )
 
                         if (publicSelected in project.publicAssetIds.indices) {
@@ -693,7 +696,7 @@ fun BurstProjectEditorScreen(
                                     } else null,
                                     stringResource(R.string.h3_burst_replace) to {
                                         pickTarget = PickTarget.PublicReplace(id)
-                                        singlePickLauncher.launch("image/*")
+                                        singlePickLauncher.launch(imagePick())
                                     },
                                     stringResource(R.string.h3_burst_unuse) to {
                                         publicSelected = -1
@@ -803,11 +806,11 @@ fun BurstProjectEditorScreen(
                                     },
                                     onAddRef = {
                                         pendingOwnSegmentId = segment.id
-                                        ownAddLauncher.launch("image/*")
+                                        ownAddLauncher.launch(imagePick())
                                     },
                                     onPickReplace = { position ->
                                         pickTarget = PickTarget.SegmentReplace(segment.id, position)
-                                        singlePickLauncher.launch("image/*")
+                                        singlePickLauncher.launch(imagePick())
                                     },
                                     onMutateCells = { transform -> mutateCells(index, segment, transform) },
                                     onToggleFollow = { follow ->
@@ -1688,59 +1691,127 @@ private fun displayName(context: android.content.Context, uri: Uri): String? =
 private const val ASSET_MAX_EDGE = 2048
 private const val ASSET_MAX_OUTPUT_BYTES = 6L * 1024 * 1024
 
+/** 抄一份原文的上限；比这还大就不该当参考图用。 */
+private const val ASSET_MAX_SOURCE_BYTES = 64L * 1024 * 1024
+
+/** 相册入口只收图片；系统没有相册选择器时会自己退回文件选择。 */
+private fun imagePick() = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+
+/** 原文超过上限：这和「打不开」是两回事，换一张小的就能解决。 */
+private class SourceTooLarge : Exception()
+
 /**
- * 选中的图先解码确认，再缩到上限内重编码写过盘。
+ * 把选中的地址先抄成本地一份临时文件。
+ *
+ * 相册给的是本地文件，文件管理器却可能给云盘占位、已经移动的条目，这类地址经常拿不到数据流。
+ * 以前直接开流，流为空就报「打不开这个文件」，用户连换一张的办法都没有。现在依次试三条路：
+ * 直接开流、按文件描述符开、file 地址直接读；三条都走不通才算打不开。
+ */
+private fun copySource(context: android.content.Context, uri: Uri, dest: File) {
+    val resolver = context.contentResolver
+    val openers = listOf<() -> InputStream?>(
+        { runCatching { resolver.openInputStream(uri) }.getOrNull() },
+        {
+            runCatching {
+                resolver.openFileDescriptor(uri, "r")?.let { FileInputStream(it.fileDescriptor) }
+            }.getOrNull()
+        },
+        {
+            uri.path?.takeIf { uri.scheme == "file" }?.let { path ->
+                runCatching { FileInputStream(File(path)) }.getOrNull()
+            }
+        }
+    )
+    for (open in openers) {
+        val input = open() ?: continue
+        try {
+            input.use { source ->
+                FileOutputStream(dest).use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = source.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > ASSET_MAX_SOURCE_BYTES) throw SourceTooLarge()
+                        out.write(buffer, 0, read)
+                    }
+                }
+            }
+            if (dest.length() > 0L) return
+        } catch (tooLarge: SourceTooLarge) {
+            dest.delete()
+            throw IllegalArgumentException(context.getString(R.string.h3_burst_err_too_big))
+        } catch (ignored: Exception) {
+            // 这条走不通就换下一条，三条都走不通才报打不开。
+        }
+        dest.delete()
+    }
+    dest.delete()
+    throw IllegalArgumentException(context.getString(R.string.h3_burst_err_open_file))
+}
+
+/**
+ * 选中的图先抄到本地、再解码确认，最后缩到上限内重编码写过盘。
  *
  * 相册里什么都可能是：截断的图、改名的视频、上亿像素的拼接稿。以前一律原样当 .png 抄进
  * 素材目录，坏图要到提交时才炸，而且炸在服务器那一侧，屏幕上只看到一句不相干的拒绝。
- * 现在先量尺寸、再解码、再按上限缩放，先写临时文件再改名：中途失败不会留下半个文件。
+ * 现在先落地、再量尺寸、再解码、再按上限缩放，先写临时文件再改名：中途失败不会留下半个文件。
  */
 private fun importAsset(context: android.content.Context, uri: Uri, ordinal: Int): Result<BurstAsset> =
     runCatching {
         val id = UUID.randomUUID().toString()
         val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
 
-        // 只读文件头拿尺寸：这一步不解码像素，坏文件在这里就露出来。
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: throw IllegalArgumentException(context.getString(R.string.h3_burst_err_open_file))
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException(context.getString(R.string.h3_burst_err_not_image))
+        // 原始地址只碰这一次：之后量尺寸、解码都读这份副本，失败也只影响副本。
+        val source = File(dir, "asset_${id.take(8)}.src")
+        try {
+            copySource(context, uri, source)
 
-        val options = BitmapFactory.Options().apply {
-            inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, ASSET_MAX_EDGE)
-        }
-        val decoded = context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        } ?: throw IllegalArgumentException(context.getString(R.string.h3_burst_err_decode))
+            // 只读文件头拿尺寸：这一步不解码像素，坏文件在这里就露出来。
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(source.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                throw IllegalArgumentException(context.getString(R.string.h3_burst_err_not_image))
+            }
 
-        val scaled = scaleWithin(decoded, ASSET_MAX_EDGE)
-        val alpha = scaled.hasAlpha()
-        val format = if (alpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-        val temp = File(dir, "asset_${id.take(8)}.tmp")
-        val written = try {
-            FileOutputStream(temp).use { scaled.compress(format, 95, it) }
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, ASSET_MAX_EDGE)
+            }
+            val decoded = BitmapFactory.decodeFile(source.absolutePath, options)
+                ?: throw IllegalArgumentException(context.getString(R.string.h3_burst_err_decode))
+
+            val scaled = scaleWithin(decoded, ASSET_MAX_EDGE)
+            val alpha = scaled.hasAlpha()
+            val format = if (alpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+            val temp = File(dir, "asset_${id.take(8)}.tmp")
+            val written = try {
+                FileOutputStream(temp).use { scaled.compress(format, 95, it) }
+            } finally {
+                if (scaled !== decoded) scaled.recycle()
+                decoded.recycle()
+            }
+            if (!written || temp.length() == 0L) {
+                temp.delete()
+                throw IllegalArgumentException(context.getString(R.string.h3_burst_err_write))
+            }
+            if (temp.length() > ASSET_MAX_OUTPUT_BYTES) {
+                temp.delete()
+                throw IllegalArgumentException(context.getString(R.string.h3_burst_err_too_big))
+            }
+
+            val dest = File(dir, "asset_${id.take(8)}.${if (alpha) "png" else "jpg"}")
+            if (!temp.renameTo(dest)) {
+                temp.delete()
+                throw IllegalArgumentException(context.getString(R.string.h3_burst_err_no_space))
+            }
+
+            val display = displayName(context, uri)
+                ?: context.getString(R.string.h3_burst_asset_fallback, ordinal)
+            BurstAsset(id = id, localUri = dest.absolutePath, fileName = display)
         } finally {
-            if (scaled !== decoded) scaled.recycle()
-            decoded.recycle()
+            source.delete()
         }
-        if (!written || temp.length() == 0L) {
-            temp.delete()
-            throw IllegalArgumentException(context.getString(R.string.h3_burst_err_write))
-        }
-        if (temp.length() > ASSET_MAX_OUTPUT_BYTES) {
-            temp.delete()
-            throw IllegalArgumentException(context.getString(R.string.h3_burst_err_too_big))
-        }
-
-        val dest = File(dir, "asset_${id.take(8)}.${if (alpha) "png" else "jpg"}")
-        if (!temp.renameTo(dest)) {
-            temp.delete()
-            throw IllegalArgumentException(context.getString(R.string.h3_burst_err_no_space))
-        }
-
-        val display = displayName(context, uri)
-            ?: context.getString(R.string.h3_burst_asset_fallback, ordinal)
-        BurstAsset(id = id, localUri = dest.absolutePath, fileName = display)
     }
 
 /** 解码时就地降采样，避免把整张巨图读进内存再说。 */
@@ -2171,6 +2242,15 @@ private fun SegmentCard(
                         onSelect = { if (it < visible.size) onSelectCell(it) },
                         onAdd = onAddRef
                     )
+                    // 一张图都没有的段不再被拦，直接按提示词生成；说一句免得以为漏配了。
+                    if (visible.isEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(R.string.h3_burst_seg_text_only),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
 
                     if (selectedCell in visible.indices) {
                         Spacer(Modifier.height(8.dp))

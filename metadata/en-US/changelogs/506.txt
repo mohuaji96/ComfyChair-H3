@@ -1,0 +1,7 @@
+v0.9.8.8382.638-h3
+Updates:
+- A segment can run with no reference image: it follows the prompt alone
+- Add asset opens the system photo picker
+Fixes:
+- A picture picked from the gallery failed with "couldn't open this file"; the source simply returned no data
+- The picture is copied to a local file before decoding, so a source that fails on the first read still imports
