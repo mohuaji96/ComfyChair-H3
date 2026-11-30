@@ -70,7 +70,6 @@ fun H3WorkspaceScreen(
     isVisible: Boolean = true
 ) {
     val version by WorkflowManager.workflowsVersion.collectAsState()
-    var tabIndex by rememberSaveable { mutableStateOf(0) }
     // 折叠状态按「工作流 + 页签」各存一份：切页签回来还是刚才的样子，换模板不继承别人的。
     val sectionState = rememberSaveableStateHolder()
     var pickerFor by remember { mutableStateOf<H3Plan.Area?>(null) }
@@ -79,6 +78,14 @@ fun H3WorkspaceScreen(
     val pendingStore = remember { sh.hnet.comfychair.workflow.PendingJobStore(context) }
 
     val tabs = H3Plan.Area.entries
+    // 离开页签时如果手上没有在跑的任务，整页会被销毁，所以页签本身必须记在页面之外，
+    // 否则回来永远落在第一个页签。
+    var tabIndex by rememberSaveable {
+        mutableStateOf(tabs.indexOfFirst { it.name == H3TabStore.load(context) }.coerceAtLeast(0))
+    }
+    LaunchedEffect(tabIndex, tabs) {
+        tabs.getOrNull(tabIndex)?.let { H3TabStore.save(context, it.name) }
+    }
     var choices by remember { mutableStateOf(H3ChoicesStore.load(context)) }
 
     // A card tapped in 工作流管理 hands over the workflow (and one mode it supports).
@@ -503,5 +510,21 @@ private object H3ChoicesStore {
     fun save(context: android.content.Context, areaName: String, workflowId: String) {
         context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
             .edit().putString(areaName, workflowId).apply()
+    }
+}
+
+/** Remembers the tab the workspace was left on, so a torn-down page does not reset it. */
+private object H3TabStore {
+    private const val PREFS = "h3_workspace"
+    private const val KEY_TAB = "tab"
+
+    fun load(context: android.content.Context): String {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+        return prefs.getString(KEY_TAB, "").orEmpty()
+    }
+
+    fun save(context: android.content.Context, areaName: String) {
+        context.applicationContext.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE)
+            .edit().putString(KEY_TAB, areaName).apply()
     }
 }

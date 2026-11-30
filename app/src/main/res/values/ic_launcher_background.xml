@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Flat fallback for hosts that ignore the gradient drawable -->
-    <color name="ic_launcher_background">#FFF7EEDF</color>
-</resources>

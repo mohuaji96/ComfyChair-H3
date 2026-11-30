@@ -90,6 +90,7 @@ import sh.hnet.comfychair.ui.components.H3CommonParamsSheet
 import sh.hnet.comfychair.ui.components.H3LabeledChoice
 import sh.hnet.comfychair.ui.components.H3LabeledTextBox
 import sh.hnet.comfychair.ui.components.H3PanelTile
+import sh.hnet.comfychair.ui.components.PromptBox
 import sh.hnet.comfychair.ui.components.H3SettingGroup
 import sh.hnet.comfychair.ui.components.H3TextBox
 import sh.hnet.comfychair.workflow.H3Plan
@@ -1801,14 +1802,13 @@ private fun SegmentCard(
 
             AnimatedVisibility(visible = isOpen) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {
-                    OutlinedTextField(
-                        value = segment.prompt,
-                        onValueChange = { onUpdate(segment.copy(prompt = it)) },
-                        label = { Text(stringResource(R.string.h3_burst_segment_prompt_label)) },
-                        placeholder = { Text(stringResource(R.string.h3_burst_segment_prompt_hint)) },
-                        minLines = 3,
-                        maxLines = 6,
-                        modifier = Modifier.fillMaxWidth()
+                    // The same field the H3 workbench uses: fixed height, clear with undo,
+                    // and a full-screen editor for the long ones.
+                    PromptBox(
+                        text = segment.prompt,
+                        onTextChange = { onUpdate(segment.copy(prompt = it)) },
+                        placeholder = stringResource(R.string.h3_burst_segment_prompt_hint),
+                        fullscreenTitle = stringResource(R.string.h3_burst_segment_prompt_label)
                     )
 
                     Spacer(Modifier.height(10.dp))

@@ -172,7 +172,10 @@ object BurstTaskCoordinator {
         taskId: String,
         action: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        when (val answer = H3RelayClient.control(client, taskId, action)) {
+        // Stop means stop now: on a plugin that can cut a running prompt, do not spend another
+        // segment's minutes before the queue actually ends.
+        val stopNow = action == "stop"
+        when (val answer = H3RelayClient.control(client, taskId, action, cancelCurrent = stopNow)) {
             is H3RelayClient.Answer.Ok -> {
                 val summary = answer.value
                 taskStore.getSnapshot(taskId)?.let { current ->

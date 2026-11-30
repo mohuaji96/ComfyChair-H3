@@ -92,6 +92,7 @@ import sh.hnet.comfychair.storage.MetadataStore
 import sh.hnet.comfychair.workflow.ProgressStage
 import sh.hnet.comfychair.ui.components.GenerationButton
 import sh.hnet.comfychair.ui.components.H3ChipGrid
+import sh.hnet.comfychair.ui.components.PromptBox
 import sh.hnet.comfychair.ui.components.H3CommonParam
 import sh.hnet.comfychair.ui.components.H3CommonParamsGrid
 import sh.hnet.comfychair.ui.components.H3CommonParamsSheet
@@ -1143,26 +1144,7 @@ fun H3StudioContent(
         ) {
             // 1. 提示词
             item {
-                var showFullscreenPrompt by rememberSaveable { mutableStateOf(false) }
-                H3Card(
-                    title = stringResource(R.string.h3_prompt_title),
-                    trailing = {
-                        if (draft.prompt.isNotEmpty()) {
-                            // 一个 28dp 的 × 太不起眼，问过两次「清空在哪」。改成有字的按钮，
-                            // 顺手把热区做到 48dp。
-                            TextButton(
-                                onClick = { update(draft.copy(prompt = "")) },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Text(
-                                    stringResource(R.string.h3_prompt_clear),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                ) {
+                H3Card(title = stringResource(R.string.h3_prompt_title)) {
                     // Only where a tail frame can live: this switch writes the declaration for
                     // that slot, and the other tabs have no such slot at all.
                     if (area == H3Plan.Area.R2V && draft.continuation.isNotBlank()) {
@@ -1222,114 +1204,15 @@ fun H3StudioContent(
                             modifier = Modifier.padding(top = 2.dp)
                         )
                     }
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        OutlinedTextField(
-                            value = draft.prompt,
-                            onValueChange = { update(draft.copy(prompt = it)) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(112.dp)
-                                .padding(bottom = 4.dp),
-                            // 浅灰填充 + 焦点主色边界（任务书 §6 提示词编辑框那一行）
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            )
-                        )
-                        IconButton(
-                            onClick = { showFullscreenPrompt = true },
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 4.dp, bottom = 8.dp)
-                                .size(32.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.OpenInFull,
-                                contentDescription = stringResource(R.string.h3_prompt_fullscreen),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-                if (showFullscreenPrompt) {
-                    androidx.compose.ui.window.Dialog(
-                        onDismissRequest = { showFullscreenPrompt = false },
-                        properties = androidx.compose.ui.window.DialogProperties(
-                            usePlatformDefaultWidth = false,
-                            decorFitsSystemWindows = false
-                        )
-                    ) {
-                        Surface(
-                            modifier = Modifier.fillMaxSize(),
-                            color = MaterialTheme.colorScheme.surface
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.h3_prompt_title),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(onClick = { showFullscreenPrompt = false }) {
-                                        Icon(Icons.Default.Check, contentDescription = stringResource(R.string.h3_prompt_done))
-                                    }
-                                }
-                                TextField(
-                                    value = draft.prompt,
-                                    onValueChange = { update(draft.copy(prompt = it)) },
-                                    placeholder = { Text(stringResource(R.string.h3_prompt_hint)) },
-                                    shape = RoundedCornerShape(24.dp),
-                                    colors = TextFieldDefaults.colors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        focusedIndicatorColor = Color.Transparent,
-                                        unfocusedIndicatorColor = Color.Transparent
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f)
-                                        .padding(horizontal = 16.dp)
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    IconButton(
-                                        onClick = { update(draft.copy(prompt = "")) },
-                                        enabled = draft.prompt.isNotEmpty()
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = stringResource(R.string.h3_prompt_backspace))
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    Button(
-                                        onClick = {
-                                            showFullscreenPrompt = false
-                                            submit(front = false)
-                                        },
-                                        enabled = !busy && client != null && !draft.mpOutOfRange
-                                    ) {
-                                        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(stringResource(R.string.h3_generate))
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    PromptBox(
+                        text = draft.prompt,
+                        onTextChange = { update(draft.copy(prompt = it)) },
+                        placeholder = stringResource(R.string.h3_prompt_hint),
+                        fullscreenTitle = stringResource(R.string.h3_prompt_title),
+                        fullscreenPrimaryText = stringResource(R.string.h3_generate),
+                        fullscreenPrimaryEnabled = !busy && client != null && !draft.mpOutOfRange,
+                        onFullscreenPrimary = { submit(front = false) }
+                    )
                 }
             }
 

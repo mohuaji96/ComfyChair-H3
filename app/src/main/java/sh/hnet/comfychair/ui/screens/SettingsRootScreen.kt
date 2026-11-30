@@ -92,7 +92,7 @@ fun SettingsRootScreen(
             stringResource(R.string.theme_dynamic_name)
         } else {
             val theme = AppTheme.fromId(themeId)
-            "${theme.number} " + if (isZh) theme.displayNameZh else theme.displayNameEn
+            if (isZh) theme.displayNameZh else theme.displayNameEn
         }
 
         SettingsGroup(stringResource(R.string.title_settings_group_app)) {

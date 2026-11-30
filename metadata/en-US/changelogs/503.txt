@@ -1,0 +1,8 @@
+v0.9.8.8382.636-h3
+Updates:
+- New app icon
+- Stop on a relay chain interrupts the running segment at once (plugin 1.2.0+; older versions stop after the current segment)
+- Theme list shows names only, without the leading numbers
+- Video and burst-segment prompts share one fixed-height field with full-screen editing
+- Clearing a prompt can be undone, including inside the full-screen editor
+- The H3 workspace reopens on the tab you left it on

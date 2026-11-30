@@ -338,9 +338,12 @@ object H3RelayChain {
     }
 
     /**
-     * Sends pause / resume / stop to the server. Stop is always the soft kind: the segment that
-     * is already generating finishes and is kept, because throwing it away wastes the minutes it
-     * has cost. A chain that is gone already (plugin restarted) simply clears itself.
+     * Sends pause / resume / stop to the server.
+     *
+     * Stop cuts the segment that is generating right now, on a plugin new enough to allow it: the
+     * user who presses stop wants the queue to end, not to wait out another however many minutes.
+     * Pause stays soft, because that is the button for "finish this one, start nothing else".
+     * A chain that is gone already (plugin restarted) simply clears itself.
      */
     fun control(context: Context, scope: CoroutineScope, action: String) {
         val chainId = _state.value.chainId ?: return
@@ -352,7 +355,14 @@ object H3RelayChain {
             return
         }
         scope.launch {
-            when (val answer = H3RelayClient.control(client, chainId, action)) {
+            when (
+                val answer = H3RelayClient.control(
+                    client = client,
+                    chainId = chainId,
+                    action = action,
+                    cancelCurrent = action == "stop"
+                )
+            ) {
                 is H3RelayClient.Answer.Ok -> report(answer.value)
                 is H3RelayClient.Answer.Gone -> clear(context)
                 // A refused control (plugin switched off, chain record gone from memory, a

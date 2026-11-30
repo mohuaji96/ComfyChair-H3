@@ -11,37 +11,31 @@ import androidx.compose.ui.graphics.Color
  */
 enum class AppTheme(
     val id: String,
-    val number: String,
     val displayNameZh: String,
     val displayNameEn: String
 ) {
     OBSIDIAN_WHITE(
         id = "obsidian_white",
-        number = "01",
         displayNameZh = "曜石白",
         displayNameEn = "Obsidian White"
     ),
     CHAMPAGNE_WHITE(
         id = "champagne_white",
-        number = "05",
         displayNameZh = "香槟白",
         displayNameEn = "Champagne White"
     ),
     GLACIER_BLUE(
         id = "glacier_blue",
-        number = "06",
         displayNameZh = "冰川蓝",
         displayNameEn = "Glacier Blue"
     ),
     GRAPHITE_LIME(
         id = "graphite_lime",
-        number = "07",
         displayNameZh = "石墨青柠",
         displayNameEn = "Graphite Lime"
     ),
     AURORA_PURPLE(
         id = "aurora_purple",
-        number = "08",
         displayNameZh = "极光紫",
         displayNameEn = "Aurora Purple"
     );

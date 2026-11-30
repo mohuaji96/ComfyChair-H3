@@ -3,6 +3,7 @@ package sh.hnet.comfychair.workflow
 import org.json.JSONArray
 import org.json.JSONObject
 import sh.hnet.comfychair.ComfyUIClient
+import sh.hnet.comfychair.connection.ConnectionManager
 
 /**
  * Reads the server-side relay plugin.
@@ -29,6 +30,13 @@ object H3RelayClient {
      */
     const val GRAPH_MIN_VERSION = "1.1.0" // keep equal to MIN_VERSION: nothing below 1.1.0 runs a chain
 
+    /**
+     * The first plugin whose `stop` takes `cancelCurrent`: it interrupts the prompt that is
+     * running right now instead of letting it finish. Older plugins ignore the field, so the
+     * body is only ever sent to one that admits to this version.
+     */
+    const val CANCEL_MIN_VERSION = "1.2.0"
+
     private const val INFO_ROUTE = "/h3relay/info"
     /**
      * Where a caller-built graph wants the previous segment's last frame. It cannot name a
@@ -40,6 +48,8 @@ object H3RelayClient {
     private const val CHAINS_ROUTE = "/h3relay/chains"
     private const val CHAIN_ROUTE = "/h3relay/chain"
     private const val MAX_BYTES = 256L * 1024
+    /** Ceiling on the pages [chains] will walk, so a server that always says "more" cannot spin. */
+    private const val MAX_PAGES = 20
 
     /**
      * What the plugin says about itself. [reservedCapacity] is the node's own picture ceiling —
@@ -247,11 +257,42 @@ object H3RelayClient {
             is Answer.Unreachable -> answer
         }
 
-    suspend fun chains(client: ComfyUIClient): Answer<List<Summary>> =
-        get(client, CHAINS_ROUTE) { text ->
-            val list = JSONObject(text).optJSONArray("chains") ?: JSONArray()
-            (0 until list.length()).mapNotNull { list.optJSONObject(it)?.toSummary() }
+    private data class Page(val rows: List<Summary>, val more: Boolean)
+
+    /**
+     * Every chain the plugin remembers, newest first, collected a page at a time.
+     *
+     * 1.2.0 pages with `limit` / `offset` and answers `more`; an older plugin ignores both and
+     * sends the whole list without a `more` key, which reads as a last page here. So the same
+     * call works against either, and a server that keeps claiming there is more cannot spin
+     * forever: [MAX_PAGES] caps the walk.
+     */
+    suspend fun chains(client: ComfyUIClient, pageSize: Int = 50): Answer<List<Summary>> {
+        val collected = mutableListOf<Summary>()
+        var offset = 0
+        repeat(MAX_PAGES) {
+            val page = offset
+            val answer = get(client, "$CHAINS_ROUTE?limit=$pageSize&offset=$page") { text ->
+                val root = JSONObject(text)
+                val list = root.optJSONArray("chains") ?: JSONArray()
+                val rows = (0 until list.length()).mapNotNull { list.optJSONObject(it)?.toSummary() }
+                val total = if (root.has("total")) root.optInt("total", 0) else null
+                Page(rows, more = root.optBoolean("more", total != null && page + rows.size < total))
+            }
+            when (answer) {
+                is Answer.Ok -> {
+                    val (rows, more) = answer.value
+                    collected += rows
+                    if (!more || rows.isEmpty()) return Answer.Ok(collected)
+                    offset = page + rows.size
+                }
+                is Answer.Rejected -> return answer
+                is Answer.Gone -> return Answer.Gone
+                is Answer.Unreachable -> return answer
+            }
         }
+        return Answer.Ok(collected)
+    }
 
     /** The files a chain has written so far, and whether they were already taken. */
     data class Files(val chainId: String, val claimed: Boolean, val files: List<FileRef>)
@@ -292,15 +333,41 @@ object H3RelayClient {
             is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
         }
 
-    /** pause / resume / stop; `stop` ends the chain after the segment already running. */
-    suspend fun control(client: ComfyUIClient, chainId: String, action: String): Answer<Summary> =
-        when (val answer = client.postJson("$CHAIN_ROUTE/${quote(chainId)}/$action", "{}", MAX_BYTES)) {
+    /**
+     * pause / resume / stop.
+     *
+     * [cancelCurrent] turns `stop` from "let the running segment finish" into "interrupt it now,
+     * the clip is lost". Only a 1.2.0+ plugin honours it, so the field is dropped for anything
+     * older rather than sent and hoped for.
+     */
+    suspend fun control(
+        client: ComfyUIClient,
+        chainId: String,
+        action: String,
+        cancelCurrent: Boolean = false
+    ): Answer<Summary> {
+        val body = JSONObject()
+        if (cancelCurrent && action == "stop" && supportsCancel(client)) body.put("cancelCurrent", true)
+        return when (
+            val answer = client.postJson("$CHAIN_ROUTE/${quote(chainId)}/$action", body.toString(), MAX_BYTES)
+        ) {
             is ComfyUIClient.TextResult.Ok -> parseSummary(answer.text)
             is ComfyUIClient.TextResult.HttpError ->
                 if (answer.code == 404) Answer.Gone else Answer.Rejected(Refused(Failure.UNKNOWN, null, null))
             is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
             is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
         }
+    }
+
+    /**
+     * True when the plugin on the current server is new enough to cut a running prompt. Uses the
+     * cached probe of that same server, and asks once when there is none — a stop that quietly
+     * degrades to the soft kind is worse than one extra round trip.
+     */
+    private suspend fun supportsCancel(client: ComfyUIClient): Boolean {
+        val known = H3RelayState.forServer(ConnectionManager.currentServerId) ?: info(client)
+        return known?.version?.let { atLeast(it, CANCEL_MIN_VERSION) } == true
+    }
 
     // ---- parsing ----------------------------------------------------------------------
 

@@ -70,7 +70,7 @@ fun AppearanceSettingsPage(onNavigateBack: () -> Unit) {
             add(
                 ThemeOption(
                     id = theme.id,
-                    label = "${theme.number} " + if (isZh) theme.displayNameZh else theme.displayNameEn,
+                    label = if (isZh) theme.displayNameZh else theme.displayNameEn,
                     note = stringResource(R.string.theme_fixed_note),
                     background = palette.background,
                     container = palette.primaryContainer,
