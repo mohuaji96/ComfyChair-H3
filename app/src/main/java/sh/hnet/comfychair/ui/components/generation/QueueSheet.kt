@@ -185,6 +185,14 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                                 )
+                                // 进度数字说不出来的那几件事：正在停、结果未确认、写盘失败、旧段坏了。
+                                chainNote(chain)?.let { note ->
+                                    Text(
+                                        note,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                }
                             }
                             // Pause keeps the segment already generating; it only stops the next
                             // one from starting, which is what a user mid-chain usually wants.
@@ -535,6 +543,25 @@ private fun QueueRow(
             trailing()
         }
     }
+}
+
+/**
+ * 服务端说得出、但进度数字装不下的那几种情况。
+ *
+ * 按"最需要人动手"的顺序取一条：写盘失败、结果未确认、停止未确认，然后才是还在停、
+ * 旧段坏了、接续依据变了。一条链同时占三种时，用户先要知道该做什么，而不是全部列一遍。
+ */
+@Composable
+private fun chainNote(chain: sh.hnet.comfychair.queue.H3RelayChain.Snapshot): String? = when {
+    chain.storageFailed -> stringResource(R.string.h3_chain_storage_failed)
+    chain.needsReview -> stringResource(R.string.h3_chain_needs_review)
+    chain.cancelUnconfirmed -> stringResource(R.string.h3_chain_stop_unconfirmed)
+    chain.cancelling -> stringResource(R.string.h3_chain_stopping)
+    chain.broken > 0 -> stringResource(R.string.h3_chain_broken, chain.broken)
+    chain.needsReconcile -> stringResource(R.string.h3_chain_reconcile)
+    chain.stale > 0 -> stringResource(R.string.h3_chain_stale, chain.stale)
+    chain.pauseRequested && !chain.paused -> stringResource(R.string.h3_chain_pause_pending)
+    else -> null
 }
 
 /** 23 s -> "00:23"; the queue card is a status line, not a stopwatch with decimals. */

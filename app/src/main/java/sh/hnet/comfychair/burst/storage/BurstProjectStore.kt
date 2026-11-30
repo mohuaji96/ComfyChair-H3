@@ -27,18 +27,32 @@ class BurstProjectStore(private val rootDir: File) {
 
     private val lock = Any()
     private var cachedSummaries: MutableList<BurstProjectSummary>? = null
+    private var unreadable: List<String> = emptyList()
 
     // ---- 列表与索引 -------------------------------------------------------------
 
+    /**
+     * 读不出来的文件（索引或某个项目）。列表只用文件重建一遍就能继续工作，
+     * 但"重建成功"和"这些文件是坏的"是两件事，前者不该把后者盖掉：
+     * 悄悄换一份空列表，用户看到的是项目全没了。
+     */
+    fun problems(): List<String> = synchronized(lock) { unreadable }
+
     fun listSummaries(): List<BurstProjectSummary> = synchronized(lock) {
         cachedSummaries?.let { return it.toList() }
+        val problems = mutableListOf<String>()
         val summaries = if (indexFile.exists()) {
             runCatching {
                 BurstProjectJson.parseSummaries(indexFile.readText(Charsets.UTF_8))
-            }.getOrDefault(emptyList())
+            }.getOrElse {
+                problems.add("projects_index.json")
+                // 索引坏了不代表项目坏了：从项目文件重建，列表照旧可用。
+                rebuildIndexFromDisk(problems)
+            }
         } else {
-            rebuildIndexFromDisk()
+            rebuildIndexFromDisk(problems)
         }
+        unreadable = problems.toList()
         val mutable = summaries.sortedByDescending { it.updatedAt }.toMutableList()
         cachedSummaries = mutable
         mutable.toList()
@@ -48,13 +62,15 @@ class BurstProjectStore(private val rootDir: File) {
         listSummaries().mapNotNull { loadProject(it.id) }
     }
 
-    private fun rebuildIndexFromDisk(): List<BurstProjectSummary> {
+    private fun rebuildIndexFromDisk(problems: MutableList<String>? = null): List<BurstProjectSummary> {
         val files = projectsDir.listFiles { f -> f.extension == "json" } ?: return emptyList()
         val list = mutableListOf<BurstProjectSummary>()
         for (f in files) {
             runCatching {
                 val proj = BurstProjectJson.parseProject(f.readText(Charsets.UTF_8))
                 list.add(proj.toSummary())
+            }.onFailure {
+                problems?.add(f.name)
             }
         }
         writeIndex(list)
@@ -74,7 +90,7 @@ class BurstProjectStore(private val rootDir: File) {
      * 项目素材库、参考图槽位、视频分段均为空；不带入普通模式遗留数据。
      */
     fun createBlankProject(
-        name: String = "未命名连拍项目",
+        name: String = "",
         defaultParams: BurstDefaultParams = BurstDefaultParams(),
         workflowId: String = ""
     ): BurstProject = synchronized(lock) {
@@ -94,11 +110,32 @@ class BurstProjectStore(private val rootDir: File) {
         project
     }
 
+    /**
+     * 记下这几张素材在服务器上的文件名，下次提交就不用再传一遍。
+     *
+     * 素材本身不动，只把"已经传过了"这件事写进项目：一份项目里十几张图，每次提交
+     * 重传一遍既慢又容易在中途失败，而失败的那部分现在会直接拦住整条提交。
+     */
+    fun rememberServerNames(projectId: String, names: Map<String, String>) = synchronized(lock) {
+        if (names.isEmpty()) return@synchronized
+        val project = loadProject(projectId) ?: return@synchronized
+        val updated = project.assets.map { asset ->
+            val serverName = names[asset.id]
+            if (serverName.isNullOrBlank() || asset.serverFileName == serverName) asset
+            else asset.copy(serverFileName = serverName)
+        }
+        if (updated == project.assets) return@synchronized
+        saveProject(project.copy(assets = updated))
+    }
+
     fun loadProject(id: String): BurstProject? = synchronized(lock) {
         val file = File(projectsDir, "$id.json")
         if (!file.exists()) return null
         runCatching {
             BurstProjectJson.parseProject(file.readText(Charsets.UTF_8))
+        }.onFailure {
+            // 一份坏文件不该被当成"这个项目不存在"：界面会把它从列表里删掉似的。
+            if (file.name !in unreadable) unreadable = unreadable + file.name
         }.getOrNull()
     }
 
@@ -137,12 +174,24 @@ class BurstProjectStore(private val rootDir: File) {
 
     fun renameProject(id: String, newName: String): BurstProject? = synchronized(lock) {
         val project = loadProject(id) ?: return null
-        val updated = project.copy(name = newName.trim().ifBlank { "未命名连拍项目" })
+        // 空名字留空：界面会显示本地化的默认名，不必在数据里塞一句中文。
+        val updated = project.copy(name = newName.trim())
         saveProject(updated)
         updated
     }
 
-    fun copyProject(id: String, newName: String? = null): BurstProject? = synchronized(lock) {
+    /**
+     * 复制一份项目。
+     *
+     * [fallbackName] 与 [copySuffix] 由调用方从资源里取：存储层不碰界面文案，
+     * 中英文的「未命名连拍项目」「（副本）」才不会在这里被写死。
+     */
+    fun copyProject(
+        id: String,
+        newName: String? = null,
+        fallbackName: String = "",
+        copySuffix: String = ""
+    ): BurstProject? = synchronized(lock) {
         val original = loadProject(id) ?: return null
         val now = System.currentTimeMillis()
         val newId = UUID.randomUUID().toString()
@@ -166,7 +215,7 @@ class BurstProjectStore(private val rootDir: File) {
 
         val copied = original.copy(
             id = newId,
-            name = newName ?: "${original.name} (副本)",
+            name = newName ?: "${original.name.ifBlank { fallbackName }}$copySuffix",
             createdAt = now,
             updatedAt = now,
             assets = newAssets,
@@ -180,7 +229,12 @@ class BurstProjectStore(private val rootDir: File) {
         copied
     }
 
-    fun duplicateProject(id: String, newName: String? = null): BurstProject? = copyProject(id, newName)
+    fun duplicateProject(
+        id: String,
+        newName: String? = null,
+        fallbackName: String = "",
+        copySuffix: String = ""
+    ): BurstProject? = copyProject(id, newName, fallbackName, copySuffix)
 
     fun updateDefaultParams(id: String, params: BurstDefaultParams): BurstProject? = synchronized(lock) {
         val project = loadProject(id) ?: return null
@@ -308,13 +362,12 @@ class BurstProjectStore(private val rootDir: File) {
      * 6. 严禁复制上一段提示词。
      */
     fun addSegment(project: BurstProject): Pair<BurstProject, BurstSegment> {
-        val nextNumber = project.segments.size + 1
         val lastSeg = project.segments.lastOrNull()
 
         val segment = if (lastSeg != null) {
             BurstSegment(
                 id = UUID.randomUUID().toString(),
-                name = "分段 $nextNumber",
+                name = "",
                 prompt = "", // 提示词必须留空
                 durationSeconds = lastSeg.durationSeconds,
                 continuationMode = lastSeg.continuationMode,
@@ -327,7 +380,7 @@ class BurstProjectStore(private val rootDir: File) {
         } else {
             BurstSegment(
                 id = UUID.randomUUID().toString(),
-                name = "分段 $nextNumber",
+                name = "",
                 prompt = "",
                 durationSeconds = project.defaultParams.durationSeconds,
                 continuationMode = ContinuationMode.AUTO_TAIL,

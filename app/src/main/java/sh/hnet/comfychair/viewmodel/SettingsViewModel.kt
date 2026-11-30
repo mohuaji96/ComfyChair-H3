@@ -123,6 +123,10 @@ class SettingsViewModel : ViewModel() {
     private val _isH3PreviewEnabled = MutableStateFlow(true)
     val isH3PreviewEnabled: StateFlow<Boolean> = _isH3PreviewEnabled.asStateFlow()
 
+    /** 连拍单段最长等待（秒）。 */
+    private val _burstSegmentTimeoutSec = MutableStateFlow(AppSettings.BURST_SEGMENT_TIMEOUT_DEFAULT)
+    val burstSegmentTimeoutSec: StateFlow<Int> = _burstSegmentTimeoutSec.asStateFlow()
+
     private val _mediaStorageMode = MutableStateFlow(MediaStorageMode.MEMORY_ONLY)
     val mediaStorageMode: StateFlow<MediaStorageMode> = _mediaStorageMode.asStateFlow()
 
@@ -154,6 +158,7 @@ class SettingsViewModel : ViewModel() {
         // Load settings
         _isLivePreviewEnabled.value = AppSettings.isLivePreviewEnabled(context)
         _isH3PreviewEnabled.value = AppSettings.isH3PreviewEnabled(context)
+        _burstSegmentTimeoutSec.value = AppSettings.getBurstSegmentTimeoutSeconds(context)
         _mediaStorageMode.value = AppSettings.getMediaStorageMode(context)
         _isDebugLoggingEnabled.value = AppSettings.isDebugLoggingEnabled(context)
         _isAutoConnectEnabled.value = AppSettings.isAutoConnectEnabled(context)
@@ -497,6 +502,14 @@ class SettingsViewModel : ViewModel() {
         _isH3PreviewEnabled.value = AppSettings.isH3PreviewEnabled(context)
     }
 
+    /** 连拍单段最长等待：提交时随链发给服务器，超时那一段被取消、整条链停下。 */
+    fun setBurstSegmentTimeoutSeconds(context: Context, seconds: Int) {
+        viewModelScope.launch {
+            AppSettings.setBurstSegmentTimeoutSeconds(context, seconds)
+            _burstSegmentTimeoutSec.value = AppSettings.getBurstSegmentTimeoutSeconds(context)
+        }
+    }
+
     /**
      * Whether generated media is stored on the device, so switching to memory-only storage needs
      * a confirmation (the files will be deleted).
@@ -768,6 +781,7 @@ class SettingsViewModel : ViewModel() {
 
         _isLivePreviewEnabled.value = newLivePreview
         _isH3PreviewEnabled.value = AppSettings.isH3PreviewEnabled(context)
+        _burstSegmentTimeoutSec.value = AppSettings.getBurstSegmentTimeoutSeconds(context)
         _mediaStorageMode.value = newMediaStorageMode
         _isDebugLoggingEnabled.value = finalDebugLogging
         _isAutoConnectEnabled.value = newAutoConnect

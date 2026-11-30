@@ -21,9 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import sh.hnet.comfychair.R
 
 /**
  * 一格参考位：要么是一张图，要么是尾帧占位，要么是空着的「选择」格。
@@ -112,7 +114,7 @@ private fun BurstRefTile(cell: BurstRefCell, selected: Boolean, onClick: () -> U
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "上一段尾帧",
+                    stringResource(R.string.h3_burst_tail_cell),
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f)
                 )
@@ -154,7 +156,7 @@ private fun BurstRefTile(cell: BurstRefCell, selected: Boolean, onClick: () -> U
             modifier = Modifier.align(Alignment.TopStart)
         ) {
             Text(
-                text = if (cell.isTail) "尾" else "P${cell.number}",
+                text = if (cell.isTail) stringResource(R.string.h3_burst_tail_badge) else "P${cell.number}",
                 color = if (cell.locked) MaterialTheme.colorScheme.onSecondaryContainer
                 else MaterialTheme.colorScheme.onPrimary,
                 fontSize = 10.sp,
@@ -187,7 +189,7 @@ private fun AddTile(onClick: () -> Unit) {
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "选择",
+            stringResource(R.string.h3_burst_choose),
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

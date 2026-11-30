@@ -101,6 +101,7 @@ import sh.hnet.comfychair.workflow.H3Seed
 import sh.hnet.comfychair.ui.components.H3ParamChip
 import java.util.Locale
 import sh.hnet.comfychair.ui.components.H3SeedField
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.Image
@@ -159,7 +160,7 @@ fun BurstProjectEditorScreen(
     val scope = rememberCoroutineScope()
 
     var project by remember { mutableStateOf(initialProject) }
-    var saveStateText by remember { mutableStateOf("已保存") }
+    var saveStateText by remember { mutableStateOf(context.getString(R.string.h3_burst_saved)) }
     var openSegmentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     var assetToDelete by remember { mutableStateOf<BurstAsset?>(null) }
@@ -196,7 +197,7 @@ fun BurstProjectEditorScreen(
     val selectedWorkflowName = remember(project.workflowId, workflowChoices) {
         workflowChoices.firstOrNull { it.id == project.workflowId }?.name
             ?: WorkflowManager.getWorkflowById(project.workflowId)?.name
-            ?: "未选择工作流"
+            ?: context.getString(R.string.h3_burst_no_workflow)
     }
     val aspectOptions = remember {
         ConnectionManager.nodeTypeRegistry
@@ -219,10 +220,10 @@ fun BurstProjectEditorScreen(
 
     fun markTouched(updated: BurstProject) {
         project = updated.copy(updatedAt = System.currentTimeMillis())
-        saveStateText = "保存中…"
+        saveStateText = context.getString(R.string.h3_burst_saving)
         scope.launch {
             withContext(Dispatchers.IO) { store.saveProject(project) }
-            saveStateText = "已自动保存"
+            saveStateText = context.getString(R.string.h3_burst_auto_saved)
         }
     }
 
@@ -269,20 +270,23 @@ fun BurstProjectEditorScreen(
 
     /** 换公共素材里的某一张：文件换掉，id 不变，脱离的分段跟着换。 */
     suspend fun replaceAssetFile(assetId: String, uri: Uri) {
-        val saved = withContext(Dispatchers.IO) {
-            runCatching {
-                val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
-                val dest = File(dir, "asset_${assetId.take(8)}_rep.png")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(dest).use { output -> input.copyTo(output) }
-                }
-                dest.absolutePath
-            }.getOrNull()
-        } ?: return
-        val name = withContext(Dispatchers.IO) { displayName(context, uri) } ?: "已替换素材"
+        val old = project.assets.firstOrNull { it.id == assetId } ?: return
+        // 换图走同一条校验：新图解码不通过就不换，旧图原样留着，比换成一个打不开的文件强。
+        val imported = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) }
+            .getOrElse { error ->
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.h3_burst_import_failed, error.message ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
+        withContext(Dispatchers.IO) { runCatching { File(old.localUri).delete() } }
         val updated = project.copy(
             assets = project.assets.map {
-                if (it.id == assetId) it.copy(localUri = saved, fileName = name, serverFileName = null) else it
+                if (it.id == assetId) {
+                    it.copy(localUri = imported.localUri, fileName = imported.fileName, serverFileName = null)
+                } else it
             }
         )
         markTouched(updated)
@@ -291,7 +295,15 @@ fun BurstProjectEditorScreen(
 
     /** 段内换一格：新建一张素材放到这个位置，位置前后不动。 */
     suspend fun replaceCell(segmentId: String, position: Int, uri: Uri) {
-        val asset = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) } ?: return
+        val asset = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) }
+            .getOrElse { error ->
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.h3_burst_import_failed, error.message ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
+                return
+            }
         val segment = project.segments.firstOrNull { it.id == segmentId } ?: return
         val index = project.segments.indexOf(segment)
         val list = visibleRefIds(segment).toMutableList()
@@ -313,19 +325,34 @@ fun BurstProjectEditorScreen(
     ) { uris: List<Uri> ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            val imported = withContext(Dispatchers.IO) {
-                uris.mapIndexedNotNull { i, uri -> importAsset(context, uri, project.assets.size + i + 1) }
+            val results = withContext(Dispatchers.IO) {
+                uris.mapIndexed { i, uri -> importAsset(context, uri, project.assets.size + i + 1) }
             }
-            if (imported.isEmpty()) return@launch
+            val imported = results.mapNotNull { it.getOrNull() }
+            // 一张都没进来时，把第一句真实原因说出来；以前是静默无反应。
+            if (imported.isEmpty()) {
+                val reason = results.firstNotNullOfOrNull { it.exceptionOrNull()?.message }
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.h3_burst_import_failed, reason ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
             markTouched(
                 project.copy(
                     assets = project.assets + imported,
                     publicAssetIds = (project.publicAssetIds + imported.map { it.id }).take(MAX_REFS)
                 )
             )
+            val skipped = results.size - imported.size
             Toast.makeText(
                 context,
-                context.getString(R.string.h3_burst_public_added, imported.size),
+                if (skipped > 0) {
+                    context.getString(R.string.h3_burst_added_some, imported.size, skipped)
+                } else {
+                    context.getString(R.string.h3_burst_public_added, imported.size)
+                },
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -339,10 +366,19 @@ fun BurstProjectEditorScreen(
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val segment = project.segments.firstOrNull { it.id == segmentId } ?: return@rememberLauncherForActivityResult
         scope.launch {
-            val imported = withContext(Dispatchers.IO) {
-                uris.mapIndexedNotNull { i, uri -> importAsset(context, uri, project.assets.size + i + 1) }
+            val results = withContext(Dispatchers.IO) {
+                uris.mapIndexed { i, uri -> importAsset(context, uri, project.assets.size + i + 1) }
             }
-            if (imported.isEmpty()) return@launch
+            val imported = results.mapNotNull { it.getOrNull() }
+            if (imported.isEmpty()) {
+                val reason = results.firstNotNullOfOrNull { it.exceptionOrNull()?.message }
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.h3_burst_import_failed, reason ?: ""),
+                    Toast.LENGTH_LONG
+                ).show()
+                return@launch
+            }
             val index = project.segments.indexOf(segment)
             val list = (visibleRefIds(segment) + imported.map { it.id }).toMutableList()
             val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
@@ -971,8 +1007,12 @@ fun BurstProjectEditorScreen(
 
                     EditorCard(
                         title = stringResource(R.string.h3_second_pass_title),
-                        subtitle = if (secondPassEnabled) "二采 $secondPassMp MP · $secondPassSteps 步 · RTX ${rtxScale}x"
-                        else "二采已跳过 · RTX ${rtxScale}x",
+                        subtitle = if (secondPassEnabled) {
+                            stringResource(
+                                R.string.h3_burst_second_pass_on,
+                                secondPassMp, secondPassSteps.toIntOrNull() ?: 0, rtxScale
+                            )
+                        } else stringResource(R.string.h3_burst_second_pass_off, rtxScale),
                         trailing = {
                             TextButton(onClick = { showTurbo = !showTurbo }) {
                                 Text(if (showTurbo) stringResource(R.string.h3_collapse) else stringResource(R.string.h3_expand))
@@ -992,7 +1032,7 @@ fun BurstProjectEditorScreen(
                                             style = MaterialTheme.typography.labelLarge
                                         )
                                         Text(
-                                            "二次采样细化画面，关闭后直接由一采送超分",
+                                            stringResource(R.string.h3_burst_second_pass_hint),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1041,7 +1081,7 @@ fun BurstProjectEditorScreen(
                                         ) {
                                             listOf("3", "4", "5").forEach { preset ->
                                                 H3ParamChip(
-                                                    text = "$preset 步",
+                                                    text = stringResource(R.string.h3_burst_steps_value, preset.toIntOrNull() ?: 0),
                                                     selected = secondPassSteps == preset,
                                                     enabled = true,
                                                     modifier = Modifier.weight(1f)
@@ -1401,7 +1441,7 @@ fun BurstProjectEditorScreen(
                             }
                         ) {
                             Text(
-                                if (batchTargetSegmentIds.size == project.segments.size) "取消全选"
+                                if (batchTargetSegmentIds.size == project.segments.size) stringResource(R.string.h3_burst_deselect_all)
                                 else stringResource(R.string.h3_burst_select_all)
                             )
                         }
@@ -1427,7 +1467,8 @@ fun BurstProjectEditorScreen(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = seg.name.takeIf { it.isNotBlank() } ?: "分段 ${i + 1}",
+                                text = seg.name.takeIf { it.isNotBlank() }
+                                    ?: stringResource(R.string.h3_burst_segment_default_name, i + 1),
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1440,7 +1481,7 @@ fun BurstProjectEditorScreen(
                     Spacer(Modifier.height(8.dp))
 
                     Text(
-                        text = "选择要应用的项目公共素材：",
+                        text = stringResource(R.string.h3_burst_public_pick_hint),
                         style = MaterialTheme.typography.labelMedium
                     )
                     Spacer(Modifier.height(4.dp))
@@ -1499,7 +1540,8 @@ fun BurstProjectEditorScreen(
 private data class AssetRefs(val positions: List<Int>, val segments: List<String>)
 
 private fun renumber(segments: List<BurstSegment>): List<BurstSegment> =
-    segments.mapIndexed { idx, s -> s.copy(name = "分段 ${idx + 1}") }
+    // 名字留空即默认名，序号由界面按当前语言生成。
+    segments.map { it.copy(name = "") }
 
 private fun isNumericValue(value: Any): Boolean =
     value is Number || (value as? String)?.toDoubleOrNull() != null
@@ -1642,24 +1684,87 @@ private fun displayName(context: android.content.Context, uri: Uri): String? =
         }
     }.getOrNull()
 
-private fun importAsset(context: android.content.Context, uri: Uri, ordinal: Int): BurstAsset? =
+/** 素材最长边与重编码上限：一张 8000px 的扫描件不该把内存和盘都吃掉。 */
+private const val ASSET_MAX_EDGE = 2048
+private const val ASSET_MAX_OUTPUT_BYTES = 6L * 1024 * 1024
+
+/**
+ * 选中的图先解码确认，再缩到上限内重编码写过盘。
+ *
+ * 相册里什么都可能是：截断的图、改名的视频、上亿像素的拼接稿。以前一律原样当 .png 抄进
+ * 素材目录，坏图要到提交时才炸，而且炸在服务器那一侧，屏幕上只看到一句不相干的拒绝。
+ * 现在先量尺寸、再解码、再按上限缩放，先写临时文件再改名：中途失败不会留下半个文件。
+ */
+private fun importAsset(context: android.content.Context, uri: Uri, ordinal: Int): Result<BurstAsset> =
     runCatching {
         val id = UUID.randomUUID().toString()
-        val fileName = "asset_${id.take(8)}.png"
         val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
-        val dest = File(dir, fileName)
-        context.contentResolver.openInputStream(uri)?.use { input ->
-            FileOutputStream(dest).use { output -> input.copyTo(output) }
-        } ?: return null
-        var display = "素材_$ordinal"
-        context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) cursor.getString(idx)?.takeIf { it.isNotBlank() }?.let { display = it }
-            }
+
+        // 只读文件头拿尺寸：这一步不解码像素，坏文件在这里就露出来。
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: throw IllegalArgumentException(context.getString(R.string.h3_burst_err_open_file))
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalArgumentException(context.getString(R.string.h3_burst_err_not_image))
+
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sampleFor(bounds.outWidth, bounds.outHeight, ASSET_MAX_EDGE)
         }
+        val decoded = context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        } ?: throw IllegalArgumentException(context.getString(R.string.h3_burst_err_decode))
+
+        val scaled = scaleWithin(decoded, ASSET_MAX_EDGE)
+        val alpha = scaled.hasAlpha()
+        val format = if (alpha) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+        val temp = File(dir, "asset_${id.take(8)}.tmp")
+        val written = try {
+            FileOutputStream(temp).use { scaled.compress(format, 95, it) }
+        } finally {
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+        }
+        if (!written || temp.length() == 0L) {
+            temp.delete()
+            throw IllegalArgumentException(context.getString(R.string.h3_burst_err_write))
+        }
+        if (temp.length() > ASSET_MAX_OUTPUT_BYTES) {
+            temp.delete()
+            throw IllegalArgumentException(context.getString(R.string.h3_burst_err_too_big))
+        }
+
+        val dest = File(dir, "asset_${id.take(8)}.${if (alpha) "png" else "jpg"}")
+        if (!temp.renameTo(dest)) {
+            temp.delete()
+            throw IllegalArgumentException(context.getString(R.string.h3_burst_err_no_space))
+        }
+
+        val display = displayName(context, uri)
+            ?: context.getString(R.string.h3_burst_asset_fallback, ordinal)
         BurstAsset(id = id, localUri = dest.absolutePath, fileName = display)
-    }.getOrNull()
+    }
+
+/** 解码时就地降采样，避免把整张巨图读进内存再说。 */
+private fun sampleFor(width: Int, height: Int, maxEdge: Int): Int {
+    var sample = 1
+    var w = width
+    var h = height
+    while (w / 2 >= maxEdge || h / 2 >= maxEdge) {
+        w /= 2
+        h /= 2
+        sample *= 2
+    }
+    return sample
+}
+
+/** 降采样后仍可能偏大，再等比缩一次；已经够小就原样返回，调用方靠引用比较决定回收谁。 */
+private fun scaleWithin(bitmap: Bitmap, maxEdge: Int): Bitmap {
+    val longest = maxOf(bitmap.width, bitmap.height)
+    if (longest <= maxEdge) return bitmap
+    val ratio = maxEdge.toFloat() / longest
+    val w = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+    val h = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+    return Bitmap.createScaledBitmap(bitmap, w, h, true)
+}
 
 private fun saveTailPng(context: android.content.Context, png: ByteArray, segmentId: String): BurstAsset {
     val id = UUID.randomUUID().toString()
@@ -1667,7 +1772,7 @@ private fun saveTailPng(context: android.content.Context, png: ByteArray, segmen
     val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
     val dest = File(dir, fileName)
     dest.writeBytes(png)
-    return BurstAsset(id = id, localUri = dest.absolutePath, fileName = "上一段尾帧_${id.take(4)}.png")
+    return BurstAsset(id = id, localUri = dest.absolutePath, fileName = context.getString(R.string.h3_burst_tail_file_name, id.take(4)) + ".png")
 }
 
 /**
@@ -1770,7 +1875,7 @@ private fun SegmentCard(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    val customName = segment.name.takeIf { it.isNotBlank() && it != "分段 ${index + 1}" }
+                    val customName = segment.name.takeIf { it.isNotBlank() }
                     Text(
                         text = customName ?: stringResource(R.string.h3_burst_segment_of, index + 1, total),
                         fontSize = 14.sp,
@@ -1898,7 +2003,7 @@ private fun SegmentCard(
                                     onUpdate(segment.copy(manualVideoUri = asset.id))
                                     Toast.makeText(context, context.getString(R.string.h3_burst_tail_extracted), Toast.LENGTH_SHORT).show()
                                 } else {
-                                    Toast.makeText(context, "提取视频尾帧失败，请检查视频格式", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.h3_burst_tail_extract_failed), Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -1915,7 +2020,7 @@ private fun SegmentCard(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "手动视频末帧衔接",
+                                        text = stringResource(R.string.h3_burst_manual_tail_title),
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,

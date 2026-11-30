@@ -39,14 +39,21 @@ class BurstTaskStore(private val rootDir: File) {
 
     fun getSnapshot(taskId: String): BurstTaskSnapshot? = loadSnapshot(taskId)
 
+    private var unreadable: List<String> = emptyList()
+
+    /** 读不出来的记录文件名。列表照旧显示其余的，但这些不能悄悄消失。 */
+    fun problems(): List<String> = synchronized(lock) { unreadable }
+
     fun listSnapshots(): List<BurstTaskSnapshot> = synchronized(lock) {
         val files = snapshotsDir.listFiles { f -> f.extension == "json" } ?: return emptyList()
         val list = mutableListOf<BurstTaskSnapshot>()
+        val broken = mutableListOf<String>()
         for (f in files) {
             runCatching {
                 list.add(BurstProjectJson.parseSnapshot(f.readText(Charsets.UTF_8)))
-            }
+            }.onFailure { broken.add(f.name) }
         }
+        unreadable = broken
         list.sortedByDescending { it.submittedAt }
     }
 

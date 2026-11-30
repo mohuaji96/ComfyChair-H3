@@ -248,6 +248,24 @@ class H3RelayClientTest {
     }
 
     @Test
+    fun `the segment wait is sent as a policy, and left out when the caller has none`() {
+        // 插件按 policy.segmentTimeoutSec 掐掉卡住的段；没有这个字段就由插件用自己的默认值。
+        val withWait = H3RelayClient.chainBody(
+            "h3-test-0003", "itv_h3_mobile_r2v", "p",
+            listOf(H3RelayClient.Segment("一", org.json.JSONObject())),
+            segmentTimeoutSec = 3600
+        )
+        assertEquals(3600, withWait.getJSONObject("policy").getInt("segmentTimeoutSec"))
+
+        val without = H3RelayClient.chainBody(
+            "h3-test-0003", "itv_h3_mobile_r2v", "p",
+            listOf(H3RelayClient.Segment("一", org.json.JSONObject())),
+            segmentTimeoutSec = null
+        )
+        assertFalse(without.has("policy"))
+    }
+
+    @Test
     fun `a whole graph is sent only when the caller has one`() {
         val graph = org.json.JSONObject().put("1", org.json.JSONObject().put("class_type", "LoadImage"))
         val body = H3RelayClient.chainBody(

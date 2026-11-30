@@ -28,6 +28,7 @@ import java.util.*
 @Composable
 fun BurstTaskManagerScreen(
     tasks: List<BurstTaskSnapshot>,
+    unreadable: List<String> = emptyList(),
     onBack: () -> Unit,
     onPauseTask: (String) -> Unit,
     onResumeTask: (String) -> Unit,
@@ -51,7 +52,7 @@ fun BurstTaskManagerScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
+                            contentDescription = stringResource(R.string.h3_burst_back)
                         )
                     }
                 },
@@ -89,6 +90,26 @@ fun BurstTaskManagerScreen(
                         modifier = Modifier.padding(14.dp),
                         lineHeight = 18.sp
                     )
+                }
+            }
+
+            if (unreadable.isNotEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.h3_burst_unreadable, unreadable.size),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(14.dp),
+                            lineHeight = 18.sp
+                        )
+                    }
                 }
             }
 
@@ -155,7 +176,7 @@ fun BurstTaskManagerScreen(
         BurstConfirmDialog(
             title = stringResource(R.string.h3_burst_remove_task_title),
             message = stringResource(R.string.h3_burst_remove_task_msg),
-            confirmText = "移除",
+            confirmText = stringResource(R.string.h3_remove),
             onConfirm = {
                 onDeleteTask(task.id)
                 taskToDelete = null
@@ -188,14 +209,18 @@ private fun TaskCard(
         "completed", "done" -> stringResource(R.string.h3_burst_status_completed)
         "failed" -> stringResource(R.string.h3_burst_status_failed)
         "stopped" -> stringResource(R.string.h3_burst_status_stopped)
+        // 这两档以前根本没有记录，现在有：提交中断的、以及服务器上找不到也说不清结果的。
+        // 它们必须能重新提交，否则只能在列表里删掉，把「到底交没交上去」一起删掉。
+        "submitting" -> stringResource(R.string.h3_burst_status_submitting)
+        "unknown" -> stringResource(R.string.h3_burst_status_unknown)
         else -> task.status
     }
 
     val (badgeContainer, badgeContent) = when (task.status) {
         "completed", "done" -> Color(0xFFE8F5E9) to Color(0xFF2E7D32)
-        "failed" -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        "failed", "unknown" -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
         "running" -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-        "paused" -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        "paused", "submitting" -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -214,7 +239,7 @@ private fun TaskCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = task.name.ifBlank { "未命名连拍任务" },
+                        text = task.name.ifBlank { stringResource(R.string.h3_burst_untitled_task) },
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -222,7 +247,7 @@ private fun TaskCard(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "$formattedTime · ${task.segments.size} 个分段",
+                        text = stringResource(R.string.h3_burst_task_meta, formattedTime, task.segments.size),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -253,14 +278,14 @@ private fun TaskCard(
             ) {
                 val segmentDetail = when {
                     task.status == "running" && task.currentSegment > 0 ->
-                        "正在执行第 ${task.currentSegment} / ${task.segments.size} 段"
+                        stringResource(R.string.h3_burst_task_running_segment, task.currentSegment, task.segments.size)
                     task.status == "paused" && task.currentSegment > 0 ->
-                        "暂停于第 ${task.currentSegment} / ${task.segments.size} 段"
+                        stringResource(R.string.h3_burst_task_paused_segment, task.currentSegment, task.segments.size)
                     task.status == "completed" || task.status == "done" ->
-                        "已完成全部 ${task.segments.size} 个分段"
+                        stringResource(R.string.h3_burst_task_all_done, task.segments.size)
                     task.status == "failed" ->
-                        task.errorMessage ?: "生成过程中发生异常"
-                    else -> "任务进度"
+                        task.errorMessage ?: stringResource(R.string.h3_burst_task_error_generic)
+                    else -> stringResource(R.string.h3_burst_task_progress)
                 }
 
                 Text(
@@ -315,7 +340,7 @@ private fun TaskCard(
                             Text(stringResource(R.string.h3_burst_btn_stop))
                         }
                     }
-                    "failed", "stopped" -> {
+                    "failed", "stopped", "unknown", "submitting" -> {
                         Button(onClick = onRetry) {
                             Text(stringResource(R.string.h3_burst_btn_retry))
                         }

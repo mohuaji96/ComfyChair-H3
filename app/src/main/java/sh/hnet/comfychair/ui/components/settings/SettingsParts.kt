@@ -317,6 +317,42 @@ fun SettingsNavigationRow(
     }
 }
 
+/**
+ * A setting with a value to change (not a page): the whole row opens its picker, the current value sits
+ * on the right. Same rhythm as [SettingsNavigationRow] so a group of rows lines up.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SettingsValueNavRow(
+    shapes: ListItemShapes,
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    supporting: String? = null,
+    icon: ImageVector? = null
+) {
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = shapes,
+        colors = rowColors(),
+        leadingContent = icon?.let { { RowIcon(it) } },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+            }
+        },
+        supportingContent = supporting?.let { { Text(it) } }
+    ) {
+        Text(title, fontWeight = FontWeight.Medium)
+    }
+}
+
 /** A setting that's on or off: the whole row toggles, the switch shows the state. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable

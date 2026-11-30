@@ -32,6 +32,7 @@ import java.util.*
 @Composable
 fun BurstProjectCenterScreen(
     projects: List<BurstProject>,
+    unreadable: List<String> = emptyList(),
     activeTasksCount: Int,
     onClose: () -> Unit,
     onOpenTaskManager: () -> Unit,
@@ -75,7 +76,7 @@ fun BurstProjectCenterScreen(
                     IconButton(onClick = onClose) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
+                            contentDescription = stringResource(R.string.h3_burst_back)
                         )
                     }
                 },
@@ -228,6 +229,26 @@ fun BurstProjectCenterScreen(
                 }
             }
 
+            if (unreadable.isNotEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.h3_burst_unreadable, unreadable.size),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(14.dp),
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            }
+
             if (projects.isEmpty()) {
                 item {
                     Card(
@@ -310,7 +331,7 @@ fun BurstProjectCenterScreen(
             title = stringResource(R.string.h3_burst_rename),
             initialValue = project.name,
             label = stringResource(R.string.h3_burst_project_name_label),
-            confirmText = "保存",
+            confirmText = stringResource(R.string.h3_burst_save),
             onConfirm = { newName ->
                 onRenameProject(project.id, newName)
                 projectToRename = null
@@ -322,7 +343,10 @@ fun BurstProjectCenterScreen(
     projectToDelete?.let { project ->
         BurstConfirmDialog(
             title = stringResource(R.string.h3_burst_delete_project_title),
-            message = stringResource(R.string.h3_burst_delete_project_msg, project.name),
+            message = stringResource(
+                R.string.h3_burst_delete_project_msg,
+                project.name.ifBlank { stringResource(R.string.h3_burst_new_project_name) }
+            ),
             confirmText = stringResource(R.string.h3_burst_delete),
             onConfirm = {
                 onDeleteProject(project.id)
@@ -370,7 +394,9 @@ private fun ProjectDraftCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = project.name.trim().take(1).ifEmpty { "未" },
+                        text = project.name.trim().ifBlank {
+                            stringResource(R.string.h3_burst_new_project_name)
+                        }.take(1),
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer

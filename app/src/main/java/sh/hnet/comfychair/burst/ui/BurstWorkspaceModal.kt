@@ -15,8 +15,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import sh.hnet.comfychair.R
 import sh.hnet.comfychair.burst.model.BurstDefaultParams
 import sh.hnet.comfychair.burst.model.BurstProject
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
@@ -52,12 +54,17 @@ fun BurstWorkspaceModal(
     var currentProject by remember { mutableStateOf<BurstProject?>(null) }
     var projects by remember { mutableStateOf<List<BurstProject>>(emptyList()) }
     var tasks by remember { mutableStateOf<List<BurstTaskSnapshot>>(emptyList()) }
+    // 读不出来的文件：列表里看不到它们，但也不能装作没有。
+    var brokenProjects by remember { mutableStateOf<List<String>>(emptyList()) }
+    var brokenTasks by remember { mutableStateOf<List<String>>(emptyList()) }
 
     fun refreshProjects() {
         scope.launch(Dispatchers.IO) {
             val list = projectStore.listProjects()
+            val broken = projectStore.problems()
             withContext(Dispatchers.Main) {
                 projects = list
+                brokenProjects = broken
             }
         }
     }
@@ -65,8 +72,10 @@ fun BurstWorkspaceModal(
     fun refreshTasks() {
         scope.launch(Dispatchers.IO) {
             val list = taskStore.listSnapshots()
+            val broken = taskStore.problems()
             withContext(Dispatchers.Main) {
                 tasks = list
+                brokenTasks = broken
             }
         }
     }
@@ -76,15 +85,20 @@ fun BurstWorkspaceModal(
         refreshTasks()
     }
 
+    // 列表和任务页开着的时候就一直跟。
+    //
+    // 以前只在进入任务页时同步一次：用户盯着一个不动的进度条，服务器其实早往前跑了两段。
+    // 没有在跑的任务也照旧刷一次，别的入口写进来的记录才能出现在列表里。
     LaunchedEffect(currentScreen) {
-        if (currentScreen == BurstScreen.TaskManager) {
+        if (currentScreen == BurstScreen.Editor) return@LaunchedEffect
+        while (true) {
             val client = ConnectionManager.clientOrNull
-            if (client != null) {
-                tasks.filter { it.status == "running" || it.status == "queued" }.forEach { t ->
-                    BurstTaskCoordinator.syncTaskStatus(client, taskStore, t.id)
-                }
-                refreshTasks()
+            val live = tasks.filter { it.status == "running" || it.status == "queued" || it.status == "submitting" }
+            if (client != null && live.isNotEmpty()) {
+                live.forEach { BurstTaskCoordinator.syncTaskStatus(context, client, taskStore, it.id) }
             }
+            if (currentScreen == BurstScreen.TaskManager) refreshTasks() else refreshProjects()
+            delay(5_000)
         }
     }
 
@@ -123,8 +137,9 @@ fun BurstWorkspaceModal(
                     when (currentScreen) {
                         BurstScreen.Center -> {
                             BurstProjectCenterScreen(
-                                projects = projects,
-                                activeTasksCount = tasks.count { it.status == "running" || it.status == "queued" },
+                                    projects = projects,
+                                    unreadable = brokenProjects,
+                                    activeTasksCount = tasks.count { it.status == "running" || it.status == "queued" },
                                 onClose = onDismissRequest,
                                 onOpenTaskManager = {
                                     refreshTasks()
@@ -133,6 +148,7 @@ fun BurstWorkspaceModal(
                                 onCreateProject = {
                                     scope.launch(Dispatchers.IO) {
                                         val newProj = projectStore.createBlankProject(
+                                            name = context.getString(R.string.h3_burst_new_project_name),
                                             defaultParams = initialDefaults,
                                             workflowId = workflowId
                                         )
@@ -156,7 +172,12 @@ fun BurstWorkspaceModal(
                                 },
                                 onDuplicateProject = { id ->
                                     scope.launch(Dispatchers.IO) {
-                                        projectStore.duplicateProject(id)
+                                        // 「（副本）」与默认名都走资源，英文界面不会冒出中文后缀。
+                                        projectStore.duplicateProject(
+                                            id = id,
+                                            fallbackName = context.getString(R.string.h3_burst_new_project_name),
+                                            copySuffix = context.getString(R.string.h3_burst_copy_suffix)
+                                        )
                                         refreshProjects()
                                     }
                                 },
@@ -199,11 +220,11 @@ fun BurstWorkspaceModal(
                                     onSubmitProject = { toSubmit ->
                                         val client = ConnectionManager.clientOrNull
                                         if (client == null) {
-                                            Toast.makeText(context, "未连接到 ComfyUI", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.h3_burst_view_no_server), Toast.LENGTH_SHORT).show()
                                             return@BurstProjectEditorScreen
                                         }
                                         scope.launch {
-                                            Toast.makeText(context, "正在提交连拍任务…", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.h3_burst_submitting_toast), Toast.LENGTH_SHORT).show()
                                             val result = BurstTaskCoordinator.buildAndSubmitProject(
                                                 context = context,
                                                 client = client,
@@ -212,13 +233,13 @@ fun BurstWorkspaceModal(
                                                 templateId = toSubmit.workflowId.ifBlank { workflowId }
                                             )
                                             if (result.isSuccess) {
-                                                Toast.makeText(context, "连拍任务提交成功", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, context.getString(R.string.h3_burst_submitted_toast), Toast.LENGTH_SHORT).show()
                                                 refreshTasks()
                                                 val baseStack = if (screenStack.isNotEmpty()) screenStack.dropLast(1) else emptyList()
                                                 screenStack = baseStack + BurstScreen.TaskManager
                                                 currentScreen = BurstScreen.TaskManager
                                             } else {
-                                                val err = result.exceptionOrNull()?.message ?: "提交失败"
+                                                val err = result.exceptionOrNull()?.message ?: context.getString(R.string.h3_burst_submit_failed)
                                                 Toast.makeText(context, err, Toast.LENGTH_LONG).show()
                                             }
                                         }
@@ -231,12 +252,13 @@ fun BurstWorkspaceModal(
                         BurstScreen.TaskManager -> {
                             BurstTaskManagerScreen(
                                 tasks = tasks,
+                                unreadable = brokenTasks,
                                 onBack = { navigateBack() },
                                 onPauseTask = { taskId ->
                                     val client = ConnectionManager.clientOrNull
                                     if (client != null) {
                                         scope.launch {
-                                            BurstTaskCoordinator.controlTask(client, taskStore, taskId, "pause")
+                                            BurstTaskCoordinator.controlTask(context, client, taskStore, taskId, "pause")
                                             refreshTasks()
                                         }
                                     }
@@ -245,7 +267,7 @@ fun BurstWorkspaceModal(
                                     val client = ConnectionManager.clientOrNull
                                     if (client != null) {
                                         scope.launch {
-                                            BurstTaskCoordinator.controlTask(client, taskStore, taskId, "resume")
+                                            BurstTaskCoordinator.controlTask(context, client, taskStore, taskId, "resume")
                                             refreshTasks()
                                         }
                                     }
@@ -254,30 +276,40 @@ fun BurstWorkspaceModal(
                                     val client = ConnectionManager.clientOrNull
                                     if (client != null) {
                                         scope.launch {
-                                            BurstTaskCoordinator.controlTask(client, taskStore, taskId, "stop")
+                                            BurstTaskCoordinator.controlTask(context, client, taskStore, taskId, "stop")
                                             refreshTasks()
                                         }
                                     }
                                 },
-                                onRetryTask = { taskId ->
-                                    scope.launch(Dispatchers.IO) {
-                                        val old = taskStore.getSnapshot(taskId)
-                                        val snap = old?.snapshot
-                                        if (snap != null) {
-                                            val client = ConnectionManager.clientOrNull
-                                            if (client != null) {
-                                                BurstTaskCoordinator.buildAndSubmitProject(
-                                                    context = context,
-                                                    client = client,
-                                                    project = snap,
-                                                    taskStore = taskStore,
-                                                    templateId = snap.workflowId.ifBlank { workflowId }
-                                                )
-                                                refreshTasks()
-                                            }
-                                        }
-                                    }
-                                },
+                                 onRetryTask = { taskId ->
+                                     scope.launch(Dispatchers.IO) {
+                                         val old = taskStore.getSnapshot(taskId)
+                                         val snap = old?.snapshot
+                                         if (snap == null) {
+                                             Toast.makeText(context, context.getString(R.string.h3_burst_resubmit_no_snapshot), Toast.LENGTH_LONG).show()
+                                         } else {
+                                             val client = ConnectionManager.clientOrNull
+                                             if (client == null) {
+                                                 Toast.makeText(context, context.getString(R.string.h3_burst_view_no_server), Toast.LENGTH_SHORT).show()
+                                             } else {
+                                                 // 沿用原来的编号：上一次可能其实已经交上去了，只是回答没回来。
+                                                 // 换个新编号就成了第二条链，同一批分段重画一遍。
+                                                 val result = BurstTaskCoordinator.buildAndSubmitProject(
+                                                     context = context,
+                                                     client = client,
+                                                     project = snap,
+                                                     taskStore = taskStore,
+                                                     templateId = snap.workflowId.ifBlank { workflowId },
+                                                     chainId = old.id
+                                                 )
+                                                 result.exceptionOrNull()?.let { error ->
+                                                     Toast.makeText(context, error.message ?: context.getString(R.string.h3_burst_resubmit_failed), Toast.LENGTH_LONG).show()
+                                                 }
+                                                 refreshTasks()
+                                             }
+                                         }
+                                     }
+                                 },
                                 onDeleteTask = { taskId ->
                                     scope.launch(Dispatchers.IO) {
                                         taskStore.deleteSnapshot(taskId)

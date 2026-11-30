@@ -63,12 +63,30 @@ object H3RelayChain {
         val state: String = "",
         val stage: String? = null,
         val pauseRequested: Boolean = false,
-        val error: String? = null
+        val error: String? = null,
+        /** The plugin asked for the running prompt to be cancelled and is waiting for the queue. */
+        val cancelState: String? = null,
+        /** The last segment's outcome could not be established; nobody may guess it. */
+        val needsReview: Boolean = false,
+        /** The chain stopped because its own record could not be written. */
+        val storageFailed: Boolean = false,
+        /** Segments whose video is recorded but unreadable. */
+        val broken: Int = 0,
+        /** Segments whose tail was cut from a version that has since changed. */
+        val stale: Int = 0,
+        /** Segments whose local file is missing or changed on disk. */
+        val needsReconcile: Boolean = false
     ) {
         val started: Boolean get() = !chainId.isNullOrBlank()
 
         /** The server will not start another segment by itself. */
         val ended: Boolean get() = started && state in ENDED
+
+        /** Stopping, not stopped: the prompt is still on the server's queue. */
+        val cancelling: Boolean get() = cancelState == "pending"
+
+        /** A stop was asked for and the queue has not confirmed the prompt is gone. */
+        val cancelUnconfirmed: Boolean get() = cancelState == "unknown"
 
         val active: Boolean get() = started && !ended
 
@@ -176,7 +194,13 @@ object H3RelayChain {
             state = summary.state,
             stage = summary.stage,
             pauseRequested = summary.pauseRequested,
-            error = summary.error
+            error = summary.error,
+            cancelState = summary.cancelState,
+            needsReview = summary.needsReview,
+            storageFailed = summary.storageFailed,
+            broken = summary.broken,
+            stale = summary.stale,
+            needsReconcile = summary.needsReconcile
         )
         _state.value = snapshot
         remember(snapshot)

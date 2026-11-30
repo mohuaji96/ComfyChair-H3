@@ -101,7 +101,8 @@ object BurstProjectJson {
     fun parseProject(jsonText: String): BurstProject {
         val root = JSONObject(jsonText)
         val id = root.optString("id").ifBlank { java.util.UUID.randomUUID().toString() }
-        val name = root.optString("name", "未命名连拍项目")
+        // 没名字就留空，界面自己给本地化的默认名；这里写死中文会被英文界面照搬。
+        val name = root.optString("name", "")
         val workflowId = root.optString("workflowId")
         val createdAt = root.optLong("createdAt", System.currentTimeMillis())
         val updatedAt = root.optLong("updatedAt", createdAt)
@@ -212,7 +213,7 @@ object BurstProjectJson {
                 segments.add(
                     BurstSegment(
                         id = item.optString("id"),
-                        name = item.optString("name", "分段 ${i + 1}"),
+                        name = item.optString("name", ""),
                         prompt = item.optString("prompt", ""),
                         durationSeconds = item.optInt("durationSeconds", defaultParams.durationSeconds),
                         steps = item.optInt("steps", defaultParams.steps),
@@ -309,6 +310,11 @@ object BurstProjectJson {
             put("status", snapshot.status)
             snapshot.errorMessage?.let { put("errorMessage", it) }
             put("rawChainPayload", snapshot.rawChainPayload)
+            // 重新提交要用的整份项目：素材、参数、每段提示词都在里面，分段表也随之回来。
+            // 以前不存，于是「重新提交快照」永远只能说「这条记录里没有快照」。
+            snapshot.snapshot?.let { project ->
+                put("project", JSONObject(serializeProject(project)))
+            }
         }.toString(2)
     }
 
@@ -316,6 +322,10 @@ object BurstProjectJson {
         val obj = JSONObject(jsonText)
         val id = obj.optString("id").ifBlank { obj.optString("taskId") }
         val name = obj.optString("name").ifBlank { obj.optString("projectName") }
+        // 读不出来就当没有：这一份是记录，不是项目本身，坏了不该让整个任务列表都读不出来。
+        val project = obj.optJSONObject("project")?.let {
+            runCatching { parseProject(it.toString()) }.getOrNull()
+        }
         return BurstTaskSnapshot(
             id = id,
             name = name,
@@ -328,7 +338,9 @@ object BurstProjectJson {
             progress = obj.optInt("progress", 0),
             status = obj.optString("status", "running"),
             errorMessage = obj.optString("errorMessage").takeIf { it.isNotBlank() },
-            rawChainPayload = obj.optString("rawChainPayload")
+            rawChainPayload = obj.optString("rawChainPayload"),
+            segments = project?.segments ?: emptyList(),
+            snapshot = project
         )
     }
 }

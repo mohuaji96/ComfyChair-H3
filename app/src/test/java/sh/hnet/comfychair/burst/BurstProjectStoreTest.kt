@@ -152,7 +152,8 @@ class BurstProjectStoreTest {
     fun `segment creation inherits duration and loras but starts empty with public assets on`() {
         val original = store.createBlankProject("分段继承测试")
         val (p1, seg1) = store.addSegment(original)
-        assertEquals("分段 1", seg1.name)
+        // 名字不落盘：默认名由界面按当前语言给，英文界面才不会冒出中文「分段 1」。
+        assertEquals("", seg1.name)
         assertTrue(seg1.prompt.isEmpty())
         assertTrue("新建段默认跟随公共素材", seg1.usePublicAssets)
         assertTrue(seg1.ownAssetIds.isEmpty())
@@ -165,7 +166,7 @@ class BurstProjectStoreTest {
         val p2 = store.updateSegment(p1, configuredSeg1)
 
         val (_, seg2) = store.addSegment(p2)
-        assertEquals("分段 2", seg2.name)
+        assertEquals("", seg2.name)
         assertTrue("新增分段提示词必须强制留空！", seg2.prompt.isEmpty())
         assertEquals(15, seg2.durationSeconds)
         assertTrue(seg2.usePublicAssets)

@@ -1,0 +1,11 @@
+v0.9.8.8382.637-h3
+Updates:
+- Longest wait per segment (Generation): 1 hour by default, 30 min to 24 hours (plugin 1.2.1+)
+- Burst workspace fully in English
+- Burst task page refreshes every 5 seconds
+- One status note per chain in the queue
+- Backup covers the burst settings
+Fixes:
+- A picture is decoded before it replaces one; an unreadable one says why, the old stays
+- A failed frame extraction reports an error, not a black frame
+- Unreadable burst files are reported, not hidden

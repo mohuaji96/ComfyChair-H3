@@ -37,6 +37,13 @@ object H3RelayClient {
      */
     const val CANCEL_MIN_VERSION = "1.2.0"
 
+    /**
+     * The first plugin that takes `policy.segmentTimeoutSec` on a chain: it cancels a segment
+     * that runs past the wait instead of letting it hold the queue all night. An older one does
+     * not know the field, so it is only sent to a plugin that admits to this version.
+     */
+    const val POLICY_MIN_VERSION = "1.2.1"
+
     private const val INFO_ROUTE = "/h3relay/info"
     /**
      * Where a caller-built graph wants the previous segment's last frame. It cannot name a
@@ -120,7 +127,15 @@ object H3RelayClient {
 
     private val ENDED = setOf(ChainState.DONE, ChainState.FAILED, ChainState.STOPPED)
 
-    /** One segment as the caller describes it; [graph] is ignored by plugins before 1.3.0. */
+    /**
+     * One segment as the caller describes it.
+     *
+     * [graph] is a whole workflow for this segment, and only a plugin that says so in its
+     * `capabilities` applies it: `GRAPH_MIN_VERSION` is the version gate the client checks
+     * before offering 整图提交 at all. A plugin older than that runs the chain from its own
+     * template and silently ignores [graph] — which is why the gate exists rather than a
+     * comment promising it works.
+     */
     data class Segment(
         val prompt: String,
         val params: JSONObject,
@@ -159,7 +174,31 @@ object H3RelayClient {
         val error: String?,
         val failedAt: Int?,
         val startedAt: Long,
-        val updatedAt: Long
+        val updatedAt: Long,
+        /** A stop asked for while a segment is still generating; it finishes that one first. */
+        val stopRequested: Boolean = false,
+        /** A hard stop whose prompt is not yet confirmed gone. */
+        val cancelRequested: Boolean = false,
+        /**
+         * Set when the plugin has asked for the prompt to be cancelled but the queue has not
+         * confirmed it is gone: "stopping", not "stopped". Reading the state here instead of
+         * trusting [state] is what keeps a finished chain from looking like a live one.
+         */
+        val cancelState: String? = null,
+        /** The last segment's outcome could not be established; nobody may guess it. */
+        val needsReview: Boolean = false,
+        /** The chain stopped because its own record could not be written. */
+        val storageFailed: Boolean = false,
+        /** Some segment's local file is missing or changed on disk since it was recorded. */
+        val needsReconcile: Boolean = false,
+        /** Segments whose video has been checked and is intact. */
+        val checked: Int = 0,
+        /** Segments whose video is recorded but unreadable. */
+        val broken: Int = 0,
+        /** Segments whose tail was cut from a version that has since changed. */
+        val stale: Int = 0,
+        val archived: Boolean = false,
+        val priority: Int = 0
     ) {
         /** No further segment will start on its own. */
         val ended: Boolean get() = state in ENDED
@@ -187,6 +226,8 @@ object H3RelayClient {
         BAD_JSON("bad_json"),
         BAD_CHAIN_ID("bad_chain_id"),
         UNKNOWN_CHAIN("unknown_chain"),
+        /** The same chain id is already on the server: an earlier attempt landed. */
+        DUPLICATE_CHAIN("duplicate_chain"),
         DISABLED("disabled"),
         UNKNOWN("");
 
@@ -216,7 +257,13 @@ object H3RelayClient {
      * submission without one, and it is what makes a retry land on the same chain instead of a
      * second copy. Whoever calls this owns keeping [chainId] stable across attempts.
      */
-    fun chainBody(chainId: String, templateId: String, project: String, segments: List<Segment>): JSONObject {
+    fun chainBody(
+        chainId: String,
+        templateId: String,
+        project: String,
+        segments: List<Segment>,
+        segmentTimeoutSec: Int? = null
+    ): JSONObject {
         val plan = JSONArray()
         segments.forEach { segment ->
             plan.put(
@@ -239,12 +286,21 @@ object H3RelayClient {
             .put("segments", segments.size)
             .put("plan", plan)
             .put("numbering", JSONObject().put("prefix", project))
+            .apply {
+                // 单段最长等待由手机端发：插件按它掐掉卡住的段。不发就由插件用自己的默认值。
+                if (segmentTimeoutSec != null && segmentTimeoutSec > 0) {
+                    put("policy", JSONObject().put("segmentTimeoutSec", segmentTimeoutSec))
+                }
+            }
     }
 
     suspend fun submitChain(client: ComfyUIClient, body: JSONObject): Answer<Accepted> =
         when (val answer = client.postJson(CHAIN_ROUTE, body.toString(), MAX_BYTES)) {
             is ComfyUIClient.TextResult.Ok -> parseAccepted(answer.text)
-            is ComfyUIClient.TextResult.HttpError -> Answer.Rejected(Refused(Failure.UNKNOWN, null, null))
+            // The refusal carries the reason ("duplicate_chain", "graph_broken", …). Dropping
+            // it made every 409 look the same, so a chain the server had already accepted
+            // could not be told apart from one it was rejecting.
+            is ComfyUIClient.TextResult.HttpError -> Answer.Rejected(refusalOf(answer))
             is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
             is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
         }
@@ -369,6 +425,15 @@ object H3RelayClient {
         return known?.version?.let { atLeast(it, CANCEL_MIN_VERSION) } == true
     }
 
+    /**
+     * True when the plugin understands `policy.segmentTimeoutSec`. Same caching as
+     * [supportsCancel]: the last probe of this server, or one round trip when there is none.
+     */
+    suspend fun supportsSegmentTimeout(client: ComfyUIClient): Boolean {
+        val known = H3RelayState.forServer(ConnectionManager.currentServerId) ?: info(client)
+        return known?.version?.let { atLeast(it, POLICY_MIN_VERSION) } == true
+    }
+
     // ---- parsing ----------------------------------------------------------------------
 
     fun parseSummary(text: String): Answer<Summary> = try {
@@ -383,6 +448,27 @@ object H3RelayClient {
         }
     } catch (_: Exception) {
         Answer.Unreachable("unreadable answer")
+    }
+
+    /**
+     * A refusal whose body could not be read as JSON still has a status code worth keeping.
+     *
+     * `duplicate_chain` arrives as a 409 with a JSON body; a 400 from something in front of
+     * the plugin arrives as plain text. Both must reach the caller as their own reason.
+     */
+    fun refusalOf(error: ComfyUIClient.TextResult.HttpError): Refused {
+        val body = error.body.orEmpty()
+        val code = try {
+            if (body.isBlank()) "" else JSONObject(body).optString("error")
+        } catch (_: Exception) {
+            ""
+        }
+        val message = try {
+            if (body.isBlank()) null else JSONObject(body).optString("message").ifBlank { null }
+        } catch (_: Exception) {
+            body.trim().take(200).ifBlank { null }
+        }
+        return Refused(Failure.of(code), message, null)
     }
 
     fun parseAccepted(text: String): Answer<Accepted> = try {
@@ -422,7 +508,20 @@ object H3RelayClient {
         error = optString("error").takeIf { it.isNotBlank() && it != "null" },
         failedAt = if (isNull("failedAt")) null else optInt("failedAt", 0),
         startedAt = optLong("startedAt", 0L),
-        updatedAt = optLong("updatedAt", 0L)
+        updatedAt = optLong("updatedAt", 0L),
+        // 下面这些字段一直都在回答里，只是以前没人读：结果是「正在停止」看着像还在跑，
+        // 「需人工确认」看着像普通失败，坏掉的旧段也无从得知。
+        stopRequested = optBoolean("stopRequested"),
+        cancelRequested = optBoolean("cancelRequested"),
+        cancelState = optString("cancelState").takeIf { it.isNotBlank() && it != "null" },
+        needsReview = optBoolean("needsReview"),
+        storageFailed = optBoolean("storageFailed"),
+        needsReconcile = optBoolean("needsReconcile"),
+        checked = optInt("checked", 0),
+        broken = optInt("broken", 0),
+        stale = optInt("stale", 0),
+        archived = optBoolean("archived"),
+        priority = optInt("priority", 0)
     )
 
     private suspend fun <T> get(

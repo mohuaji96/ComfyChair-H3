@@ -13,20 +13,28 @@ object BurstChainPlan {
     /** 插件认的尾帧占位符：整图里写它，服务器接手时换成上一段的末帧。 */
     const val TAIL_PLACEHOLDER = "h3relay_tail"
 
+    /** 一段的参考图名单，加上装不下而被挤出去的那几张。 */
+    data class Refs(val names: List<String>, val dropped: List<String>) {
+        val fits: Boolean get() = dropped.isEmpty()
+    }
+
     /**
      * 一段最终提交的参考图名单，顺序就是槽位顺序。
      *
      * 跟随公共素材时公共图排在最前，本段自己加的图接在后面；第二段起尾帧占最后一格，
      * 所以要先让掉超出的一张 —— 否则最后一张图会被挤到没有槽位，提交直接报错。
+     *
+     * 让掉的那几张会一起报出来。以前是悄悄砍掉队尾，用户以为自己选的图都在里面，
+     * 出来的片子只有画面没有别的解释。
      */
-    fun referenceNames(
+    fun referencePlan(
         segment: BurstSegment,
         index: Int,
         publicNames: List<String>,
         ownNames: List<String>,
         limit: Int,
         manualTailName: String? = null
-    ): List<String> {
+    ): Refs {
         val merged = LinkedHashSet<String>()
         if (segment.usePublicAssets) merged.addAll(publicNames)
         merged.addAll(ownNames)
@@ -34,12 +42,25 @@ object BurstChainPlan {
 
         val isAutoTail = segment.continuationMode == ContinuationMode.AUTO_TAIL && index > 0
         val isManualTail = segment.continuationMode == ContinuationMode.MANUAL_VIDEO && !manualTailName.isNullOrBlank()
-        if (!isAutoTail && !isManualTail) return names
-        if (limit <= 0) return emptyList()
-        while (names.size >= limit) names.removeAt(names.size - 1)
-        names.add(if (isAutoTail) TAIL_PLACEHOLDER else manualTailName!!)
-        return names
+        if (!isAutoTail && !isManualTail) return Refs(names, emptyList())
+        if (limit <= 0) return Refs(emptyList(), names)
+        val room = limit - 1
+        val kept = names.take(room)
+        val dropped = names.drop(room)
+        val out = kept.toMutableList()
+        out.add(if (isAutoTail) TAIL_PLACEHOLDER else manualTailName!!)
+        return Refs(out, dropped)
     }
+
+    /** 名单（`referenceNames` 的旧名字，只给装得下的情况用）。 */
+    fun referenceNames(
+        segment: BurstSegment,
+        index: Int,
+        publicNames: List<String>,
+        ownNames: List<String>,
+        limit: Int,
+        manualTailName: String? = null
+    ): List<String> = referencePlan(segment, index, publicNames, ownNames, limit, manualTailName).names
 
     /**
      * 项目级 LoRA 在前、本段在后，同一个文件重复时以本段权重为准。

@@ -257,6 +257,13 @@ object AppSettings {
             .apply()
     }
 
+    // 单段最长等待：服务端等某一段出结果的时间上限，超过就取消这一段并停下整条链。
+    // 与插件 runner.py 的 MIN/MAX/DEFAULT 保持一致，改一处要两边一起改。
+    private const val KEY_BURST_SEGMENT_TIMEOUT = "burst_segment_timeout_sec"
+    const val BURST_SEGMENT_TIMEOUT_DEFAULT = 3600
+    const val BURST_SEGMENT_TIMEOUT_MIN = 30
+    const val BURST_SEGMENT_TIMEOUT_MAX = 24 * 3600
+
     private const val KEY_PROMPT_EXPAND = "prompt_expand"
     private const val KEY_RELAY_NOTIFY = "relay_notify"
     private const val KEY_CONTENT_PROFILE = "content_profile"
@@ -277,6 +284,23 @@ object AppSettings {
     fun isRelayNotifyEnabled(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getBoolean(KEY_RELAY_NOTIFY, false)
+    }
+
+    /**
+     * 连拍每一段最多等多久（秒），超时这一段就被取消、整条链停下。
+     * 默认 1 小时；越界或存了脏值一律回落到默认值，不让一个坏数字把整条链卡死。
+     */
+    fun getBurstSegmentTimeoutSeconds(context: Context): Int {
+        val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_BURST_SEGMENT_TIMEOUT, BURST_SEGMENT_TIMEOUT_DEFAULT)
+        return if (stored in BURST_SEGMENT_TIMEOUT_MIN..BURST_SEGMENT_TIMEOUT_MAX) stored
+        else BURST_SEGMENT_TIMEOUT_DEFAULT
+    }
+
+    fun setBurstSegmentTimeoutSeconds(context: Context, seconds: Int) {
+        val clamped = seconds.coerceIn(BURST_SEGMENT_TIMEOUT_MIN, BURST_SEGMENT_TIMEOUT_MAX)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_BURST_SEGMENT_TIMEOUT, clamped).apply()
     }
 
     fun setRelayNotifyEnabled(context: Context, enabled: Boolean) {

@@ -5,17 +5,33 @@ package sh.hnet.comfychair.ui.screens.settings
 import android.app.LocaleManager
 import android.content.Context
 import android.os.LocaleList
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Memory
 import androidx.annotation.StringRes
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.storage.MediaStorageMode
@@ -25,6 +41,7 @@ import sh.hnet.comfychair.ui.components.settings.SettingsGroup
 import sh.hnet.comfychair.ui.components.settings.SettingsPage
 import sh.hnet.comfychair.ui.components.settings.SettingsRadioRow
 import sh.hnet.comfychair.ui.components.settings.SettingsSwitchRow
+import sh.hnet.comfychair.ui.components.settings.SettingsValueNavRow
 import sh.hnet.comfychair.viewmodel.SettingsViewModel
 
 /** Connection: auto-connect, and offline mode (only with media stored on the device, where its cache lives). */
@@ -70,6 +87,8 @@ fun GenerationSettingsPage(viewModel: SettingsViewModel, onNavigateBack: () -> U
     val livePreview by viewModel.isLivePreviewEnabled.collectAsState()
     val spellCheck by viewModel.isPromptSpellCheckEnabled.collectAsState()
     val h3Preview by viewModel.isH3PreviewEnabled.collectAsState()
+    val burstTimeout by viewModel.burstSegmentTimeoutSec.collectAsState()
+    var showBurstTimeout by remember { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.refreshH3Preview(context)
     }
@@ -105,8 +124,125 @@ fun GenerationSettingsPage(viewModel: SettingsViewModel, onNavigateBack: () -> U
                     onCheckedChange = { viewModel.setPromptSpellCheckEnabled(context, it) }
                 )
             }
+            // 连拍每段等多久由手机决定：提交时随链发给服务器，超时这一段被取消、整条链停下。
+            row { shapes ->
+                SettingsValueNavRow(
+                    shapes = shapes,
+                    title = stringResource(R.string.settings_burst_timeout_title),
+                    supporting = stringResource(R.string.settings_burst_timeout_sub),
+                    value = burstTimeoutLabel(context, burstTimeout),
+                    onClick = { showBurstTimeout = true }
+                )
+            }
         }
     }
+
+    if (showBurstTimeout) {
+        BurstTimeoutDialog(
+            current = burstTimeout,
+            onPick = {
+                viewModel.setBurstSegmentTimeoutSeconds(context, it)
+                showBurstTimeout = false
+            },
+            onDismiss = { showBurstTimeout = false }
+        )
+    }
+}
+
+/** 秒数说成人话：整小时按小时，其余按分钟。 */
+private fun burstTimeoutLabel(context: Context, seconds: Int): String =
+    if (seconds % 3600 == 0) {
+        context.getString(R.string.settings_burst_timeout_value_hours, seconds / 3600)
+    } else {
+        context.getString(R.string.settings_burst_timeout_value_minutes, seconds / 60)
+    }
+
+/**
+ * 单段最长等待的选择：几个常用档位加一项自定义分钟数。
+ * 取值范围跟着插件走（30 分钟到 24 小时），越界的输入在这里就被挡住。
+ */
+@Composable
+private fun BurstTimeoutDialog(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val presets = listOf(1800, 3600, 7200, 14400)
+    var custom by remember { mutableStateOf(false) }
+    var minutes by remember { mutableStateOf((current / 60).toString()) }
+
+    val minMinutes = AppSettings.BURST_SEGMENT_TIMEOUT_MIN / 60
+    val maxMinutes = AppSettings.BURST_SEGMENT_TIMEOUT_MAX / 60
+
+    if (custom) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.settings_burst_timeout_title)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = minutes,
+                        onValueChange = { minutes = it.filter { ch -> ch.isDigit() }.take(4) },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.settings_burst_timeout_custom_label)) },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
+                        )
+                    )
+                    Text(
+                        stringResource(R.string.settings_burst_timeout_custom_range),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                val parsed = minutes.toIntOrNull()
+                TextButton(
+                    enabled = parsed != null && parsed in minMinutes..maxMinutes,
+                    onClick = { parsed?.let { onPick(it * 60) } }
+                ) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_burst_timeout_title)) },
+        text = {
+            Column {
+                presets.forEach { seconds ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(seconds) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = current == seconds, onClick = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(burstTimeoutLabel(context, seconds))
+                    }
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { custom = true }
+                        .padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = current !in presets, onClick = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.settings_burst_timeout_custom))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        }
+    )
 }
 
 /**

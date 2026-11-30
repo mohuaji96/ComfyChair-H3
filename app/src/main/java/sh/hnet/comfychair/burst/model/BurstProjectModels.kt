@@ -10,7 +10,8 @@ import java.util.UUID
  */
 data class BurstProject(
     val id: String = UUID.randomUUID().toString(),
-    val name: String = "未命名连拍项目",
+    // 名字留空，显示时再取本地化的默认名：写死的中文会被英文界面原样带出去。
+    val name: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     // 这条链交给哪个工作流跑。进项目时继承主屏当前选择，之后跟着项目走，换项目不换工作流。
@@ -78,7 +79,8 @@ data class BurstSlot(
  */
 data class BurstSegment(
     val id: String = UUID.randomUUID().toString(),
-    val name: String = "分段 1",
+    // 默认名由界面按序号生成，存盘里不放中文。
+    val name: String = "",
     val prompt: String = "",
     // 只有时长按段算：长视频各段的节拍本来就不一样。步数、比例、像素量统一走项目默认参数。
     val durationSeconds: Int = 10,

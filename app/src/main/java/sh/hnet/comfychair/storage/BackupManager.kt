@@ -2,6 +2,7 @@ package sh.hnet.comfychair.storage
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.util.Base64
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -63,6 +64,9 @@ class BackupManager(private val context: Context) {
         private const val TAG = "BackupManager"
         const val BACKUP_VERSION = 5
         private const val USER_WORKFLOWS_DIR = "user_workflows"
+        // 连拍素材是用户选的图，不是配置。带进备份是为了恢复后还能重新提交，
+        // 但一份备份不该被图撑成几百兆，所以整体给一个上限。
+        private const val BURST_ASSET_BUDGET_BYTES = 32L * 1024 * 1024
         private val WORKFLOW_FILENAME = Regex("""^[A-Za-z0-9._ -]+\.json$""")
 
         // SharedPreferences names
@@ -109,6 +113,7 @@ class BackupManager(private val context: Context) {
                 put("userWorkflows", readUserWorkflows())
                 put("promptPresets", readPromptPresets())
                 put("h3Extensions", readH3Extensions())
+                put("burst", readBurst())
             }
 
             DebugLogger.i(TAG, "Backup created successfully with ${servers.size} servers")
@@ -245,6 +250,11 @@ class BackupManager(private val context: Context) {
             restoreH3Extensions(ext)
         }
 
+        // 连拍项目与任务记录：换机、重装之后这些东西以前整批消失，项目里的素材也跟着没了。
+        json.optJSONObject("burst")?.let { burst ->
+            restoreBurst(burst)
+        }
+
         DebugLogger.i(TAG, "Backup restore completed. Servers changed: $serversChanged, skipped workflows: ${skippedWorkflows.size}, skipped prompts: ${skippedPrompts.size}")
         return RestoreResult.Success(
             serversChanged = serversChanged,
@@ -271,6 +281,7 @@ class BackupManager(private val context: Context) {
             put("promptSpellCheckEnabled", prefs.getBoolean("prompt_spell_check", false))
             put("h3PreviewEnabled", prefs.getBoolean("h3_preview_enabled", true))
             put("relayNotifyEnabled", AppSettings.isRelayNotifyEnabled(context))
+            put("burstSegmentTimeoutSec", AppSettings.getBurstSegmentTimeoutSeconds(context))
             put("themeId", AppSettings.getThemeId(context))
         }
     }
@@ -449,6 +460,14 @@ class BackupManager(private val context: Context) {
         }
         if (json.has("relayNotifyEnabled")) {
             editor.putBoolean("relay_notify", json.optBoolean("relayNotifyEnabled", false))
+        }
+        // 旧备份没有这一项：不动，读的时候照旧回落到默认值。
+        if (json.has("burstSegmentTimeoutSec")) {
+            editor.putInt(
+                "burst_segment_timeout_sec",
+                json.optInt("burstSegmentTimeoutSec", AppSettings.BURST_SEGMENT_TIMEOUT_DEFAULT)
+                    .coerceIn(AppSettings.BURST_SEGMENT_TIMEOUT_MIN, AppSettings.BURST_SEGMENT_TIMEOUT_MAX)
+            )
         }
         val restoredThemeId = json.optString("themeId").takeIf { json.has("themeId") && it.isNotBlank() }
 
@@ -926,6 +945,94 @@ class BackupManager(private val context: Context) {
             packageInfo.versionName ?: "unknown"
         } catch (e: PackageManager.NameNotFoundException) {
             "unknown"
+        }
+    }
+
+    /**
+     * 连拍项目、任务记录和项目素材。
+     *
+     * 项目与记录是纯文本，一并不大；素材是用户选进来的图，只有跟着一起走，
+     * 恢复出来的项目才能重新提交。所以素材也带，但总量有上限：超过的部分列在
+     * `assetsSkipped` 里，恢复时如实说"这几张没随备份过来"，而不是悄悄少几张。
+     */
+    private fun readBurst(): JSONObject = JSONObject().apply {
+        put("projects", readJsonTree("burst_projects"))
+        put("tasks", readJsonTree("burst_tasks"))
+        val assets = JSONArray()
+        val skipped = JSONArray()
+        var budget = BURST_ASSET_BUDGET_BYTES
+        assetsFolder().listFiles()?.sortedBy { it.name }?.forEach { file ->
+            if (!file.isFile) return@forEach
+            if (file.length() <= 0 || file.length() > budget) {
+                skipped.put(file.name)
+                return@forEach
+            }
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+            if (bytes == null) {
+                skipped.put(file.name)
+                return@forEach
+            }
+            budget -= bytes.size
+            assets.put(JSONObject().put("name", file.name)
+                .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+        }
+        put("assets", assets)
+        put("assetsSkipped", skipped)
+    }
+
+    /** The JSON files under one folder of `filesDir`, path kept relative. */
+    private fun readJsonTree(folder: String): JSONArray {
+        val out = JSONArray()
+        val root = File(context.filesDir, folder)
+        if (!root.exists()) return out
+        root.walkTopDown()
+            .filter { it.isFile && it.extension == "json" }
+            .sortedBy { it.absolutePath }
+            .forEach { file ->
+                // 读不出来的跳过：一份坏记录不该让整个备份失败。
+                val text = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
+                if (text.isBlank()) return@forEach
+                out.put(JSONObject().put("path", file.relativeTo(root).path.replace('\\', '/'))
+                    .put("text", text))
+            }
+        return out
+    }
+
+    private fun assetsFolder() = File(context.filesDir, "burst_assets")
+
+    private fun restoreBurst(burst: JSONObject) {
+        writeJsonTree("burst_projects", burst.optJSONArray("projects"))
+        writeJsonTree("burst_tasks", burst.optJSONArray("tasks"))
+        val folder = assetsFolder()
+        if (!folder.exists()) folder.mkdirs()
+        val assets = burst.optJSONArray("assets") ?: JSONArray()
+        for (i in 0 until assets.length()) {
+            val row = assets.optJSONObject(i) ?: continue
+            val name = row.optString("name")
+            // 只收一层文件名：备份里的路径是它自己的说法，不是这台机器的位置。
+            if (name.isBlank() || name.contains('/') || name.contains('\\') || name.contains("..")) continue
+            val bytes = runCatching {
+                Base64.decode(row.optString("data"), Base64.NO_WRAP)
+            }.getOrNull() ?: continue
+            if (bytes.isEmpty()) continue
+            runCatching { File(folder, name).writeBytes(bytes) }
+        }
+    }
+
+    private fun writeJsonTree(folder: String, rows: JSONArray?) {
+        if (rows == null) return
+        val root = File(context.filesDir, folder)
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val path = row.optString("path")
+            val text = row.optString("text")
+            if (path.isBlank() || text.isBlank()) continue
+            if (path.contains("..") || path.startsWith("/") || path.startsWith("\\")) continue
+            val target = File(root, path)
+            runCatching {
+                target.parentFile?.mkdirs()
+                target.writeText(text, Charsets.UTF_8)
+            }
         }
     }
 

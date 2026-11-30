@@ -121,6 +121,13 @@
     <string name="settings_h3_preview_sub">Watch the denoising frames as a run proceeds; switching it off saves no GPU time. Inactive while the master switch above is off.</string>
     <string name="settings_relay_notif_title">Relay notifications</string>
     <string name="settings_relay_notif_sub">Shows which take is running and offers a pause; also makes the app harder to reclaim while the screen is locked</string>
+    <string name="settings_burst_timeout_title">Longest wait per segment</string>
+    <string name="settings_burst_timeout_sub">A segment still unfinished after this long is cancelled and the chain stops</string>
+    <string name="settings_burst_timeout_value_hours">%1$d h</string>
+    <string name="settings_burst_timeout_value_minutes">%1$d min</string>
+    <string name="settings_burst_timeout_custom">Custom…</string>
+    <string name="settings_burst_timeout_custom_label">Minutes</string>
+    <string name="settings_burst_timeout_custom_range">30 to 1440 minutes</string>
     <string name="queue_relay_progress">H3 relay running · %1$d done / %2$d left</string>
     <string name="queue_stop_relay">Stop relay</string>
     <string name="queue_last_failed">Last run failed</string>

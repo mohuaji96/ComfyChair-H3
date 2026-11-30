@@ -121,6 +121,13 @@
     <string name="settings_h3_preview_sub">边跑边看当前去噪画面；关掉后不额外占用显卡算力。上面总开关关掉时这里也不生效</string>
     <string name="settings_relay_notif_title">连拍通知</string>
     <string name="settings_relay_notif_sub">连拍时在通知栏显示第几段，并可暂停；锁屏时也不容易被系统回收</string>
+    <string name="settings_burst_timeout_title">单段最长等待</string>
+    <string name="settings_burst_timeout_sub">某一段超过这个时间还没出结果，这一段会被取消，整条链停下</string>
+    <string name="settings_burst_timeout_value_hours">%1$d 小时</string>
+    <string name="settings_burst_timeout_value_minutes">%1$d 分钟</string>
+    <string name="settings_burst_timeout_custom">自定义…</string>
+    <string name="settings_burst_timeout_custom_label">分钟</string>
+    <string name="settings_burst_timeout_custom_range">可设 30 到 1440 分钟</string>
     <string name="queue_relay_progress">H3 连拍进行中 · 已完成 %1$d / 剩 %2$d 段</string>
     <string name="queue_stop_relay">停止连拍</string>
     <string name="queue_last_failed">最近一次执行失败</string>
