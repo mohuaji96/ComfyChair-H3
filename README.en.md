@@ -62,7 +62,7 @@ Step 1 and step 3 of the same run. The frame resolves out of noise while the tit
   <img src="screenshots/08-gallery.jpg" width="200" />
 </p>
 
-The tag composer on the SFW library (41 entries, 1518 words), the story composer, the NSFW library with its reinforcement switches, and the gallery filtered by type.
+Left to right: (1) the tag composer on the SFW library (41 entries, 1518 words), (2) the story composer's four-act template, (3) the NSFW library with its reinforcement switches, (4) the gallery filtered by type.
 
 ### Burst workspace
 
@@ -325,7 +325,7 @@ Release builds need a signing configuration. Debug builds install directly, but 
 With the plugin installed, the relay switch in the H3 workspace becomes usable. Flipping it first asks ComfyUI whether a plugin is there and new enough; if not, the switch flips straight back with a reason, so you are never left with something that looks like it is running and is not.
 
 - **Repository**: [mohuaji96/ComfyUI-H3Relay](https://github.com/mohuaji96/ComfyUI-H3Relay) (public, with the full endpoint list)
-- **Version pairing**: plugin 1.1.0 or newer with app 0.9.8.8382.629-h3 (versionCode 393) or newer; turning relay on checks the plugin version and refuses with an upgrade hint if it is too old
+- **Version pairing**: plugin 1.1.0 or newer with app 0.9.8.8382.636-h3 (versionCode 503) or newer; turning relay on checks the plugin version and refuses with an upgrade hint if it is too old
 - **Install**: drop the folder into ComfyUI's `custom_nodes` and restart ComfyUI; the ComfyUI console prints whether the plugin mounted
 - **The plugin alone is not enough**: it has no UI of its own and only accepts work from this app, so installing it starts nothing by itself
 
@@ -349,7 +349,7 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 
 | | |
 | :--- | :--- |
-| Version | 0.9.8.8382.617-h3 (version code 377) |
+| Version | 0.9.8.8382.636-h3 (version code 503) |
 | Platform | Android 13 (API 33) and newer |
 | Package | `com.comfychair.h3` |
 | Base | [ComfyChair](https://github.com/legal-hkr/comfychair) (GPL-3.0) |
@@ -359,6 +359,11 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 | Content rating | SFW and NSFW libraries side by side; the NSFW switch controls which one is drawn, and turning it off keeps everything SFW |
 
 ## Changelog
+
+The last two releases:
+
+- **0.9.8.8382.636 (vc 503)**: new app icon; Stop on a relay chain interrupts the running segment at once instead of waiting for it to finish (plugin 1.2.0+; older versions stop after the current segment); the theme list shows names only; video and burst-segment prompts share one fixed-height field with full-screen editing and undo; the H3 workspace reopens on the tab you left it on
+- **0.9.8.8382.635 (vc 502)**: overview with segments, assets and total duration at a glance; a missing plugin says absent, too old or offline, with the version requirement and repo link; Settings > About gained a Relay plugin row; "Server" now reads ComfyUI throughout; back in the burst workspace goes back one level, and back from the task list returns to the project list
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
