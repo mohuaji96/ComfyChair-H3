@@ -1,0 +1,9 @@
+v0.9.8.8382.651-h3
+
+Updates:
+- Solo toy acts now say "the tip of the toy" instead of male anatomy
+
+Fixes:
+- A few poses could be paired with acts that do not fit that position (reverse seated on a chair, kneeling, table edge)
+- Some acts were bound to poses their cast tier never draws and rarely appeared; they now show up
+- "Against the mirror", "pressed down on the table" and "from behind her back" now bind the matching poses
