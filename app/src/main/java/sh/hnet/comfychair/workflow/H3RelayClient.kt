@@ -198,7 +198,8 @@ object H3RelayClient {
         /** Segments whose tail was cut from a version that has since changed. */
         val stale: Int = 0,
         val archived: Boolean = false,
-        val priority: Int = 0
+        val priority: Int = 0,
+        val promptId: String? = null
     ) {
         /** No further segment will start on its own. */
         val ended: Boolean get() = state in ENDED
@@ -353,7 +354,13 @@ object H3RelayClient {
     /** The files a chain has written so far, and whether they were already taken. */
     data class Files(val chainId: String, val claimed: Boolean, val files: List<FileRef>)
 
-    data class FileRef(val index: Int, val kind: String, val path: String, val bytes: Long)
+    data class FileRef(
+        val index: Int,
+        val kind: String,
+        val path: String,
+        val bytes: Long,
+        val promptId: String? = null
+    )
 
     suspend fun results(client: ComfyUIClient, chainId: String): Answer<Files> =
         get(client, "$CHAIN_ROUTE/${quote(chainId)}/results") { text ->
@@ -369,7 +376,8 @@ object H3RelayClient {
                         index = item.optInt("index", 0),
                         kind = item.optString("kind", "video"),
                         path = path,
-                        bytes = item.optLong("bytes", 0L)
+                        bytes = item.optLong("bytes", 0L),
+                        promptId = item.optString("promptId").takeIf { it.isNotBlank() && it != "null" }
                     )
                 }
             )
@@ -521,7 +529,8 @@ object H3RelayClient {
         broken = optInt("broken", 0),
         stale = optInt("stale", 0),
         archived = optBoolean("archived"),
-        priority = optInt("priority", 0)
+        priority = optInt("priority", 0),
+        promptId = optString("promptId").takeIf { it.isNotBlank() && it != "null" }
     )
 
     private suspend fun <T> get(

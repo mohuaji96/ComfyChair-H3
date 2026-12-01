@@ -149,7 +149,10 @@ data class BurstTaskSnapshot(
     val errorMessage: String? = null,
     val segments: List<BurstSegment> = emptyList(),
     val snapshot: BurstProject? = null,
-    val rawChainPayload: String = ""
+    val rawChainPayload: String = "",
+    val currentPromptId: String? = null,
+    val currentStep: Int? = null,
+    val totalSteps: Int? = null
 ) {
     val taskId: String get() = id
     val projectName: String get() = name

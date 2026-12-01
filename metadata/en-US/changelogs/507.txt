@@ -1,0 +1,7 @@
+v0.9.8.8382.639-h3
+Updates:
+- Project center separates submitted tasks from uncommitted drafts
+- Task manager splits active tasks from finished ones, with queued status highlighted
+- Main queue drawer displays live burst tasks with progress and stop controls
+- Active burst segments show live sampling previews and step counters
+- Completed burst videos automatically register in the Gallery Sequence tab

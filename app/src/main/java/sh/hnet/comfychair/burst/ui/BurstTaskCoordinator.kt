@@ -18,6 +18,10 @@ import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.workflow.H3Plan
 import sh.hnet.comfychair.workflow.H3RelayClient
 import sh.hnet.comfychair.WorkflowManager
+import sh.hnet.comfychair.storage.SequenceStore
+import sh.hnet.comfychair.workflow.H3SamplingPreview
+import sh.hnet.comfychair.ui.components.H3SamplingPreviewState
+import sh.hnet.comfychair.queue.H3RelayChain
 import java.io.File
 import java.util.UUID
 
@@ -127,6 +131,7 @@ object BurstTaskCoordinator {
         }
 
         // 2. 逐段渲染整图
+        val previewAvailable = ConnectionManager.nodeTypeRegistry.getNodeDefinition(H3SamplingPreview.NODE_TYPE) != null
         val builtSegments = mutableListOf<H3RelayClient.Segment>()
         // 公共素材只按它在名单里的顺序排一次，每段复用同一份名字表。
         val publicNames = project.publicAssetIds.mapNotNull { assetMap[it] }
@@ -141,7 +146,6 @@ object BurstTaskCoordinator {
                 limit = limit,
                 manualTailName = manualTailName
             ).names
-
             // 一段一张图都没有，就是纯文字：模板自己认文生就按文生走，只认参考图的模板
             // 把参考节点断空，同样能跑（电脑端一直这么用）。
             val mode = if (distinct.isEmpty() && H3Plan.Mode.T2V in spec.modes) H3Plan.Mode.T2V
@@ -164,6 +168,16 @@ object BurstTaskCoordinator {
                 return@withContext Result.failure(Exception(context.getString(R.string.h3_burst_err_graph_incomplete, idx + 1, why)))
             }
 
+            val segmentGraph = if (previewAvailable) {
+                H3SamplingPreview.apply(
+                    promptJson = built.json,
+                    enabled = true,
+                    nodeAvailable = true
+                ).json
+            } else {
+                built.json
+            }
+
             val params = JSONObject().apply {
                 put("seconds", seg.durationSeconds)
                 put("steps", project.defaultParams.steps)
@@ -176,11 +190,15 @@ object BurstTaskCoordinator {
                     prompt = seg.prompt,
                     params = params,
                     references = distinct,
-                    graph = JSONObject(built.json)
+                    graph = JSONObject(segmentGraph)
                 )
             )
         }
         val segments = builtSegments
+
+        if (previewAvailable) {
+            H3SamplingPreviewState.begin(true)
+        }
 
         val body = H3RelayClient.chainBody(
             chainId = chainId,
@@ -212,12 +230,14 @@ object BurstTaskCoordinator {
         when (val answer = H3RelayClient.submitChain(client, body)) {
             is H3RelayClient.Answer.Ok -> {
                 val accepted = answer.value
+                val initialStatus = if (accepted.queuePosition > 0) "queued" else "running"
                 val snapshot = pending.copy(
                     id = accepted.chainId.ifBlank { chainId },
                     name = accepted.project.ifBlank { project.name },
-                    status = "running"
+                    status = initialStatus
                 )
                 taskStore.saveSnapshot(snapshot)
+                H3RelayChain.begin(context, snapshot.id, snapshot.name, snapshot.totalSegments)
                 Result.success(snapshot)
             }
             is H3RelayClient.Answer.Rejected -> {
@@ -311,10 +331,25 @@ object BurstTaskCoordinator {
                     status = status,
                     progress = if (summary.state == "done") 100 else calcProgress,
                     currentSegment = summary.current,
+                    currentPromptId = summary.promptId ?: current.currentPromptId,
                     errorMessage = summary.error
                         ?: if (summary.needsReview) context.getString(R.string.h3_burst_note_needs_review) else null
                 )
                 taskStore.saveSnapshot(updated)
+                H3RelayChain.report(summary)
+
+                if (summary.state == "done" || summary.done > 0) {
+                    runCatching {
+                        val res = H3RelayClient.results(client, taskId)
+                        if (res is H3RelayClient.Answer.Ok) {
+                            res.value.files.filter { it.kind == "video" }.forEach { file ->
+                                file.promptId?.let { pid ->
+                                    SequenceStore.record(context, pid, current.name, file.index)
+                                }
+                            }
+                        }
+                    }
+                }
                 Result.success(updated)
             }
             // 服务器上找不到这条链：提交可能根本没落地。留着「提交中」会永远转下去，

@@ -97,7 +97,10 @@ fun BurstWorkspaceModal(
             if (client != null && live.isNotEmpty()) {
                 live.forEach { BurstTaskCoordinator.syncTaskStatus(context, client, taskStore, it.id) }
             }
-            if (currentScreen == BurstScreen.TaskManager) refreshTasks() else refreshProjects()
+            if (currentScreen == BurstScreen.TaskManager) refreshTasks() else {
+                refreshProjects()
+                refreshTasks()
+            }
             delay(5_000)
         }
     }
@@ -137,9 +140,10 @@ fun BurstWorkspaceModal(
                     when (currentScreen) {
                         BurstScreen.Center -> {
                             BurstProjectCenterScreen(
-                                    projects = projects,
-                                    unreadable = brokenProjects,
-                                    activeTasksCount = tasks.count { it.status == "running" || it.status == "queued" },
+                                projects = projects,
+                                tasks = tasks,
+                                unreadable = brokenProjects,
+                                activeTasksCount = tasks.count { it.status == "running" || it.status == "queued" },
                                 onClose = onDismissRequest,
                                 onOpenTaskManager = {
                                     refreshTasks()

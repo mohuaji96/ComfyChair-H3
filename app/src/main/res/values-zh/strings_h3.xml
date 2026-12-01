@@ -594,6 +594,14 @@
     <string name="h3_burst_err_no_space">图片存不进去，可能是存储空间不够</string>
     <string name="h3_burst_asset_fallback">素材 %1$d</string>
     <!-- 连拍工作区：任务列表 -->
+    <string name="h3_burst_submitted_tasks">已提交任务</string>
+    <string name="h3_burst_task_section_active">进行中 (%1$d)</string>
+    <string name="h3_burst_task_section_ended">已结束 (%1$d)</string>
+    <string name="h3_burst_task_running_step">正在执行第 %1$d / %2$d 段 · 采样 %3$d/%4$d 步</string>
+    <string name="h3_burst_task_queued_desc">排队中 · 等待前序任务完成</string>
+    <string name="h3_burst_queue_burst_prefix">[连拍]</string>
+    <string name="h3_burst_queue_queued_desc">排队中 · 共 %1$d 个分段</string>
+    <string name="h3_burst_live_preview">实时预览</string>
     <string name="h3_burst_task_meta">%1$s · %2$d 个分段</string>
     <string name="h3_burst_task_running_segment">正在执行第 %1$d / %2$d 段</string>
     <string name="h3_burst_task_paused_segment">暂停于第 %1$d / %2$d 段</string>

@@ -791,7 +791,8 @@ object ConnectionManager {
                     val data = message.optJSONObject("data")
                     val value = data?.optInt("value", 0) ?: 0
                     val max = data?.optInt("max", 0) ?: 0
-                    if (max > 0) WebSocketMessage.Progress(value, max) else null
+                    val promptId = data?.optString("prompt_id")?.takeIf { it.isNotBlank() }
+                    if (max > 0) WebSocketMessage.Progress(value, max, promptId) else null
                 }
                 "execution_start" -> {
                     val data = message.optJSONObject("data")

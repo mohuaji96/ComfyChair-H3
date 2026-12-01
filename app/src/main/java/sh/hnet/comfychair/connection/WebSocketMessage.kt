@@ -11,7 +11,7 @@ sealed class WebSocketMessage {
     data class ExecutionStart(val promptId: String) : WebSocketMessage()
     data class Executing(val promptId: String?, val node: String?) : WebSocketMessage()
     data class ExecutionComplete(val promptId: String) : WebSocketMessage()
-    data class Progress(val value: Int, val max: Int) : WebSocketMessage()
+    data class Progress(val value: Int, val max: Int, val promptId: String? = null) : WebSocketMessage()
     /** A job failed in a node: the server's account of it (type, message, traceback), for the user only, never logged. */
     data class ExecutionError(
         val promptId: String?,

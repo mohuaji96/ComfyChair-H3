@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.burst.model.BurstProject
+import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -32,6 +33,7 @@ import java.util.*
 @Composable
 fun BurstProjectCenterScreen(
     projects: List<BurstProject>,
+    tasks: List<BurstTaskSnapshot> = emptyList(),
     unreadable: List<String> = emptyList(),
     activeTasksCount: Int,
     onClose: () -> Unit,
@@ -45,6 +47,14 @@ fun BurstProjectCenterScreen(
     var showHelp by remember { mutableStateOf(false) }
     var projectToRename by remember { mutableStateOf<BurstProject?>(null) }
     var projectToDelete by remember { mutableStateOf<BurstProject?>(null) }
+
+    val submittedProjectIds = remember(tasks) { tasks.map { it.projectId }.toSet() }
+    val submittedProjects = remember(projects, submittedProjectIds) {
+        projects.filter { it.id in submittedProjectIds }
+    }
+    val draftProjects = remember(projects, submittedProjectIds) {
+        projects.filterNot { it.id in submittedProjectIds }
+    }
 
     if (showHelp) AlertDialog(
         onDismissRequest = { showHelp = false },
@@ -208,27 +218,6 @@ fun BurstProjectCenterScreen(
                 }
             }
 
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.h3_burst_uncommitted_drafts),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = stringResource(R.string.h3_burst_draft_caption, projects.size),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
             if (unreadable.isNotEmpty()) {
                 item {
                     Card(
@@ -293,14 +282,72 @@ fun BurstProjectCenterScreen(
                     }
                 }
             } else {
-                items(projects, key = { it.id }) { project ->
-                    ProjectDraftCard(
-                        project = project,
-                        onOpen = { onOpenProject(project.id) },
-                        onDuplicate = { onDuplicateProject(project.id) },
-                        onRename = { projectToRename = project },
-                        onDelete = { projectToDelete = project }
-                    )
+                if (submittedProjects.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.h3_burst_submitted_tasks),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.h3_burst_draft_caption, submittedProjects.size),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    items(submittedProjects, key = { it.id }) { project ->
+                        val task = tasks.filter { it.projectId == project.id }.maxByOrNull { it.submittedAt }
+                        ProjectDraftCard(
+                            project = project,
+                            taskStatus = task?.status,
+                            taskSegment = task?.currentSegment,
+                            taskTotalSegments = task?.totalSegments,
+                            onOpen = { onOpenProject(project.id) },
+                            onDuplicate = { onDuplicateProject(project.id) },
+                            onRename = { projectToRename = project },
+                            onDelete = { projectToDelete = project }
+                        )
+                    }
+                }
+
+                if (draftProjects.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = if (submittedProjects.isNotEmpty()) 10.dp else 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.h3_burst_uncommitted_drafts),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.h3_burst_draft_caption, draftProjects.size),
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    items(draftProjects, key = { it.id }) { project ->
+                        ProjectDraftCard(
+                            project = project,
+                            onOpen = { onOpenProject(project.id) },
+                            onDuplicate = { onDuplicateProject(project.id) },
+                            onRename = { projectToRename = project },
+                            onDelete = { projectToDelete = project }
+                        )
+                    }
                 }
             }
 
@@ -361,6 +408,9 @@ fun BurstProjectCenterScreen(
 @Composable
 private fun ProjectDraftCard(
     project: BurstProject,
+    taskStatus: String? = null,
+    taskSegment: Int? = null,
+    taskTotalSegments: Int? = null,
     onOpen: () -> Unit,
     onDuplicate: () -> Unit,
     onRename: () -> Unit,
@@ -369,6 +419,42 @@ private fun ProjectDraftCard(
     val timeFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val formattedTime = remember(project.updatedAt) {
         timeFormat.format(Date(project.updatedAt))
+    }
+
+    val (badgeText, badgeContainer, badgeContent) = when (taskStatus) {
+        "queued" -> Triple(
+            stringResource(R.string.h3_burst_status_queued),
+            Color(0xFFFFF3E0),
+            Color(0xFFE65100)
+        )
+        "running" -> {
+            val segText = if (taskSegment != null && taskTotalSegments != null && taskTotalSegments > 0) " $taskSegment/$taskTotalSegments" else ""
+            Triple(
+                stringResource(R.string.h3_burst_status_running) + segText,
+                MaterialTheme.colorScheme.primaryContainer,
+                MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+        "completed", "done" -> Triple(
+            stringResource(R.string.h3_burst_status_completed),
+            Color(0xFFE8F5E9),
+            Color(0xFF2E7D32)
+        )
+        "paused" -> Triple(
+            stringResource(R.string.h3_burst_status_paused),
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer
+        )
+        "failed" -> Triple(
+            stringResource(R.string.h3_burst_status_failed),
+            MaterialTheme.colorScheme.errorContainer,
+            MaterialTheme.colorScheme.onErrorContainer
+        )
+        else -> Triple(
+            stringResource(R.string.h3_burst_badge_draft),
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 
     Card(
@@ -419,9 +505,9 @@ private fun ProjectDraftCard(
                     )
                 }
                 BurstStatusBadge(
-                    text = stringResource(R.string.h3_burst_badge_draft),
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = badgeText,
+                    containerColor = badgeContainer,
+                    contentColor = badgeContent
                 )
             }
 

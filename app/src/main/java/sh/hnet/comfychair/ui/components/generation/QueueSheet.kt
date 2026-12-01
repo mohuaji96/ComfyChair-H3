@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -105,9 +107,17 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
     val scope = rememberCoroutineScope()
     val relayActive = chain.active
     val optimizeTask by OptimizeRunner.task.collectAsState()
+    val burstTaskStore = remember { sh.hnet.comfychair.burst.storage.BurstTaskStore(context) }
+    var activeBurstTasks by remember { mutableStateOf<List<sh.hnet.comfychair.burst.model.BurstTaskSnapshot>>(emptyList()) }
+    val liveStepProgress by sh.hnet.comfychair.ui.components.H3SamplingPreviewState.stepProgress.collectAsState()
     var snapshot by remember { mutableStateOf<QueueSnapshot?>(null) }
     var readFailed by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+
+    fun refreshBurst() {
+        val all = burstTaskStore.listSnapshots()
+        activeBurstTasks = all.filter { it.status == "running" || it.status == "queued" || it.status == "paused" || it.status == "submitting" }
+    }
 
     /**
      * A null answer means the read itself failed — no client yet, or a socket still coming back
@@ -124,12 +134,16 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
         refresh()
     }
     // Read again whenever the queue changes while the sheet is open
-    LaunchedEffect(queueState.totalQueueSize, queueState.executingPromptId, queueState.ownJobs.keys) { refresh() }
+    LaunchedEffect(queueState.totalQueueSize, queueState.executingPromptId, queueState.ownJobs.keys) {
+        refresh()
+        refreshBurst()
+    }
     // And keep reading while it is open. The counters above only change when the queue's size
     // does, so a first read that landed while the session was still being renewed — the empty
     // half-built answer a reconnect produces — stayed on screen for good.
     LaunchedEffect(Unit) {
         while (true) {
+            refreshBurst()
             delay(2500)
             refresh()
         }
@@ -162,7 +176,87 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
             }
-            if (relayActive) {
+            items(activeBurstTasks, key = { "burst_${it.id}" }) { task ->
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                    shape = RowShape,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (task.status == "running" && h3Frame?.bitmap != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = h3Frame.bitmap.asImageBitmap(),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "${stringResource(R.string.h3_burst_queue_burst_prefix)} ${task.name.ifBlank { stringResource(R.string.h3_burst_untitled_task) }}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            val subText = when {
+                                task.status == "queued" ->
+                                    stringResource(R.string.h3_burst_queue_queued_desc, task.segments.size)
+                                task.status == "running" -> {
+                                    val steps = liveStepProgress
+                                    if (steps != null && steps.second > 0) {
+                                        stringResource(R.string.h3_burst_task_running_step, task.currentSegment, task.segments.size, steps.first, steps.second)
+                                    } else {
+                                        stringResource(R.string.h3_burst_task_running_segment, task.currentSegment, task.segments.size)
+                                    }
+                                }
+                                task.status == "paused" ->
+                                    stringResource(R.string.h3_burst_task_paused_segment, task.currentSegment, task.segments.size)
+                                else -> task.status
+                            }
+                            Text(
+                                text = subText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                            )
+                        }
+                        if (task.status == "running" || task.status == "paused") {
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                        val client = sh.hnet.comfychair.connection.ConnectionManager.clientOrNull ?: return@launch
+                                        val act = if (task.status == "paused") "resume" else "pause"
+                                        sh.hnet.comfychair.burst.ui.BurstTaskCoordinator.controlTask(context, client, burstTaskStore, task.id, act)
+                                        refreshBurst()
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (task.status == "paused") R.string.h3_burst_btn_resume else R.string.h3_burst_btn_pause
+                                    )
+                                )
+                            }
+                        }
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    val client = sh.hnet.comfychair.connection.ConnectionManager.clientOrNull ?: return@launch
+                                    sh.hnet.comfychair.burst.ui.BurstTaskCoordinator.controlTask(context, client, burstTaskStore, task.id, "stop")
+                                    refreshBurst()
+                                }
+                            }
+                        ) {
+                            Text(stringResource(R.string.h3_burst_btn_stop), color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+            if (relayActive && activeBurstTasks.none { it.id == chain.chainId }) {
                 item(key = "h3-relay") {
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
@@ -268,7 +362,7 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
             }
 
             val noRows = current == null || (current.running.isEmpty() && current.pending.isEmpty())
-            if (noRows && lastFailure == null && !relayActive && optimizeTask == null) {
+            if (noRows && lastFailure == null && !relayActive && optimizeTask == null && activeBurstTasks.isEmpty()) {
                 item {
                     // Three different situations, three different sentences: nothing read yet,
                     // could not read it, and read it — it really is empty.

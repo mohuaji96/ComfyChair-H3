@@ -29,6 +29,9 @@ object H3SamplingPreviewState {
     private val _frame = MutableStateFlow<WebSocketMessage.SamplingPreview?>(null)
     val frame: StateFlow<WebSocketMessage.SamplingPreview?> = _frame.asStateFlow()
 
+    private val _stepProgress = MutableStateFlow<Pair<Int, Int>?>(null)
+    val stepProgress: StateFlow<Pair<Int, Int>?> = _stepProgress.asStateFlow()
+
     /**
      * Whether the run in flight carries the preview node. Set at submission and left alone until the
      * run ends: turning the picture off must not lose the fact that the server is still sending it,
@@ -59,7 +62,15 @@ object H3SamplingPreviewState {
                     // 它们全部挡掉，等快照对齐时采样可能已经过了大半，画面就再也接不上。
                     is WebSocketMessage.SamplingPreview -> {
                         _frame.value = message
+                        if (message.total > 0) {
+                            _stepProgress.value = message.step to message.total
+                        }
                         attachIfNeeded()
+                    }
+                    is WebSocketMessage.Progress -> {
+                        if (message.max > 0) {
+                            _stepProgress.value = message.value to message.max
+                        }
                     }
                     // A graph without the override node still previews when the server's own preview
                     // is on; that frame carries no step, but it is better than a card that never
@@ -107,6 +118,7 @@ object H3SamplingPreviewState {
     /** Called once per submission with what the payload ended up carrying; a new run starts blank. */
     fun begin(attached: Boolean) {
         _frame.value = null
+        _stepProgress.value = null
         userHidCurrentRun = false
         seenExecuting = JobRegistry.queueState.value.executingOwnerId == H3_OWNER_ID
         _attached.value = attached
@@ -126,6 +138,7 @@ object H3SamplingPreviewState {
         seenExecuting = false
         userHidCurrentRun = false
         _frame.value = null
+        _stepProgress.value = null
         _attached.value = false
         _visible.value = false
     }

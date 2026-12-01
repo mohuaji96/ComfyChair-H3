@@ -1,5 +1,6 @@
 package sh.hnet.comfychair.burst.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -21,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
+import sh.hnet.comfychair.ui.components.H3SamplingPreviewState
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -38,6 +42,13 @@ fun BurstTaskManagerScreen(
     onViewResult: (BurstTaskSnapshot) -> Unit
 ) {
     var taskToDelete by remember { mutableStateOf<BurstTaskSnapshot?>(null) }
+
+    val activeTasks = remember(tasks) {
+        tasks.filter { it.status == "running" || it.status == "queued" || it.status == "paused" || it.status == "submitting" }
+    }
+    val finishedTasks = remember(tasks) {
+        tasks.filterNot { it.status == "running" || it.status == "queued" || it.status == "paused" || it.status == "submitting" }
+    }
 
     Scaffold(
         topBar = {
@@ -153,16 +164,48 @@ fun BurstTaskManagerScreen(
                     }
                 }
             } else {
-                items(tasks, key = { it.id }) { task ->
-                    TaskCard(
-                        task = task,
-                        onPause = { onPauseTask(task.id) },
-                        onResume = { onResumeTask(task.id) },
-                        onStop = { onStopTask(task.id) },
-                        onRetry = { onRetryTask(task.id) },
-                        onDelete = { taskToDelete = task },
-                        onViewResult = { onViewResult(task) }
-                    )
+                if (activeTasks.isNotEmpty()) {
+                    item(key = "section_active_header") {
+                        Text(
+                            text = stringResource(R.string.h3_burst_task_section_active, activeTasks.size),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(activeTasks, key = { it.id }) { task ->
+                        TaskCard(
+                            task = task,
+                            onPause = { onPauseTask(task.id) },
+                            onResume = { onResumeTask(task.id) },
+                            onStop = { onStopTask(task.id) },
+                            onRetry = { onRetryTask(task.id) },
+                            onDelete = { taskToDelete = task },
+                            onViewResult = { onViewResult(task) }
+                        )
+                    }
+                }
+
+                if (finishedTasks.isNotEmpty()) {
+                    item(key = "section_ended_header") {
+                        Text(
+                            text = stringResource(R.string.h3_burst_task_section_ended, finishedTasks.size),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(finishedTasks, key = { it.id }) { task ->
+                        TaskCard(
+                            task = task,
+                            onPause = { onPauseTask(task.id) },
+                            onResume = { onResumeTask(task.id) },
+                            onStop = { onStopTask(task.id) },
+                            onRetry = { onRetryTask(task.id) },
+                            onDelete = { taskToDelete = task },
+                            onViewResult = { onViewResult(task) }
+                        )
+                    }
                 }
             }
 
@@ -197,6 +240,9 @@ private fun TaskCard(
     onDelete: () -> Unit,
     onViewResult: () -> Unit
 ) {
+    val previewFrame by H3SamplingPreviewState.frame.collectAsState()
+    val liveStepProgress by H3SamplingPreviewState.stepProgress.collectAsState()
+
     val timeFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val formattedTime = remember(task.createdAt) {
         timeFormat.format(Date(task.createdAt))
@@ -220,6 +266,7 @@ private fun TaskCard(
         "completed", "done" -> Color(0xFFE8F5E9) to Color(0xFF2E7D32)
         "failed", "unknown" -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
         "running" -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        "queued" -> Color(0xFFFFF3E0) to Color(0xFFE65100)
         "paused", "submitting" -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -277,8 +324,16 @@ private fun TaskCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val segmentDetail = when {
-                    task.status == "running" && task.currentSegment > 0 ->
-                        stringResource(R.string.h3_burst_task_running_segment, task.currentSegment, task.segments.size)
+                    task.status == "queued" ->
+                        stringResource(R.string.h3_burst_task_queued_desc)
+                    task.status == "running" && task.currentSegment > 0 -> {
+                        val steps = liveStepProgress
+                        if (steps != null && steps.second > 0) {
+                            stringResource(R.string.h3_burst_task_running_step, task.currentSegment, task.segments.size, steps.first, steps.second)
+                        } else {
+                            stringResource(R.string.h3_burst_task_running_segment, task.currentSegment, task.segments.size)
+                        }
+                    }
                     task.status == "paused" && task.currentSegment > 0 ->
                         stringResource(R.string.h3_burst_task_paused_segment, task.currentSegment, task.segments.size)
                     task.status == "completed" || task.status == "done" ->
@@ -302,6 +357,72 @@ private fun TaskCard(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
+            }
+
+            if (task.segments.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (i in 1..task.segments.size) {
+                        val dotColor = when {
+                            i < task.currentSegment || task.status in listOf("completed", "done") -> Color(0xFF4CAF50)
+                            i == task.currentSegment && task.status == "running" -> MaterialTheme.colorScheme.primary
+                            i == task.currentSegment && task.status == "paused" -> MaterialTheme.colorScheme.secondary
+                            i == task.currentSegment && task.status == "failed" -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(dotColor)
+                        )
+                    }
+                }
+            }
+
+            val liveBmp = previewFrame?.bitmap
+            if (task.status == "running" && liveBmp != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Image(
+                        bitmap = liveBmp.asImageBitmap(),
+                        contentDescription = stringResource(R.string.h3_burst_live_preview),
+                        modifier = Modifier
+                            .size(60.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = stringResource(R.string.h3_burst_live_preview),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        val steps = liveStepProgress
+                        if (steps != null && steps.second > 0) {
+                            Text(
+                                text = "${steps.first} / ${steps.second} 步",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(14.dp))

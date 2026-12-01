@@ -594,6 +594,14 @@
     <string name="h3_burst_err_no_space">there is not enough space to save it</string>
     <string name="h3_burst_asset_fallback">Asset %1$d</string>
     <!-- 连拍工作区：任务列表 -->
+    <string name="h3_burst_submitted_tasks">Submitted Tasks</string>
+    <string name="h3_burst_task_section_active">In Progress (%1$d)</string>
+    <string name="h3_burst_task_section_ended">Finished (%1$d)</string>
+    <string name="h3_burst_task_running_step">Running segment %1$d of %2$d · Step %3$d/%4$d</string>
+    <string name="h3_burst_task_queued_desc">Queued · Waiting for previous task</string>
+    <string name="h3_burst_queue_burst_prefix">[Burst]</string>
+    <string name="h3_burst_queue_queued_desc">Queued · %1$d segment(s)</string>
+    <string name="h3_burst_live_preview">Live Preview</string>
     <string name="h3_burst_task_meta">%1$s · %2$d segment(s)</string>
     <string name="h3_burst_task_running_segment">Running segment %1$d of %2$d</string>
     <string name="h3_burst_task_paused_segment">Paused at segment %1$d of %2$d</string>
