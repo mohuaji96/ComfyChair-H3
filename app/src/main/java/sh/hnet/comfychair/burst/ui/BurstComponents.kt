@@ -143,12 +143,22 @@ fun BurstConfirmDialog(
     confirmText: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    danger: Boolean = false
+    danger: Boolean = false,
+    /** 正文下面再多一块，用来放「连视频一起删」这类勾选。 */
+    extra: (@Composable () -> Unit)? = null
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title, fontWeight = FontWeight.SemiBold) },
-        text = { Text(message, fontSize = 14.sp) },
+        text = {
+            Column {
+                Text(message, fontSize = 14.sp, lineHeight = 20.sp)
+                extra?.let {
+                    Spacer(Modifier.height(10.dp))
+                    it()
+                }
+            }
+        },
         confirmButton = {
             Button(
                 onClick = onConfirm,

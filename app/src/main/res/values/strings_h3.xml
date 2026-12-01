@@ -707,4 +707,51 @@
     <string name="h3_burst_select_segments">Select segments to apply</string>
     <string name="h3_burst_select_all">Select all</string>
     <string name="h3_burst_tail_extracted">Last frame captured as continuation reference</string>
+    <!-- Burst watch: ongoing notification and background follow -->
+    <string name="h3_burst_watch_channel">Burst running</string>
+    <string name="h3_burst_watch_channel_desc">Shows progress while a burst runs on the server, and goes away when it ends</string>
+    <string name="h3_burst_watch_title">Burst running</string>
+    <string name="h3_burst_watch_starting">Reading burst progress</string>
+    <string name="h3_burst_watch_idle">Waiting for burst progress</string>
+    <string name="h3_burst_watch_progress">%1$s %2$d/%3$d</string>
+    <string name="h3_burst_watch_more">%1$d more</string>
+    <string name="settings_burst_notify_title">Burst notification and background follow</string>
+    <string name="settings_burst_notify_sub">Keeps an ongoing notification and reads progress in the background while a burst runs; when off, the app only refreshes on return</string>
+
+    <!-- Task management: actions that mirror the plugin -->
+    <string name="h3_burst_status_stopping">Stopping</string>
+    <string name="h3_burst_status_pausing">Pausing</string>
+    <string name="h3_burst_btn_retry_segment">Rerun Segment</string>
+    <string name="h3_burst_btn_copy_project">Copy</string>
+    <string name="h3_burst_btn_archive">Archive</string>
+    <string name="h3_burst_btn_unarchive">Unarchive</string>
+    <string name="h3_burst_btn_delete_chain">Delete</string>
+    <string name="h3_burst_btn_detail">Details</string>
+    <string name="h3_burst_archived_tag">Archived</string>
+    <string name="h3_burst_delete_chain_title">Delete burst task</string>
+    <string name="h3_burst_delete_chain_msg">Delete \"%1$s\"? The chain on the server and the record on this phone are both removed. A chain that is still running cannot be deleted.</string>
+    <string name="h3_burst_delete_chain_outputs">Also delete the videos it produced</string>
+    <string name="h3_burst_delete_chain_ok">Deleted, including %1$d video files</string>
+    <string name="h3_burst_delete_chain_ok_empty">Deleted</string>
+    <string name="h3_burst_retry_segment_title">Rerun segment %1$d</string>
+    <string name="h3_burst_retry_segment_msg">This segment is generated again. Rerun the ones after it too?</string>
+    <string name="h3_burst_retry_target_only">This segment only</string>
+    <string name="h3_burst_retry_and_following">This one and everything after</string>
+    <string name="h3_burst_project_copied">Copied as a new project</string>
+    <string name="h3_burst_detail_title">Task details</string>
+    <string name="h3_burst_detail_segment">Segment %1$d</string>
+    <string name="h3_burst_detail_attempts">%1$d attempts</string>
+    <string name="h3_burst_detail_took">took %1$s</string>
+    <string name="h3_burst_detail_file">file %1$s</string>
+    <string name="h3_burst_detail_note">note %1$s</string>
+    <string name="h3_burst_detail_tail_error">tail error %1$s</string>
+    <string name="h3_burst_detail_integrity">check %1$s</string>
+    <string name="h3_burst_detail_empty">The server returned no segment rows</string>
+
+    <!-- Gallery burst: one folder per project -->
+    <string name="gallery_sequence_projects_empty">No burst videos yet</string>
+    <string name="gallery_sequence_project_count">%1$d videos</string>
+    <string name="gallery_sequence_project_count_of">%1$d/%2$d</string>
+    <string name="gallery_sequence_back">All projects</string>
+    <string name="gallery_sequence_missing">%1$d missing</string>
 </resources>

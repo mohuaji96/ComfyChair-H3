@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -48,6 +51,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,7 +92,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.ui.components.LocalMediaViewer
 import sh.hnet.comfychair.ui.components.ServerStatusLamp
@@ -102,6 +109,7 @@ import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.storage.GalleryMetadataCache
+import sh.hnet.comfychair.storage.SequenceStore
 import sh.hnet.comfychair.ui.components.rememberLazyBitmap
 import sh.hnet.comfychair.viewmodel.ConnectionStatus
 import sh.hnet.comfychair.viewmodel.GalleryEvent
@@ -149,7 +157,29 @@ fun GalleryScreen(
     val sequenceIds by galleryViewModel.sequenceIds.collectAsState()
     LaunchedEffect(Unit) { galleryViewModel.reloadSequences(context) }
 
-    val visibleItems = remember(uiState.items, categoryName, favorites, sequenceIds) {
+    // 连拍页先进「项目文件夹」，点开某一个才看它的分段。空串代表还在文件夹层。
+    var openChainId by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(categoryName) { openChainId = "" }
+
+    // 同一份索引读两遍没意义：promptId -> 所属链，供筛选；链 -> 摘要，供文件夹列表。
+    val sequenceIndex = remember(sequenceIds, context) {
+        val chainOf = HashMap<String, String>()
+        val folders = SequenceStore.groups(context).map { group ->
+            group.entries.forEach { chainOf[it.promptId] = group.chainId }
+            SequenceFolder(
+                chainId = group.chainId,
+                name = group.name,
+                at = group.at,
+                count = group.entries.size,
+                lastPosition = group.entries.maxOfOrNull { it.position } ?: group.entries.size
+            )
+        }
+        chainOf to folders
+    }
+    val chainOfPrompt = sequenceIndex.first
+    val sequenceFolders = sequenceIndex.second
+
+    val visibleItems = remember(uiState.items, categoryName, favorites, sequenceIds, openChainId, chainOfPrompt) {
         val isFrame = { it: sh.hnet.comfychair.viewmodel.GalleryItem ->
             it.filename.startsWith("frame_") || it.filename.startsWith("extract_") || it.subfolder.equals("frames", ignoreCase = true)
         }
@@ -161,9 +191,15 @@ fun GalleryScreen(
             GalleryCategory.FAVORITE -> uiState.items.filter {
                 !isFrame(it) && it.toCacheKey().keyString in favorites
             }
-            GalleryCategory.SEQUENCE -> uiState.items.filter { !isFrame(it) && it.promptId in sequenceIds }
+            GalleryCategory.SEQUENCE -> uiState.items.filter {
+                !isFrame(it) && it.promptId in sequenceIds &&
+                    (openChainId.isEmpty() || chainOfPrompt[it.promptId] == openChainId)
+            }
         }
     }
+
+    // 文件夹层：连拍页还没点进某一个项目。
+    val showingFolders = category == GalleryCategory.SEQUENCE && openChainId.isEmpty()
 
     // Check offline mode
     val isOfflineMode = remember { AppSettings.isOfflineMode(context) }
@@ -551,6 +587,17 @@ fun GalleryScreen(
                 }
             }
             NoOverscrollContainer(modifier = Modifier.fillMaxSize()) {
+                if (showingFolders) {
+                    SequenceFolderList(
+                        folders = sequenceFolders,
+                        totalByChain = remember(sequenceFolders) {
+                            sequenceFolders.associate { it.chainId to it.count }
+                        },
+                        onOpen = { openChainId = it },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    return@NoOverscrollContainer
+                }
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
                     state = gridState,
@@ -559,6 +606,35 @@ fun GalleryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
+                // 点进某个项目后，头一行是回路：不然只能靠返回键猜自己在哪一层。
+                if (category == GalleryCategory.SEQUENCE && openChainId.isNotEmpty()) {
+                    item(span = { GridItemSpan(2) }, key = "sequence-back") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(
+                                onClick = { openChainId = "" },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    text = "‹ " + stringResource(R.string.gallery_sequence_back),
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                text = visibleItems.size.toString() + " / " +
+                                    (sequenceFolders.firstOrNull { it.chainId == openChainId }?.lastPosition
+                                        ?: visibleItems.size),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
                 if (uiState.isLoading && visibleItems.isEmpty()) {
                     // Loading state - show as full-span item
                     item(span = { GridItemSpan(2) }) {
@@ -1023,4 +1099,101 @@ private fun formatPlaybackTime(ms: Long, roundUp: Boolean = false): String {
     val minutes = totalSeconds % 3600 / 60
     val seconds = totalSeconds % 60
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
+}
+
+/** 连拍页文件夹层用的摘要：一条链一行。 */
+private data class SequenceFolder(
+    val chainId: String,
+    val name: String,
+    val at: Long,
+    val count: Int,
+    val lastPosition: Int
+)
+
+/**
+ * 连拍页的第一层：按项目分组。
+ *
+ * 以前这一页直接把所有连拍视频平铺，几个项目的分段混在一起，分不出哪几段属于同一次连拍。
+ * 现在一条链一行，点进去才看分段；缺段数按「已登记的最大段号 - 已有段数」算。
+ */
+@Composable
+private fun SequenceFolderList(
+    folders: List<SequenceFolder>,
+    totalByChain: Map<String, Int>,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (folders.isEmpty()) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = Icons.Default.Image,
+                    contentDescription = null,
+                    modifier = Modifier.size(64.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.gallery_sequence_projects_empty),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        return
+    }
+
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        lazyItems(folders, key = { it.chainId }) { folder ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpen(folder.chainId) },
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = "🎬", fontSize = 22.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = folder.name.ifBlank { folder.chainId },
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        val have = totalByChain[folder.chainId] ?: folder.count
+                        val missing = (folder.lastPosition - have).coerceAtLeast(0)
+                        Text(
+                            text = buildString {
+                                append(stringResource(R.string.gallery_sequence_project_count, have))
+                                if (missing > 0) {
+                                    append(" · ")
+                                    append(stringResource(R.string.gallery_sequence_missing, missing))
+                                }
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (missing > 0) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "›",
+                        fontSize = 20.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
 }

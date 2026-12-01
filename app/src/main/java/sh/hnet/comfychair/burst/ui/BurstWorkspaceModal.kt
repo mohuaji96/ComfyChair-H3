@@ -19,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.burst.BurstWatchService
 import sh.hnet.comfychair.burst.model.BurstDefaultParams
 import sh.hnet.comfychair.burst.model.BurstProject
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
@@ -26,6 +27,7 @@ import sh.hnet.comfychair.burst.storage.BurstProjectStore
 import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
+import sh.hnet.comfychair.workflow.H3RelayClient
 import java.io.File
 
 enum class BurstScreen {
@@ -59,6 +61,9 @@ fun BurstWorkspaceModal(
     var brokenTasks by remember { mutableStateOf<List<String>>(emptyList()) }
     // 最近一轮同步没读回来的原因；空字符串代表这一轮读回来了。
     var syncIssue by remember { mutableStateOf<String?>(null) }
+    // 明细是点开才向服务器要的，不跟着轮询一起拉。
+    var detail by remember { mutableStateOf<H3RelayClient.Detail?>(null) }
+    var detailLoading by remember { mutableStateOf(false) }
 
     fun refreshProjects() {
         scope.launch(Dispatchers.IO) {
@@ -95,7 +100,11 @@ fun BurstWorkspaceModal(
         if (currentScreen == BurstScreen.Editor) return@LaunchedEffect
         while (true) {
             val client = ConnectionManager.clientOrNull
-            val live = tasks.filter { it.status == "running" || it.status == "queued" || it.status == "submitting" }
+            // 停止/暂停点到服务器认账之间也算在跑：不然这几秒正好不跟，界面就干等着。
+            val live = tasks.filter {
+                it.status == "running" || it.status == "queued" || it.status == "submitting" ||
+                    it.status == "pausing" || it.status == "stopping"
+            }
             if (client != null && live.isNotEmpty()) {
                 // 一条读不回来不该让整轮停掉；原因留在页面上，别让一个不动的进度条当成没事。
                 var issue: String? = null
@@ -118,6 +127,8 @@ fun BurstWorkspaceModal(
                 refreshProjects()
                 refreshTasks()
             }
+            // 窗口开着也把看护服务对齐：用户随手锁屏，接下来的进度得有人继续读。
+            BurstWatchService.sync(context)
             delay(5_000)
         }
     }
@@ -276,33 +287,15 @@ fun BurstWorkspaceModal(
                                 unreadable = brokenTasks,
                                 syncIssue = syncIssue,
                                 onBack = { navigateBack() },
-                                onPauseTask = { taskId ->
-                                    val client = ConnectionManager.clientOrNull
-                                    if (client != null) {
-                                        scope.launch {
-                                            BurstTaskCoordinator.controlTask(context, client, taskStore, taskId, "pause")
-                                            refreshTasks()
-                                        }
-                                    }
-                                },
-                                onResumeTask = { taskId ->
-                                    val client = ConnectionManager.clientOrNull
-                                    if (client != null) {
-                                        scope.launch {
-                                            BurstTaskCoordinator.controlTask(context, client, taskStore, taskId, "resume")
-                                            refreshTasks()
-                                        }
-                                    }
-                                },
-                                onStopTask = { taskId ->
-                                    val client = ConnectionManager.clientOrNull
-                                    if (client != null) {
-                                        scope.launch {
-                                            BurstTaskCoordinator.controlTask(context, client, taskStore, taskId, "stop")
-                                            refreshTasks()
-                                        }
-                                    }
-                                },
+                                 onPauseTask = { taskId ->
+                                     sendControl(context, scope, taskStore, taskId, "pause") { refreshTasks() }
+                                 },
+                                 onResumeTask = { taskId ->
+                                     sendControl(context, scope, taskStore, taskId, "resume") { refreshTasks() }
+                                 },
+                                 onStopTask = { taskId ->
+                                     sendControl(context, scope, taskStore, taskId, "stop") { refreshTasks() }
+                                 },
                                  onRetryTask = { taskId ->
                                      scope.launch(Dispatchers.IO) {
                                          val old = taskStore.getSnapshot(taskId)
@@ -332,16 +325,143 @@ fun BurstWorkspaceModal(
                                          }
                                      }
                                  },
-                                onDeleteTask = { taskId ->
-                                    scope.launch(Dispatchers.IO) {
-                                        taskStore.deleteSnapshot(taskId)
-                                        refreshTasks()
-                                    }
-                                },
-                                onViewResult = { task ->
-                                    onViewTaskResult(task)
-                                }
-                            )
+                                 onViewResult = { task ->
+                                     onViewTaskResult(task)
+                                 },
+                                 onRetrySegment = { taskId, index, mode ->
+                                     val client = ConnectionManager.clientOrNull
+                                     if (client == null) {
+                                         Toast.makeText(
+                                             context,
+                                             context.getString(R.string.h3_burst_view_no_server),
+                                             Toast.LENGTH_SHORT
+                                         ).show()
+                                     } else {
+                                         scope.launch {
+                                             val result = BurstTaskCoordinator.retrySegment(
+                                                 context, client, taskStore, taskId, index, mode
+                                             )
+                                             result.exceptionOrNull()?.let { error ->
+                                                 Toast.makeText(
+                                                     context,
+                                                     error.message ?: context.getString(R.string.h3_burst_submit_failed),
+                                                     Toast.LENGTH_LONG
+                                                 ).show()
+                                             }
+                                             refreshTasks()
+                                         }
+                                     }
+                                 },
+                                 onCopyTask = { task ->
+                                     val snap = task.snapshot
+                                     if (snap == null) {
+                                         Toast.makeText(
+                                             context,
+                                             context.getString(R.string.h3_burst_resubmit_no_snapshot),
+                                             Toast.LENGTH_LONG
+                                         ).show()
+                                     } else {
+                                         scope.launch(Dispatchers.IO) {
+                                             // 复制的是项目本身，不是这条链：另存一份，原项目和它的视频都不动。
+                                             projectStore.saveProject(
+                                                 snap.copy(
+                                                     id = java.util.UUID.randomUUID().toString(),
+                                                     name = snap.name + context.getString(R.string.h3_burst_copy_suffix),
+                                                     createdAt = System.currentTimeMillis(),
+                                                     updatedAt = System.currentTimeMillis()
+                                                 )
+                                             )
+                                             refreshProjects()
+                                             withContext(Dispatchers.Main) {
+                                                 Toast.makeText(
+                                                     context,
+                                                     context.getString(R.string.h3_burst_project_copied),
+                                                     Toast.LENGTH_SHORT
+                                                 ).show()
+                                             }
+                                         }
+                                     }
+                                 },
+                                 onArchiveTask = { taskId, archived ->
+                                     val client = ConnectionManager.clientOrNull
+                                     if (client == null) {
+                                         Toast.makeText(
+                                             context,
+                                             context.getString(R.string.h3_burst_view_no_server),
+                                             Toast.LENGTH_SHORT
+                                         ).show()
+                                     } else {
+                                         scope.launch {
+                                             BurstTaskCoordinator.setArchived(client, taskStore, taskId, archived)
+                                                 .exceptionOrNull()?.let { error ->
+                                                     Toast.makeText(
+                                                         context,
+                                                         error.message ?: context.getString(R.string.h3_burst_submit_failed),
+                                                         Toast.LENGTH_LONG
+                                                     ).show()
+                                                 }
+                                             refreshTasks()
+                                         }
+                                     }
+                                 },
+                                 onDeleteChain = { taskId, withOutputs ->
+                                     val client = ConnectionManager.clientOrNull
+                                     if (client == null) {
+                                         Toast.makeText(
+                                             context,
+                                             context.getString(R.string.h3_burst_view_no_server),
+                                             Toast.LENGTH_SHORT
+                                         ).show()
+                                     } else {
+                                         scope.launch {
+                                             val result = BurstTaskCoordinator.deleteTask(
+                                                 context, client, taskStore, taskId, withOutputs
+                                             )
+                                             val files = result.getOrNull()
+                                             Toast.makeText(
+                                                 context,
+                                                 if (files != null && files > 0) {
+                                                     context.getString(R.string.h3_burst_delete_chain_ok, files)
+                                                 } else if (result.isSuccess) {
+                                                     context.getString(R.string.h3_burst_delete_chain_ok_empty)
+                                                 } else {
+                                                     result.exceptionOrNull()?.message
+                                                         ?: context.getString(R.string.h3_burst_submit_failed)
+                                                 },
+                                                 Toast.LENGTH_LONG
+                                             ).show()
+                                             refreshTasks()
+                                             BurstWatchService.sync(context)
+                                         }
+                                     }
+                                 },
+                                 onLoadDetail = { taskId ->
+                                     val client = ConnectionManager.clientOrNull
+                                     if (client == null) {
+                                         Toast.makeText(
+                                             context,
+                                             context.getString(R.string.h3_burst_view_no_server),
+                                             Toast.LENGTH_SHORT
+                                         ).show()
+                                     } else {
+                                         detail = null
+                                         detailLoading = true
+                                         scope.launch {
+                                             val answer = withContext(Dispatchers.IO) {
+                                                 H3RelayClient.detail(client, taskId)
+                                             }
+                                             detail = (answer as? H3RelayClient.Answer.Ok)?.value
+                                             detailLoading = false
+                                         }
+                                     }
+                                 },
+                                 onCloseDetail = {
+                                     detail = null
+                                     detailLoading = false
+                                 },
+                                 detail = detail,
+                                 detailLoading = detailLoading
+                             )
                         }
                     }
                     SnackbarHost(
@@ -351,5 +471,41 @@ fun BurstWorkspaceModal(
                 }
             }
         }
+    }
+}
+
+/**
+ * Sends one control action and says so when it does not go through.
+ *
+ * The result used to be thrown away, so a stop the server refused looked exactly like a stop that
+ * worked: nothing changed on screen and nothing was said. It also keeps the watcher in step, so a
+ * chain that just went idle stops holding the ongoing notification.
+ */
+private fun sendControl(
+    context: android.content.Context,
+    scope: kotlinx.coroutines.CoroutineScope,
+    taskStore: BurstTaskStore,
+    taskId: String,
+    action: String,
+    onDone: () -> Unit
+) {
+    val client = ConnectionManager.clientOrNull
+    if (client == null) {
+        Toast.makeText(context, context.getString(R.string.h3_burst_view_no_server), Toast.LENGTH_SHORT).show()
+        return
+    }
+    scope.launch {
+        val result = withContext(Dispatchers.IO) {
+            BurstTaskCoordinator.controlTask(context, client, taskStore, taskId, action)
+        }
+        result.exceptionOrNull()?.let { error ->
+            Toast.makeText(
+                context,
+                error.message ?: context.getString(R.string.h3_burst_submit_failed),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        onDone()
+        BurstWatchService.sync(context)
     }
 }

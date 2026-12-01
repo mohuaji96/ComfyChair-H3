@@ -707,4 +707,51 @@
     <string name="h3_burst_select_segments">选择要应用的分段</string>
     <string name="h3_burst_select_all">全选</string>
     <string name="h3_burst_tail_extracted">已截取尾帧作为衔接参考图</string>
+    <!-- 连拍看护：常驻通知与后台跟随 -->
+    <string name="h3_burst_watch_channel">连拍进行中</string>
+    <string name="h3_burst_watch_channel_desc">连拍任务在服务器上跑时显示进度，跑完自动消失</string>
+    <string name="h3_burst_watch_title">连拍进行中</string>
+    <string name="h3_burst_watch_starting">正在读取连拍进度</string>
+    <string name="h3_burst_watch_idle">等待连拍进度</string>
+    <string name="h3_burst_watch_progress">%1$s %2$d/%3$d 段</string>
+    <string name="h3_burst_watch_more">另有 %1$d 条</string>
+    <string name="settings_burst_notify_title">连拍通知与后台跟随</string>
+    <string name="settings_burst_notify_sub">有连拍在跑时挂一条常驻通知，并在后台继续读取进度；关闭后只在回到前台时刷新</string>
+
+    <!-- 任务管理：与插件对齐的动作 -->
+    <string name="h3_burst_status_stopping">正在停止</string>
+    <string name="h3_burst_status_pausing">正在暂停</string>
+    <string name="h3_burst_btn_retry_segment">重跑本段</string>
+    <string name="h3_burst_btn_copy_project">复制</string>
+    <string name="h3_burst_btn_archive">归档</string>
+    <string name="h3_burst_btn_unarchive">取消归档</string>
+    <string name="h3_burst_btn_delete_chain">删除</string>
+    <string name="h3_burst_btn_detail">明细</string>
+    <string name="h3_burst_archived_tag">已归档</string>
+    <string name="h3_burst_delete_chain_title">删除连拍任务</string>
+    <string name="h3_burst_delete_chain_msg">确定删除「%1$s」吗？服务器上的这条链和手机上的记录会一起删除，正在跑的链删不掉。</string>
+    <string name="h3_burst_delete_chain_outputs">同时删除已生成的视频</string>
+    <string name="h3_burst_delete_chain_ok">已删除，含 %1$d 个视频文件</string>
+    <string name="h3_burst_delete_chain_ok_empty">已删除</string>
+    <string name="h3_burst_retry_segment_title">重跑第 %1$d 段</string>
+    <string name="h3_burst_retry_segment_msg">这一段会重新生成。它后面的分段要一起重跑吗？</string>
+    <string name="h3_burst_retry_target_only">只重跑本段</string>
+    <string name="h3_burst_retry_and_following">本段及之后全部</string>
+    <string name="h3_burst_project_copied">已复制为新项目</string>
+    <string name="h3_burst_detail_title">任务明细</string>
+    <string name="h3_burst_detail_segment">第 %1$d 段</string>
+    <string name="h3_burst_detail_attempts">尝试 %1$d 次</string>
+    <string name="h3_burst_detail_took">用时 %1$s</string>
+    <string name="h3_burst_detail_file">文件 %1$s</string>
+    <string name="h3_burst_detail_note">备注 %1$s</string>
+    <string name="h3_burst_detail_tail_error">尾帧错误 %1$s</string>
+    <string name="h3_burst_detail_integrity">校验 %1$s</string>
+    <string name="h3_burst_detail_empty">服务器没有返回分段明细</string>
+
+    <!-- 图库连拍：按项目分文件夹 -->
+    <string name="gallery_sequence_projects_empty">还没有连拍视频</string>
+    <string name="gallery_sequence_project_count">%1$d 个视频</string>
+    <string name="gallery_sequence_project_count_of">%1$d/%2$d 段</string>
+    <string name="gallery_sequence_back">全部项目</string>
+    <string name="gallery_sequence_missing">缺 %1$d 段</string>
 </resources>

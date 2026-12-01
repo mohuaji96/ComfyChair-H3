@@ -152,7 +152,9 @@ data class BurstTaskSnapshot(
     val rawChainPayload: String = "",
     val currentPromptId: String? = null,
     val currentStep: Int? = null,
-    val totalSteps: Int? = null
+    val totalSteps: Int? = null,
+    // 插件侧是否已归档。旧记录没有这个字段，读出来是 false，跟以前一样可见。
+    val archived: Boolean = false
 ) {
     val taskId: String get() = id
     val projectName: String get() = name

@@ -286,7 +286,7 @@ object BurstTaskCoordinator {
                 val summary = answer.value
                 taskStore.getSnapshot(taskId)?.let { current ->
                     val updated = current.copy(
-                        status = summary.state,
+                        status = statusOf(summary),
                         progress = if (summary.of > 0) ((summary.done * 100) / summary.of).coerceIn(0, 100) else current.progress,
                         currentSegment = summary.current,
                         errorMessage = summary.error
@@ -326,11 +326,11 @@ object BurstTaskCoordinator {
                 } else 0
                 // 「需人工确认」不是失败，也不该显示成还在跑：服务端说不清那一段的结局，
                 // 手机就把这条记录标成待核对，重试按钮对它开放。
-                val status = when {
-                    summary.needsReview -> "unknown"
-                    summary.storageFailed -> "failed"
-                    else -> summary.state
-                }
+                //
+                // 请求过停止/暂停、但服务端还没落地的那几秒，不能照抄 state：那时 state 仍是
+                // running，界面就毫无变化，按下去像没按。停止有三种在途状态（停了但要等本段、
+                // 掐断但队列没确认、正在掐），都算「正在停止」。
+                val status = statusOf(summary)
                 val updated = current.copy(
                     status = status,
                     progress = if (summary.state == "done") 100 else calcProgress,
@@ -343,18 +343,161 @@ object BurstTaskCoordinator {
                 taskStore.saveSnapshot(updated)
 
                 if (recordResults && (summary.state == "done" || summary.done > 0)) {
-                    runCatching {
-                        val res = H3RelayClient.results(client, summary.chainId)
-                        if (res is H3RelayClient.Answer.Ok) {
-                            res.value.files.filter { it.kind == "video" }.forEach { file ->
-                                file.promptId?.let { pid ->
-                                    SequenceStore.record(context, pid, current.name, file.index)
-                                }
-                            }
-                        }
-                    }
+                    runCatching { recordSequence(context, client, summary.chainId, current.name) }
                 }
                 updated
+    }
+
+    /**
+     * 重跑本段。
+     *
+     * [mode] is left to the plugin when it is null: it is the one that knows whether segments
+     * behind the target already have results, and re-running them is GPU time to agree to.
+     */
+    suspend fun retrySegment(
+        context: Context,
+        client: ComfyUIClient,
+        taskStore: BurstTaskStore,
+        taskId: String,
+        index: Int,
+        mode: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        when (val answer = H3RelayClient.retrySegment(client, taskId, index, mode)) {
+            is H3RelayClient.Answer.Ok -> {
+                applyChainSummary(context, client, taskStore, answer.value)
+                Result.success(Unit)
+            }
+            is H3RelayClient.Answer.Rejected -> Result.failure(
+                Exception(answer.refused.message ?: answer.refused.failure.wire)
+            )
+            is H3RelayClient.Answer.Unreachable -> Result.failure(Exception(answer.message))
+            H3RelayClient.Answer.Gone -> Result.failure(Exception(context.getString(R.string.h3_burst_err_control_gone)))
+        }
+    }
+
+    suspend fun setArchived(
+        client: ComfyUIClient,
+        taskStore: BurstTaskStore,
+        taskId: String,
+        archived: Boolean
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        when (val answer = H3RelayClient.archive(client, taskId, archived)) {
+            is H3RelayClient.Answer.Ok -> {
+                // 归档状态存在服务端，但列表读的是本地快照：不写回本地，按了归档界面没变化。
+                taskStore.getSnapshot(taskId)?.let { current ->
+                    taskStore.saveSnapshot(current.copy(archived = archived))
+                }
+                Result.success(Unit)
+            }
+            is H3RelayClient.Answer.Rejected -> Result.failure(
+                Exception(answer.refused.message ?: answer.refused.failure.wire)
+            )
+            is H3RelayClient.Answer.Unreachable -> Result.failure(Exception(answer.message))
+            H3RelayClient.Answer.Gone -> Result.failure(Exception("chain is gone"))
+        }
+    }
+
+    /**
+     * Deletes a chain on the server, and the phone's own copy of it with it.
+     *
+     * The two must move together: a record left behind on the phone points at a chain that no
+     * longer exists, and the gallery keeps a folder for videos the user just deleted.
+     */
+    suspend fun deleteTask(
+        context: Context,
+        client: ComfyUIClient,
+        taskStore: BurstTaskStore,
+        taskId: String,
+        withOutputs: Boolean
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        when (val answer = H3RelayClient.deleteChain(client, taskId, withOutputs)) {
+            is H3RelayClient.Answer.Ok -> {
+                SequenceStore.forgetChain(context, taskId)
+                taskStore.deleteSnapshot(taskId)
+                Result.success(answer.value.files)
+            }
+            // Already gone on the server: the phone's copy is just as stale, so drop it too.
+            H3RelayClient.Answer.Gone -> {
+                SequenceStore.forgetChain(context, taskId)
+                taskStore.deleteSnapshot(taskId)
+                Result.success(0)
+            }
+            is H3RelayClient.Answer.Rejected -> Result.failure(
+                Exception(answer.refused.message ?: answer.refused.failure.wire)
+            )
+            is H3RelayClient.Answer.Unreachable -> Result.failure(Exception(answer.message))
+        }
+    }
+
+    /**
+     * The status the task lists show for one reading of a chain.
+     *
+     * The in-flight cases come first on purpose. A stop asked for while the GPU is busy keeps
+     * `state` at "running" until the server settles it, so copying `state` straight through made
+     * the button look like it did nothing for those few seconds.
+     */
+    private fun statusOf(summary: H3RelayClient.Summary): String = when {
+        summary.needsReview -> "unknown"
+        summary.storageFailed -> "failed"
+        summary.cancelRequested || summary.stopRequested || summary.cancelState != null -> "stopping"
+        summary.pauseRequested -> "pausing"
+        else -> summary.state
+    }
+
+    /**
+     * Writes this chain's takes into the gallery's 连拍 index.
+     *
+     * Only the prompt id ties a video back to its chain, and only the plugin knows it, so this is
+     * the one place the tag can come from. Returns how many takes were written.
+     */
+    private suspend fun recordSequence(
+        context: Context,
+        client: ComfyUIClient,
+        chainId: String,
+        name: String
+    ): Int {
+        val answer = H3RelayClient.results(client, chainId) as? H3RelayClient.Answer.Ok ?: return 0
+        var written = 0
+        answer.value.files.filter { it.kind == "video" }.forEach { file ->
+            file.promptId?.let { pid ->
+                SequenceStore.record(context, pid, chainId, name, file.index)
+                written += 1
+            }
+        }
+        return written
+    }
+
+    /**
+     * Backfills the gallery's 连拍 index for chains that finished while nobody was watching.
+     *
+     * The tag used to be written only from the burst workspace: leave it, and a chain that then
+     * completed never entered the index, so 图库 -> 连拍 stayed empty with the videos sitting in
+     * the 视频 tab. This walks the tasks this phone submitted and asks the plugin for the takes of
+     * every chain that has none yet. Cheap by design: a task is skipped as soon as one of its
+     * takes is on record, so the walk does real work once.
+     */
+    suspend fun reconcileSequences(
+        context: Context,
+        client: ComfyUIClient,
+        taskStore: BurstTaskStore,
+        limit: Int = 12
+    ): Int = withContext(Dispatchers.IO) {
+        var written = 0
+        var asked = 0
+        taskStore.listSnapshots()
+            // A chain that never produced anything has nothing to index; asking about it on
+            // every visit would be a round trip that can never pay off.
+            .filter { it.progress > 0 || it.status == "done" || it.status == "completed" }
+            .sortedByDescending { it.submittedAt }
+            .forEach { task ->
+                if (asked >= limit) return@forEach
+                if (SequenceStore.hasChain(context, task.id)) return@forEach
+                asked += 1
+                written += runCatching {
+                    recordSequence(context, client, task.id, task.name)
+                }.getOrDefault(0)
+            }
+        written
     }
 
     suspend fun syncTaskStatus(

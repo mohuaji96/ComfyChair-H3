@@ -5,6 +5,9 @@
     <!-- Permission to access the internet for ComfyUI API communication -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 连拍看护：只在有未完成链时挂一条常驻通知，跑完即撤。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
         android:allowBackup="false"
@@ -34,6 +37,12 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- BurstWatchService - 后台跟随连拍进度（常驻通知，跑完自动退出） -->
+        <service
+            android:name=".burst.BurstWatchService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- MaskEditorActivity - Fullscreen inpainting mask editor -->
         <activity

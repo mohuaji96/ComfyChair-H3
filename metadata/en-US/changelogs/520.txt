@@ -1,0 +1,13 @@
+v0.9.8.8382.652-h3
+
+Updates:
+- Burst duration accepts 6 to 9 seconds, and the field may stay empty
+- Overview card moved above project defaults
+- New setting reads burst progress with the screen locked
+- Gallery burst tab groups takes by project
+
+Fixes:
+- Stop is no longer filed as failure and shows "stopping" (1.3.7+)
+- Videos finished before a stop are kept (1.3.7+)
+- Returning from the background needs no manual reconnect
+- Deleting a burst project removes its record and folder

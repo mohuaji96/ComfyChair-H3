@@ -423,6 +423,135 @@ object H3RelayClient {
         }
     }
 
+    /** One segment's row out of `/h3relay/chain/{id}`, which is the only route that carries them. */
+    data class SegmentRow(
+        val index: Int,
+        val state: String,
+        val note: String?,
+        val attempts: Int,
+        val video: String?,
+        val tailError: String?,
+        val integrity: String?,
+        val segmentMs: Long?
+    )
+
+    data class Detail(val archived: Boolean, val rows: List<SegmentRow>)
+
+    /** What a chain looks like segment by segment: the rows the 明细 sheet shows. */
+    suspend fun detail(client: ComfyUIClient, chainId: String): Answer<Detail> =
+        when (val answer = get(client, "$CHAIN_ROUTE/${quote(chainId)}") { parseDetail(it) }) {
+            is Answer.Ok -> answer
+            is Answer.Rejected -> answer
+            is Answer.Gone -> Answer.Gone
+            is Answer.Unreachable -> answer
+        }
+
+    /**
+     * Runs one segment again.
+     *
+     * `target_only` redoes just that segment; `target_and_following` takes everything after it too.
+     * The plugin refuses the second shape for a chain that has nothing after the target, and asks
+     * for a mode when the segments behind the target already have results — redoing them is GPU
+     * time the caller has to agree to.
+     */
+    suspend fun retrySegment(
+        client: ComfyUIClient,
+        chainId: String,
+        index: Int,
+        mode: String? = null
+    ): Answer<Summary> {
+        val body = JSONObject()
+        if (!mode.isNullOrBlank()) body.put("mode", mode)
+        return when (
+            val answer = client.postJson(
+                "$CHAIN_ROUTE/${quote(chainId)}/segment/$index/retry", body.toString(), MAX_BYTES
+            )
+        ) {
+            is ComfyUIClient.TextResult.Ok -> parseSummary(answer.text)
+            is ComfyUIClient.TextResult.HttpError ->
+                if (answer.code == 404) Answer.Gone else Answer.Rejected(refusalOf(answer))
+            is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
+            is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
+        }
+    }
+
+    suspend fun archive(client: ComfyUIClient, chainId: String, archived: Boolean = true): Answer<Summary> =
+        when (
+            val answer = client.postJson(
+                "$CHAIN_ROUTE/${quote(chainId)}/archive",
+                JSONObject().put("archived", archived).toString(), MAX_BYTES
+            )
+        ) {
+            is ComfyUIClient.TextResult.Ok -> parseSummary(answer.text)
+            is ComfyUIClient.TextResult.HttpError ->
+                if (answer.code == 404) Answer.Gone else Answer.Rejected(refusalOf(answer))
+            is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
+            is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
+        }
+
+    /** How many files the delete took with it; the caller reports it, never assumes it. */
+    data class Removed(val files: Int)
+
+    /**
+     * Deletes the chain on the server, and — when asked — the videos it wrote.
+     *
+     * The plugin refuses a chain that is still queued or running, because its record is the only
+     * place that says what is on the card.
+     */
+    suspend fun deleteChain(
+        client: ComfyUIClient,
+        chainId: String,
+        withOutputs: Boolean = false
+    ): Answer<Removed> {
+        val path = "$CHAIN_ROUTE/${quote(chainId)}" + if (withOutputs) "?outputs=1" else ""
+        return when (val answer = client.deleteText(path, MAX_BYTES)) {
+            is ComfyUIClient.TextResult.Ok -> {
+                val root = try {
+                    JSONObject(answer.text)
+                } catch (_: Exception) {
+                    null
+                }
+                when {
+                    root == null -> Answer.Unreachable("unreadable answer")
+                    root.errorCode().isNotBlank() -> Answer.Rejected(Refused(
+                        Failure.of(root.errorCode()),
+                        root.optString("message").ifBlank { null },
+                        null
+                    ))
+                    else -> Answer.Ok(Removed(root.optJSONArray("files")?.length() ?: 0))
+                }
+            }
+            is ComfyUIClient.TextResult.HttpError ->
+                if (answer.code == 404) Answer.Gone else Answer.Rejected(refusalOf(answer))
+            is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
+            is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
+        }
+    }
+
+    private fun parseDetail(text: String): Detail {
+        val root = JSONObject(text)
+        val rows = root.optJSONArray("segments") ?: JSONArray()
+        return Detail(
+            archived = root.optBoolean("archived"),
+            rows = (0 until rows.length()).mapNotNull { position ->
+                val row = rows.optJSONObject(position) ?: return@mapNotNull null
+                val timings = row.optJSONObject("timings") ?: JSONObject()
+                SegmentRow(
+                    index = row.optInt("index", position + 1),
+                    state = row.optString("state"),
+                    note = row.optString("note").takeIf { it.isNotBlank() && it != "null" },
+                    attempts = row.optJSONArray("attempts")?.length() ?: 0,
+                    video = row.optString("videoName").takeIf { it.isNotBlank() && it != "null" },
+                    tailError = row.optString("tailError").takeIf { it.isNotBlank() && it != "null" },
+                    integrity = row.optJSONObject("integrity")
+                        ?.optString("status")
+                        ?.takeIf { it.isNotBlank() && it != "null" },
+                    segmentMs = timings.optLong("segmentMs", 0L).takeIf { it > 0 }
+                )
+            }
+        )
+    }
+
     /**
      * True when the plugin on the current server is new enough to cut a running prompt. Uses the
      * cached probe of that same server, and asks once when there is none — a stop that quietly

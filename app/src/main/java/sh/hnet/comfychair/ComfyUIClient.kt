@@ -2130,6 +2130,41 @@ class ComfyUIClient(
     }
 
     /**
+     * DELETE, read the same way as the other two: a 4xx carries its reason in the body, so the
+     * body is what gets returned and the code is only a fallback.
+     */
+    suspend fun deleteText(pathAndQuery: String, maxBytes: Long): TextResult {
+        val baseUrl = getBaseUrl() ?: return TextResult.Failed(null)
+        val request = Request.Builder().url(baseUrl + pathAndQuery).delete().build()
+        val call = httpClient.newCall(request)
+        return suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: IOException) {
+                    if (continuation.isActive) continuation.resume(TextResult.Failed(e.message))
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: Response) {
+                    val result = response.use {
+                        val payload = response.body
+                        when {
+                            !response.isSuccessful && response.code !in 400..499 ->
+                                TextResult.HttpError(response.code)
+                            else -> try {
+                                val source = payload.source()
+                                if (source.request(maxBytes + 1)) TextResult.TooLarge else TextResult.Ok(source.readUtf8())
+                            } catch (e: IOException) {
+                                TextResult.Failed(e.message)
+                            }
+                        }
+                    }
+                    if (continuation.isActive) continuation.resume(result)
+                }
+            })
+        }
+    }
+
+    /**
      * Clean up resources
      * Should be called when done with the client
      */

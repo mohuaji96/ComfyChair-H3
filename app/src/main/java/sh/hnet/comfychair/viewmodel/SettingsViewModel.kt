@@ -32,6 +32,7 @@ import sh.hnet.comfychair.connection.ConnectionFailure
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.storage.BackupManager
+import sh.hnet.comfychair.burst.BurstWatchService
 import sh.hnet.comfychair.storage.BackupRestore
 import sh.hnet.comfychair.storage.CredentialStorage
 import sh.hnet.comfychair.storage.GalleryMetadataCache
@@ -127,6 +128,10 @@ class SettingsViewModel : ViewModel() {
     private val _burstSegmentTimeoutSec = MutableStateFlow(AppSettings.BURST_SEGMENT_TIMEOUT_DEFAULT)
     val burstSegmentTimeoutSec: StateFlow<Int> = _burstSegmentTimeoutSec.asStateFlow()
 
+    /** 连拍后台跟随：开着才有常驻通知与后台读进度。 */
+    private val _isBurstNotifyEnabled = MutableStateFlow(false)
+    val isBurstNotifyEnabled: StateFlow<Boolean> = _isBurstNotifyEnabled.asStateFlow()
+
     private val _mediaStorageMode = MutableStateFlow(MediaStorageMode.MEMORY_ONLY)
     val mediaStorageMode: StateFlow<MediaStorageMode> = _mediaStorageMode.asStateFlow()
 
@@ -159,6 +164,7 @@ class SettingsViewModel : ViewModel() {
         _isLivePreviewEnabled.value = AppSettings.isLivePreviewEnabled(context)
         _isH3PreviewEnabled.value = AppSettings.isH3PreviewEnabled(context)
         _burstSegmentTimeoutSec.value = AppSettings.getBurstSegmentTimeoutSeconds(context)
+        _isBurstNotifyEnabled.value = AppSettings.isRelayNotifyEnabled(context)
         _mediaStorageMode.value = AppSettings.getMediaStorageMode(context)
         _isDebugLoggingEnabled.value = AppSettings.isDebugLoggingEnabled(context)
         _isAutoConnectEnabled.value = AppSettings.isAutoConnectEnabled(context)
@@ -507,6 +513,20 @@ class SettingsViewModel : ViewModel() {
         viewModelScope.launch {
             AppSettings.setBurstSegmentTimeoutSeconds(context, seconds)
             _burstSegmentTimeoutSec.value = AppSettings.getBurstSegmentTimeoutSeconds(context)
+        }
+    }
+
+    /**
+     * 连拍后台跟随开关。
+     *
+     * 关掉就等于回到以前的行为：不挂常驻通知、后台不读进度，只有窗口在屏时才刷。
+     * 打开时顺手对齐看护服务——开关一开而链已经在跑，通知该立刻出现。
+     */
+    fun setBurstNotifyEnabled(context: Context, enabled: Boolean) {
+        viewModelScope.launch {
+            AppSettings.setRelayNotifyEnabled(context, enabled)
+            _isBurstNotifyEnabled.value = AppSettings.isRelayNotifyEnabled(context)
+            BurstWatchService.sync(context)
         }
     }
 

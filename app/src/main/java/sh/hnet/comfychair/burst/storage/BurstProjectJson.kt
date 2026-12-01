@@ -313,6 +313,7 @@ object BurstProjectJson {
             snapshot.currentPromptId?.let { put("currentPromptId", it) }
             snapshot.currentStep?.let { put("currentStep", it) }
             snapshot.totalSteps?.let { put("totalSteps", it) }
+            if (snapshot.archived) put("archived", true)
             // 重新提交要用的整份项目：素材、参数、每段提示词都在里面，分段表也随之回来。
             // 以前不存，于是「重新提交快照」永远只能说「这条记录里没有快照」。
             snapshot.snapshot?.let { project ->
@@ -345,6 +346,7 @@ object BurstProjectJson {
             currentPromptId = obj.optString("currentPromptId").takeIf { it.isNotBlank() },
             currentStep = if (obj.has("currentStep")) obj.optInt("currentStep") else null,
             totalSteps = if (obj.has("totalSteps")) obj.optInt("totalSteps") else null,
+            archived = obj.optBoolean("archived", false),
             segments = project?.segments ?: emptyList(),
             snapshot = project
         )

@@ -10,8 +10,8 @@ import java.io.File
  * Which submissions belong to a 连拍 chain.
  *
  * The server only knows filenames, and a user may rename the prefix, so the tag is kept here on
- * the phone: promptId -> chain name and position. The gallery filters on this set, which means a
- * chain stays recognisable even if its files were named by hand.
+ * the phone: promptId -> chain, project name and position. The gallery's 连拍 tab groups on this
+ * file, which means a chain stays recognisable even if its files were named by hand.
  */
 object SequenceStore {
 
@@ -19,7 +19,22 @@ object SequenceStore {
     private const val FILE_NAME = "h3_sequences.json"
     private const val MAX_ENTRIES = 500
 
-    data class Entry(val promptId: String, val name: String, val position: Int, val at: Long)
+    data class Entry(
+        val promptId: String,
+        /** The chain this take came from. Old records only carried a name; it stands in then. */
+        val chainId: String,
+        val name: String,
+        val position: Int,
+        val at: Long
+    )
+
+    /** One project's takes, in segment order. What the 连拍 tab shows as a folder. */
+    data class Group(
+        val chainId: String,
+        val name: String,
+        val at: Long,
+        val entries: List<Entry>
+    )
 
     private var loaded: MutableList<Entry>? = null
 
@@ -36,7 +51,12 @@ object SequenceStore {
                     val row = array.optJSONObject(i) ?: continue
                     val id = row.optString("promptId")
                     if (id.isBlank()) continue
-                    out.add(Entry(id, row.optString("name"), row.optInt("position"), row.optLong("at")))
+                    val name = row.optString("name")
+                    // Written before chains were named separately: the project name was the
+                    // only key, so two same-named projects shared a folder. Reading it as the
+                    // chain id keeps those entries visible instead of dropping them.
+                    val chain = row.optString("chainId").takeIf { it.isNotBlank() } ?: name
+                    out.add(Entry(id, chain, name, row.optInt("position"), row.optLong("at")))
                 }
             }
         } catch (error: Exception) {
@@ -50,8 +70,8 @@ object SequenceStore {
         try {
             val array = JSONArray()
             entries.takeLast(MAX_ENTRIES).forEach {
-                array.put(JSONObject().put("promptId", it.promptId).put("name", it.name)
-                    .put("position", it.position).put("at", it.at))
+                array.put(JSONObject().put("promptId", it.promptId).put("chainId", it.chainId)
+                    .put("name", it.name).put("position", it.position).put("at", it.at))
             }
             file(context).writeText(array.toString())
         } catch (error: Exception) {
@@ -59,17 +79,35 @@ object SequenceStore {
         }
     }
 
-    fun record(context: Context, promptId: String, name: String, position: Int) {
+    fun record(context: Context, promptId: String, chainId: String, name: String, position: Int) {
         if (promptId.isBlank()) return
         val entries = all(context)
         entries.removeAll { it.promptId == promptId }
-        entries.add(Entry(promptId, name, position, System.currentTimeMillis()))
+        entries.add(Entry(promptId, chainId.ifBlank { name }, name, position, System.currentTimeMillis()))
         persist(context, entries)
     }
 
     fun ids(context: Context): Set<String> = all(context).map { it.promptId }.toSet()
 
     fun entry(context: Context, promptId: String): Entry? = all(context).firstOrNull { it.promptId == promptId }
+
+    /** True when this chain already has a take on record, so it needs no backfill. */
+    fun hasChain(context: Context, chainId: String): Boolean =
+        all(context).any { it.chainId == chainId }
+
+    /** Every chain that has at least one take, newest first. */
+    fun groups(context: Context): List<Group> =
+        all(context)
+            .groupBy { it.chainId }
+            .map { (chainId, rows) ->
+                Group(
+                    chainId = chainId,
+                    name = rows.lastOrNull { it.name.isNotBlank() }?.name.orEmpty(),
+                    at = rows.maxOf { it.at },
+                    entries = rows.sortedBy { it.position }
+                )
+            }
+            .sortedByDescending { it.at }
 
     /** Next position for a chain, so a resumed chain continues numbering instead of restarting. */
     fun nextPosition(context: Context, name: String): Int =
@@ -78,5 +116,11 @@ object SequenceStore {
     fun forget(context: Context, promptId: String) {
         val entries = all(context)
         if (entries.removeAll { it.promptId == promptId }) persist(context, entries)
+    }
+
+    /** Drops every take of one chain, for when the chain itself was deleted. */
+    fun forgetChain(context: Context, chainId: String) {
+        val entries = all(context)
+        if (entries.removeAll { it.chainId == chainId }) persist(context, entries)
     }
 }

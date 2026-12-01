@@ -17,6 +17,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import sh.hnet.comfychair.burst.BurstWatchService
+import sh.hnet.comfychair.burst.storage.BurstTaskStore
+import sh.hnet.comfychair.burst.ui.BurstTaskCoordinator
 import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.cache.MediaStateHolder
 import sh.hnet.comfychair.cache.ResultThumbnails
@@ -313,15 +319,33 @@ class MainContainerActivity : ComponentActivity() {
         PrivacyUtils.applyRecentsScreenshotPolicy(this)
         val isGenerating = generationViewModel.generationState.value.isGenerating
 
-        // Only attempt reconnection if generating (need the connection)
-        // Otherwise, connection will be established on-demand when user taps Generate
-        if (!AppSettings.isOfflineMode(this) && isGenerating) {
+        // 回前台就静默重连一次，不再只认「本地正在生成」。
+        //
+        // 连拍跑在服务器上，本地的生成标志一直是假，所以这条判断以前从来不为连拍成立：
+        // 手机放口袋里断了，拿回来就是一个连不上的界面，用户得自己去设置里点重连。
+        // 重连是静默的，失败也不弹窗，代价只是一次请求。
+        if (!AppSettings.isOfflineMode(this)) {
             ConnectionManager.attemptSilentReconnect()
         }
 
         // Check if there's a pending generation that may have completed while in background
         if (isGenerating) {
             generationViewModel.checkServerForCompletion()
+        }
+
+        // 连拍：对齐后台看护服务，并把后台跑完、没进图库索引的链补上。
+        BurstWatchService.sync(this)
+        if (!AppSettings.isOfflineMode(this)) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val client = ConnectionManager.clientOrNull ?: return@launch
+                runCatching {
+                    BurstTaskCoordinator.reconcileSequences(
+                        this@MainContainerActivity,
+                        client,
+                        BurstTaskStore(this@MainContainerActivity)
+                    )
+                }
+            }
         }
     }
 

@@ -58,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +91,7 @@ import sh.hnet.comfychair.ui.components.H3ChoiceField
 import sh.hnet.comfychair.ui.components.H3CommonParam
 import sh.hnet.comfychair.ui.components.H3CommonParamsSheet
 import sh.hnet.comfychair.ui.components.H3LabeledChoice
+import sh.hnet.comfychair.ui.components.H3LabeledField
 import sh.hnet.comfychair.ui.components.H3LabeledTextBox
 import sh.hnet.comfychair.ui.components.H3PanelTile
 import sh.hnet.comfychair.ui.components.PromptBox
@@ -832,7 +835,40 @@ fun BurstProjectEditorScreen(
                 }
             }
 
-            // Card 3: 项目默认参数（一行三格，与主屏同一套格子）
+            // Card 3: 项目概览（三格紧凑卡片，与项目默认参数同一套 H3PanelTile）
+            item {
+                val isZh = Locale.getDefault().language.startsWith("zh")
+                val totalSeconds = project.segments.sumOf { it.durationSeconds }
+                val totalDurationText = formatBurstDuration(totalSeconds, isZh)
+
+                EditorCard(title = stringResource(R.string.h3_burst_overview_title)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        H3PanelTile(
+                            label = stringResource(R.string.h3_burst_overview_segments),
+                            value = "${project.segments.size}",
+                            icon = "▶",
+                            modifier = Modifier.weight(1f)
+                        )
+                        H3PanelTile(
+                            label = stringResource(R.string.h3_burst_overview_assets),
+                            value = "${project.publicAssetIds.size}",
+                            icon = "◫",
+                            modifier = Modifier.weight(1f)
+                        )
+                        H3PanelTile(
+                            label = stringResource(R.string.h3_burst_overview_total_duration),
+                            value = totalDurationText,
+                            icon = "⏱",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Card 4: 项目默认参数（一行三格，与主屏同一套格子）
             item {
                 EditorCard(
                     title = stringResource(R.string.h3_burst_default_params_title),
@@ -912,7 +948,7 @@ fun BurstProjectEditorScreen(
                 }
             }
 
-            // Card 4: 模型与 LoRA（整条链共用，排在本段 LoRA 之前）
+            // Card 5: 模型与 LoRA（整条链共用，排在本段 LoRA 之前）
             item {
                 EditorCard(
                     title = stringResource(R.string.h3_section_models),
@@ -998,7 +1034,7 @@ fun BurstProjectEditorScreen(
                 }
             }
 
-            // Card 4b: 二采与 Turbo 增强（选了 Turbo 加速工作流时展示）
+            // Card 5b: 二采与 Turbo 增强（选了 Turbo 加速工作流时展示）
             if (isTurbo && spec != null && turboKeys != null) {
                 item {
                     var showTurbo by remember { mutableStateOf(true) }
@@ -1149,7 +1185,7 @@ fun BurstProjectEditorScreen(
                 }
             }
 
-            // Card 5: 高级设置（采样参数整条链共用，双列网格排版）
+            // Card 6: 高级设置（采样参数整条链共用，双列网格排版）
             item {
                 EditorCard(
                     title = stringResource(R.string.h3_section_advanced),
@@ -1276,39 +1312,6 @@ fun BurstProjectEditorScreen(
                                 Spacer(Modifier.height(8.dp))
                             }
                         }
-                    }
-                }
-            }
-
-            // Card 6: 项目概览（三格紧凑卡片，与项目默认参数同一套 H3PanelTile）
-            item {
-                val isZh = Locale.getDefault().language.startsWith("zh")
-                val totalSeconds = project.segments.sumOf { it.durationSeconds }
-                val totalDurationText = formatBurstDuration(totalSeconds, isZh)
-
-                EditorCard(title = stringResource(R.string.h3_burst_overview_title)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        H3PanelTile(
-                            label = stringResource(R.string.h3_burst_overview_segments),
-                            value = "${project.segments.size}",
-                            icon = "▶",
-                            modifier = Modifier.weight(1f)
-                        )
-                        H3PanelTile(
-                            label = stringResource(R.string.h3_burst_overview_assets),
-                            value = "${project.publicAssetIds.size}",
-                            icon = "◫",
-                            modifier = Modifier.weight(1f)
-                        )
-                        H3PanelTile(
-                            label = stringResource(R.string.h3_burst_overview_total_duration),
-                            value = totalDurationText,
-                            icon = "⏱",
-                            modifier = Modifier.weight(1f)
-                        )
                     }
                 }
             }
@@ -1989,30 +1992,12 @@ private fun SegmentCard(
 
                     Spacer(Modifier.height(10.dp))
 
-                    val onDurationChange: (String) -> Unit = { text ->
-                        val digits = text.filter { it.isDigit() }
-                        if (digits.isEmpty()) {
-                            onUpdate(segment.copy(durationSeconds = 1))
-                        } else {
-                            val num = digits.toIntOrNull() ?: 1
-                            if (num > 15) {
-                                Toast.makeText(context, context.getString(R.string.h3_burst_duration_max_15), Toast.LENGTH_SHORT).show()
-                                onUpdate(segment.copy(durationSeconds = 15))
-                            } else if (num < 1) {
-                                onUpdate(segment.copy(durationSeconds = 1))
-                            } else {
-                                onUpdate(segment.copy(durationSeconds = num))
-                            }
-                        }
-                    }
-
                     if (index == 0) {
-                        H3LabeledTextBox(
+                        BurstDurationBox(
+                            seconds = segment.durationSeconds,
                             label = stringResource(R.string.h3_burst_duration_short),
-                            value = segment.durationSeconds.toString(),
-                            onValueChange = onDurationChange,
-                            keyboardType = KeyboardType.Number,
-                            modifier = Modifier.width(120.dp)
+                            modifier = Modifier.width(120.dp),
+                            onCommit = { onUpdate(segment.copy(durationSeconds = it)) }
                         )
                     } else {
                         Row(
@@ -2020,12 +2005,11 @@ private fun SegmentCard(
                             verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            H3LabeledTextBox(
+                            BurstDurationBox(
+                                seconds = segment.durationSeconds,
                                 label = stringResource(R.string.h3_burst_duration_short),
-                                value = segment.durationSeconds.toString(),
-                                onValueChange = onDurationChange,
-                                keyboardType = KeyboardType.Number,
-                                modifier = Modifier.width(92.dp)
+                                modifier = Modifier.width(92.dp),
+                                onCommit = { onUpdate(segment.copy(durationSeconds = it)) }
                             )
 
                             val transitionOptions = listOf(
@@ -2349,5 +2333,68 @@ private fun SegmentCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * 时长输入框：允许留空，失焦才兜底。
+ *
+ * 以前是受控组件直接回写，删到空就立刻被写成 1——想输 6，先删掉原值的那一瞬间它就变回 1，
+ * 于是 6～9 这类以别的数字开头的值根本输不进去。输入框自己持一份文本，空着就让它空着，
+ * 只有真打了数字才提交；焦点离开时还是空的，才回落到 1。
+ */
+@Composable
+private fun BurstDurationBox(
+    seconds: Int,
+    label: String,
+    modifier: Modifier = Modifier,
+    onCommit: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    var text by remember { mutableStateOf(seconds.toString()) }
+    var focused by remember { mutableStateOf(false) }
+
+    // 外部改了值（换段、载入项目、重置）就跟上；用户正在打的时候不打断。
+    LaunchedEffect(seconds, focused) {
+        if (!focused) text = seconds.toString()
+    }
+
+    fun commit(raw: String) {
+        val num = raw.toIntOrNull()
+        when {
+            num == null -> Unit
+            num > 15 -> {
+                Toast.makeText(context, context.getString(R.string.h3_burst_duration_max_15), Toast.LENGTH_SHORT).show()
+                onCommit(15)
+            }
+            num < 1 -> Unit
+            else -> onCommit(num)
+        }
+    }
+
+    H3LabeledField(label, modifier) {
+        H3TextBox(
+            value = text,
+            onValueChange = { raw ->
+                val digits = raw.filter { it.isDigit() }.take(2)
+                text = digits
+                if (digits.isNotEmpty()) commit(digits)
+            },
+            keyboardType = KeyboardType.Number,
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { state ->
+                    if (state.isFocused) {
+                        focused = true
+                    } else if (focused) {
+                        focused = false
+                        // 空着走开就等于没填：回到 1，别把一个空字段留在项目里。
+                        if (text.isBlank() || text.toIntOrNull() == null || text.toInt() < 1) {
+                            text = "1"
+                            onCommit(1)
+                        }
+                    }
+                }
+        )
     }
 }

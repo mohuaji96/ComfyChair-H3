@@ -88,7 +88,17 @@ fun GenerationSettingsPage(viewModel: SettingsViewModel, onNavigateBack: () -> U
     val spellCheck by viewModel.isPromptSpellCheckEnabled.collectAsState()
     val h3Preview by viewModel.isH3PreviewEnabled.collectAsState()
     val burstTimeout by viewModel.burstSegmentTimeoutSec.collectAsState()
+    val burstNotify by viewModel.isBurstNotifyEnabled.collectAsState()
     var showBurstTimeout by remember { mutableStateOf(false) }
+    // 常驻通知要用户点头才能显示。Android 13 起是运行时权限，之前装好就有。
+    val askNotifications = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+    fun needsNotificationPermission(): Boolean =
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
     androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.refreshH3Preview(context)
     }
@@ -132,6 +142,22 @@ fun GenerationSettingsPage(viewModel: SettingsViewModel, onNavigateBack: () -> U
                     supporting = stringResource(R.string.settings_burst_timeout_sub),
                     value = burstTimeoutLabel(context, burstTimeout),
                     onClick = { showBurstTimeout = true }
+                )
+            }
+            // 连拍在服务器上跑，手机锁屏后没人读进度；这个开关就是让它在后台继续读。
+            row { shapes ->
+                SettingsSwitchRow(
+                    shapes = shapes,
+                    title = stringResource(R.string.settings_burst_notify_title),
+                    supporting = stringResource(R.string.settings_burst_notify_sub),
+                    checked = burstNotify,
+                    onCheckedChange = { enabled ->
+                        // 权限被拒也照样记下开关：设置是自己的选择，通知由系统决定能不能显示。
+                        if (enabled && needsNotificationPermission()) {
+                            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                        viewModel.setBurstNotifyEnabled(context, enabled)
+                    }
                 )
             }
         }
