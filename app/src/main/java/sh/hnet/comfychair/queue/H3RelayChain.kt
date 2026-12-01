@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.burst.storage.BurstTaskStore
+import sh.hnet.comfychair.burst.ui.BurstTaskCoordinator
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.util.AppError
 import sh.hnet.comfychair.util.AppErrors
@@ -301,6 +303,17 @@ object H3RelayChain {
             when (val answer = H3RelayClient.chain(client, id)) {
                 is H3RelayClient.Answer.Ok -> {
                     report(answer.value)
+                    // 同一份读数也写进连拍任务快照：抽屉和任务页读的是文件，不写的话
+                    // 那两个地方永远停在提交时的那一屏。出片登记仍归页面，这里只搬数字。
+                    runCatching {
+                        BurstTaskCoordinator.applyChainSummary(
+                            context = app,
+                            client = client,
+                            taskStore = BurstTaskStore(app),
+                            summary = answer.value,
+                            recordResults = false
+                        )
+                    }
                     if (answer.value.ended) {
                         // Finished segments are files on the server already, and a failed chain
                         // still has the ones it got through: show them either way.

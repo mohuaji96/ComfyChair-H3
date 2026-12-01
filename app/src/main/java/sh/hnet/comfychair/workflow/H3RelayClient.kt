@@ -446,7 +446,7 @@ object H3RelayClient {
 
     fun parseSummary(text: String): Answer<Summary> = try {
         val root = JSONObject(text)
-        val code = root.optString("error")
+        val code = root.errorCode()
         if (code.isNotBlank()) {
             if (code == Failure.UNKNOWN_CHAIN.wire) Answer.Gone
             else Answer.Rejected(Refused(Failure.of(code), root.optString("message").ifBlank { null },
@@ -467,7 +467,7 @@ object H3RelayClient {
     fun refusalOf(error: ComfyUIClient.TextResult.HttpError): Refused {
         val body = error.body.orEmpty()
         val code = try {
-            if (body.isBlank()) "" else JSONObject(body).optString("error")
+            if (body.isBlank()) "" else JSONObject(body).errorCode()
         } catch (_: Exception) {
             ""
         }
@@ -481,7 +481,7 @@ object H3RelayClient {
 
     fun parseAccepted(text: String): Answer<Accepted> = try {
         val root = JSONObject(text)
-        val code = root.optString("error")
+        val code = root.errorCode()
         when {
             code.isNotBlank() -> Answer.Rejected(Refused(
                 Failure.of(code), root.optString("message").ifBlank { null },
@@ -554,10 +554,27 @@ object H3RelayClient {
         is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
     }
 
+    /**
+     * The refusal code in a body, or "" when the body is not a refusal.
+     *
+     * Two runtimes, two behaviours, and only one of them was ever tested. A chain summary always
+     * carries an `error` key — null when nothing went wrong. On a phone, android's org.json turns
+     * that JSON null into the four-character string "null", so [optString] came back non-blank and
+     * every healthy chain read as a refusal: the progress bar never moved off 0%. On the JVM the
+     * real org.json library returns "" instead, so no unit test could ever have caught it.
+     *
+     * Hence both checks: `isNull` for the JVM, the literal "null" for the phone.
+     */
+    private fun JSONObject.errorCode(): String {
+        if (!has("error") || isNull("error")) return ""
+        val raw = optString("error")
+        return if (raw == "null") "" else raw
+    }
+
     /** A GET that came back 200 with an `error` body is still a refusal. */
     private fun parseError(text: String): Answer.Rejected? = try {
         val root = JSONObject(text)
-        val code = root.optString("error")
+        val code = root.errorCode()
         if (code.isBlank()) null else Answer.Rejected(Refused(
             Failure.of(code), root.optString("message").ifBlank { null },
             if (root.has("slots")) root.optInt("slots", 0) else null

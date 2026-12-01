@@ -33,6 +33,8 @@ import java.util.*
 fun BurstTaskManagerScreen(
     tasks: List<BurstTaskSnapshot>,
     unreadable: List<String> = emptyList(),
+    /** Why the last round of progress reads failed; null when it went through. */
+    syncIssue: String? = null,
     onBack: () -> Unit,
     onPauseTask: (String) -> Unit,
     onResumeTask: (String) -> Unit,
@@ -117,6 +119,27 @@ fun BurstTaskManagerScreen(
                             text = stringResource(R.string.h3_burst_unreadable, unreadable.size),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(14.dp),
+                            lineHeight = 18.sp
+                        )
+                    }
+                }
+            }
+
+            // 进度读不回来时说一句：不动的数字是上次读数，不是服务器停了。
+            if (!syncIssue.isNullOrBlank()) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = Color(0xFFFFF3E0)
+                        )
+                    ) {
+                        Text(
+                            text = stringResource(R.string.h3_burst_sync_failed, syncIssue),
+                            fontSize = 12.sp,
+                            color = Color(0xFFE65100),
                             modifier = Modifier.padding(14.dp),
                             lineHeight = 18.sp
                         )

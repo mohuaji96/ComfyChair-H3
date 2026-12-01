@@ -1,0 +1,7 @@
+v0.9.8.8382.650-h3
+Fixes:
+- Burst task progress keeps up: the task page used to sit at 0% and segment 1 while the server had already moved on
+- Segment count on the burst task page follows what the server reports
+Updates:
+- A failed progress read is named at the top of the task page, noting the numbers shown are the last reading
+- Progress keeps following after leaving the burst page, so the queue drawer and the task list agree

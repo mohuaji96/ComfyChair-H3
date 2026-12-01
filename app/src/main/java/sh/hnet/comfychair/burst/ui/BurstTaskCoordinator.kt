@@ -307,16 +307,20 @@ object BurstTaskCoordinator {
         }
     }
 
-    suspend fun syncTaskStatus(
+    /**
+     * Writes one reading of a chain into the task snapshot the lists read.
+     *
+     * Shared with the process-wide watcher so the drawer, the task page and the queue row all
+     * show the same numbers: whoever got a summary first writes it, and the others read it.
+     */
+    suspend fun applyChainSummary(
         context: Context,
         client: ComfyUIClient,
         taskStore: BurstTaskStore,
-        taskId: String
-    ): Result<BurstTaskSnapshot?> = withContext(Dispatchers.IO) {
-        val current = taskStore.getSnapshot(taskId) ?: return@withContext Result.success(null)
-        when (val answer = H3RelayClient.chain(client, taskId)) {
-            is H3RelayClient.Answer.Ok -> {
-                val summary = answer.value
+        summary: H3RelayClient.Summary,
+        recordResults: Boolean = true
+    ): BurstTaskSnapshot? = withContext(Dispatchers.IO) {
+        val current = taskStore.getSnapshot(summary.chainId) ?: return@withContext null
                 val calcProgress = if (summary.of > 0) {
                     ((summary.done * 100) / summary.of).coerceIn(0, 100)
                 } else 0
@@ -331,16 +335,16 @@ object BurstTaskCoordinator {
                     status = status,
                     progress = if (summary.state == "done") 100 else calcProgress,
                     currentSegment = summary.current,
+                    totalSegments = if (summary.of > 0) summary.of else current.totalSegments,
                     currentPromptId = summary.promptId ?: current.currentPromptId,
                     errorMessage = summary.error
                         ?: if (summary.needsReview) context.getString(R.string.h3_burst_note_needs_review) else null
                 )
                 taskStore.saveSnapshot(updated)
-                H3RelayChain.report(summary)
 
-                if (summary.state == "done" || summary.done > 0) {
+                if (recordResults && (summary.state == "done" || summary.done > 0)) {
                     runCatching {
-                        val res = H3RelayClient.results(client, taskId)
+                        val res = H3RelayClient.results(client, summary.chainId)
                         if (res is H3RelayClient.Answer.Ok) {
                             res.value.files.filter { it.kind == "video" }.forEach { file ->
                                 file.promptId?.let { pid ->
@@ -350,8 +354,29 @@ object BurstTaskCoordinator {
                         }
                     }
                 }
-                Result.success(updated)
+                updated
+    }
+
+    suspend fun syncTaskStatus(
+        context: Context,
+        client: ComfyUIClient,
+        taskStore: BurstTaskStore,
+        taskId: String
+    ): Result<BurstTaskSnapshot?> = withContext(Dispatchers.IO) {
+        val current = taskStore.getSnapshot(taskId) ?: return@withContext Result.success(null)
+        when (val answer = H3RelayClient.chain(client, taskId)) {
+            is H3RelayClient.Answer.Ok -> {
+                H3RelayChain.report(answer.value)
+                Result.success(applyChainSummary(context, client, taskStore, answer.value))
             }
+            // 读不回来就说出来。以前这里一声不响地把旧快照原样交回去，界面上就是
+            // 一个永远停在 0% 的进度条——看不到是网络、是插件、还是记录本身出了问题。
+            is H3RelayClient.Answer.Rejected -> Result.failure(
+                Exception(answer.refused.message?.takeIf { it.isNotBlank() } ?: answer.refused.failure.wire)
+            )
+            is H3RelayClient.Answer.Unreachable -> Result.failure(
+                Exception(answer.message?.takeIf { it.isNotBlank() } ?: context.getString(R.string.h3_burst_sync_unreachable))
+            )
             // 服务器上找不到这条链：提交可能根本没落地。留着「提交中」会永远转下去，
             // 所以标成待核对，让用户可以重试。
             is H3RelayClient.Answer.Gone -> {
@@ -366,7 +391,6 @@ object BurstTaskCoordinator {
                     Result.success(current)
                 }
             }
-            else -> Result.success(current)
         }
     }
 }

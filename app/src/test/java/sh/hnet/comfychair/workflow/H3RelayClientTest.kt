@@ -133,6 +133,25 @@ class H3RelayClientTest {
     }
 
     @Test
+    fun `a healthy chain whose error reads as the word null still moves`() {
+        // 手机上的 org.json 把 JSON null 读成字符串 "null"，JVM 上的 org.json 读成 ""。
+        // 只有前者才会让进度条永远停在 0%，而单测跑的恰好是后者——所以这里直接把手机上
+        // 看到的那四个字符喂进去，两种运行时的行为都得是「没有错误」。
+        val phoneSaw = runningChain.replace("\"error\": null", "\"error\": \"null\"")
+        val summary = ok(H3RelayClient.parseSummary(phoneSaw))
+        assertEquals(3, summary.current)
+        assertEquals(5, summary.of)
+        assertNull(summary.error)
+        assertTrue(summary.stage == "running")
+    }
+
+    @Test
+    fun `a missing error key is not a refusal either`() {
+        val text = "{\"chainId\": \"c-8\", \"state\": \"running\", \"segment\": 1, \"of\": 2, \"done\": 0}"
+        assertEquals(2, ok(H3RelayClient.parseSummary(text)).of)
+    }
+
+    @Test
     fun `a pruned chain is gone rather than refused`() {
         // The plugin forgot the chain after a restart: no reason to show an error card.
         assertTrue(H3RelayClient.parseSummary("{\"error\": \"unknown_chain\"}") is H3RelayClient.Answer.Gone)

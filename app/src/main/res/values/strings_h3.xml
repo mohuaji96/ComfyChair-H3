@@ -606,6 +606,8 @@
     <string name="h3_burst_task_running_segment">Running segment %1$d of %2$d</string>
     <string name="h3_burst_task_paused_segment">Paused at segment %1$d of %2$d</string>
     <string name="h3_burst_task_all_done">All %1$d segments finished</string>
+    <string name="h3_burst_sync_failed">Progress sync failed: %1$s (showing the last reading)</string>
+    <string name="h3_burst_sync_unreachable">the server did not answer</string>
     <string name="h3_burst_task_error_generic">Something went wrong during generation</string>
     <string name="h3_burst_task_progress">Task progress</string>
     <!-- 连拍工作区：提交与控制的提示 -->

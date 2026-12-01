@@ -57,6 +57,8 @@ fun BurstWorkspaceModal(
     // 读不出来的文件：列表里看不到它们，但也不能装作没有。
     var brokenProjects by remember { mutableStateOf<List<String>>(emptyList()) }
     var brokenTasks by remember { mutableStateOf<List<String>>(emptyList()) }
+    // 最近一轮同步没读回来的原因；空字符串代表这一轮读回来了。
+    var syncIssue by remember { mutableStateOf<String?>(null) }
 
     fun refreshProjects() {
         scope.launch(Dispatchers.IO) {
@@ -95,7 +97,22 @@ fun BurstWorkspaceModal(
             val client = ConnectionManager.clientOrNull
             val live = tasks.filter { it.status == "running" || it.status == "queued" || it.status == "submitting" }
             if (client != null && live.isNotEmpty()) {
-                live.forEach { BurstTaskCoordinator.syncTaskStatus(context, client, taskStore, it.id) }
+                // 一条读不回来不该让整轮停掉；原因留在页面上，别让一个不动的进度条当成没事。
+                var issue: String? = null
+                live.forEach { task ->
+                    val failed = try {
+                        BurstTaskCoordinator.syncTaskStatus(context, client, taskStore, task.id)
+                            .exceptionOrNull()?.message
+                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                        throw cancel
+                    } catch (other: Exception) {
+                        other.message
+                    }
+                    if (!failed.isNullOrBlank()) issue = failed
+                }
+                syncIssue = issue
+            } else {
+                syncIssue = null
             }
             if (currentScreen == BurstScreen.TaskManager) refreshTasks() else {
                 refreshProjects()
@@ -257,6 +274,7 @@ fun BurstWorkspaceModal(
                             BurstTaskManagerScreen(
                                 tasks = tasks,
                                 unreadable = brokenTasks,
+                                syncIssue = syncIssue,
                                 onBack = { navigateBack() },
                                 onPauseTask = { taskId ->
                                     val client = ConnectionManager.clientOrNull

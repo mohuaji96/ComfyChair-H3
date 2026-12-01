@@ -606,6 +606,8 @@
     <string name="h3_burst_task_running_segment">正在执行第 %1$d / %2$d 段</string>
     <string name="h3_burst_task_paused_segment">暂停于第 %1$d / %2$d 段</string>
     <string name="h3_burst_task_all_done">已完成全部 %1$d 个分段</string>
+    <string name="h3_burst_sync_failed">进度同步失败：%1$s（显示的是上次读数）</string>
+    <string name="h3_burst_sync_unreachable">服务器没有回应</string>
     <string name="h3_burst_task_error_generic">生成过程中发生异常</string>
     <string name="h3_burst_task_progress">任务进度</string>
     <!-- 连拍工作区：提交与控制的提示 -->

@@ -310,6 +310,12 @@ fun MainNavHost(
     // 任务还住在 H3 页面里，页签一换页面就被销毁、结果没人收，因此这种情况下照旧把这页留在组合里
     // ——缩成 0 尺寸藏起来，逻辑照跑。
     val chainNow by H3RelayChain.state.collectAsState()
+    // 这两个函数以前全工程没人调用，所以进程里根本没有人在跟服务器上的连拍链：胶囊、
+    // 抽屉、任务页全靠自己那点轮询，页面一关就全停在原地。开机接一次，之后谁都不用管。
+    LaunchedEffect(Unit) {
+        H3RelayChain.restore(context)
+        H3RelayChain.watch(context)
+    }
     // Only a job this phone submitted needs the page kept alive; a chain keeps running regardless.
     val h3HasWork = h3JobCount > 0
     var h3EverShown by rememberSaveable { mutableStateOf(false) }
