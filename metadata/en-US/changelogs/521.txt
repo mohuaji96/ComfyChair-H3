@@ -1,0 +1,5 @@
+v0.9.8.8382.653-h3
+Updates:
+- The photo-real style is renamed to 真人写实 (live-action realism) across the tag library, the story library and the prompt rules
+Fixes:
+- More reference images could be added than the workflow can actually submit, with the limit only reported at submit time; the limit now follows the slots the workflow really has

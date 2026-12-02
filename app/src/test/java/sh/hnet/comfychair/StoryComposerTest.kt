@@ -119,7 +119,7 @@ class StoryComposerTest {
         val styles = library().pool("style").map { it.text }
         assertTrue("画风太少", styles.size >= 30)
         assertFalse("水墨不适合这个场景", styles.any { it.contains("水墨") })
-        assertTrue(styles.contains("写实照片"))
+        assertTrue(styles.contains("真人写实"))
     }
 
     @Test

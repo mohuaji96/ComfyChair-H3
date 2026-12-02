@@ -806,7 +806,9 @@ fun H3StudioContent(
         val used = draft.refs.indexOfLast { it.isNotBlank() } + 1
         // A continuing segment has to keep its last slot for the tail frame, so the ceiling is
         // reached one picture earlier and the answer is "reserved", not "server did not say".
-        val ceiling = minOf(refCapacity, if (known > 0) known else refCapacity)
+        // 闸门必须和提交校验同一个数：refLimit = min(服务器声明, 工作流实连槽数)。
+        // 只看声明时，二采模板实连 6 槽却按 9 放行，加到第 7 张点了提交才报超出上限。
+        val ceiling = minOf(refCapacity, H3Plan.refLimit(spec))
         if (used >= ceiling) {
             message = if (reservesTailSlot) context.getString(R.string.h3_refs_reserve_tail, ceiling)
             else context.getString(R.string.h3_refs_min_max, ceiling)
@@ -1225,7 +1227,8 @@ fun H3StudioContent(
                 H3Card(
                     title = stringResource(if (area == H3Plan.Area.R2V) R.string.h3_section_refs else R.string.h3_section_material),
                     subtitle = if (area == H3Plan.Area.R2V) {
-                        val maxCap = minOf(refCapacity, knownRefCeiling.takeIf { it > 0 } ?: refCapacity)
+                        // 与加图闸门、提交校验同一口径，避免标题写 9 而实际只能放 6。
+                        val maxCap = minOf(refCapacity, H3Plan.refLimit(spec))
                         (if (filledRefs.isEmpty()) stringResource(R.string.h3_refs_min_max, maxCap)
                         else stringResource(R.string.h3_refs_selected, filledRefs.size, maxCap) +
                             (if (draft.continuation.isNotBlank()) stringResource(R.string.h3_includes_last) else "")) +

@@ -11,7 +11,7 @@ PRIORITY OVERRIDES (read first; these win over anything below)
 1) NEVER open with a banned realism label: realistic / photorealistic /
    photo-realistic / real photo / hyperrealistic / real life / 8k /
    masterpiece / best quality / octane / unreal engine. Input that starts
-   with 写实照片 or 写实 must be rendered as capture language — body, lens,
+   with 真人写实 or 写实 must be rendered as capture language — body, lens,
    light, flash, grain — never as the banned word. This is the single most
    common failure; check your first sentence before writing further.
 2) Conflicting pose priority is: main act > composition > local detail.

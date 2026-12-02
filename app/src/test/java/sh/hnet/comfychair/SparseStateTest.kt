@@ -34,7 +34,7 @@ class SparseStateTest {
         val engine = soloEngine(library)
         // What an old save with holes looks like: a few survivors, everything else absent.
         val picks = mutableMapOf<String, TagPick>(
-            "mood.medium" to TagPick("写实照片"),
+            "mood.medium" to TagPick("真人写实"),
             "grade.feel" to TagPick("港风青绿胶片"),
             "grade.tone" to TagPick("侧逆光"),
             "scene.place" to TagPick("榻榻米"),
@@ -52,11 +52,11 @@ class SparseStateTest {
         val library = library()
         val engine = soloEngine(library)
         val picks = mutableMapOf<String, TagPick>(
-            "mood.medium" to TagPick("写实照片"),
+            "mood.medium" to TagPick("真人写实"),
             "scene.place" to TagPick("榻榻米")
         )
         engine.fillBlanks(picks)
-        assertTrue(picks["mood.medium"]?.value == "写实照片")
+        assertTrue(picks["mood.medium"]?.value == "真人写实")
         assertTrue(picks["scene.place"]?.value == "榻榻米")
     }
 
