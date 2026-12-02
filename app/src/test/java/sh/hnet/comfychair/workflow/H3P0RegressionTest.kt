@@ -50,12 +50,27 @@ class H3P0RegressionTest {
     @Test fun liteGraphSubgraphKeepsSupportedSlotsOnly() {
         val analysis = H3WorkflowAdapter.inspectAny(liteFile("experimental.json"))!!
         assertEquals(H3WorkflowAdapter.Mode.R2V, analysis.mode)
-        // P0 keeps the 0..5 window; 6/7 must stay untouched and explicitly reported.
-        assertEquals(setOf(0, 1, 2, 3, 4, 5), analysis.referenceInputs.keys)
-        assertTrue(analysis.warnings.any { it.resId == R.string.ad_ref_out_of_range && it.args.any { a -> a.toString().endsWith("ref_image_6") } })
-        assertTrue(analysis.warnings.any { it.resId == R.string.ad_ref_out_of_range && it.args.any { a -> a.toString().endsWith("ref_image_7") } })
+        // 0..8 are the slots the core node declares, so this file's 0..7 all bind — a seventh and
+        // an eighth picture are real slots now, not out-of-range keys.
+        assertEquals(setOf(0, 1, 2, 3, 4, 5, 6, 7), analysis.referenceInputs.keys)
+        assertFalse(
+            "a slot the node declares must not be reported as out of range",
+            analysis.warnings.any { it.resId == R.string.ad_ref_out_of_range }
+        )
         assertTrue("LoRA stack must surface as a diagnostic",
             analysis.warnings.any { it.resId == R.string.ad_lora_stack && it.args.contains("H3PowerLoraStack") })
+    }
+
+    @Test fun aSlotBeyondTheDeclaredNineIsReported() {
+        // Ten sockets: the node takes nine, so the tenth is kept untouched and named.
+        val core = node("MiniMaxH3ReferenceToVideo", "prompt" to "p",
+            *Array(10) { "ref_images.ref_image_$it" to listOf("$it", 0) })
+        val loaders = Array(10) { i -> "$i" to node("LoadImage", "image" to "a.png") }
+        val analysis = H3WorkflowAdapter.inspect(api("100" to core, *loaders))!!
+        assertEquals((0..8).toList(), analysis.referenceInputs.keys.sorted())
+        assertTrue(analysis.warnings.any {
+            it.resId == R.string.ad_ref_out_of_range && it.args.any { a -> a.toString().endsWith("ref_image_9") }
+        })
     }
 
     @Test fun liteGraphConversionIsStable() {
@@ -314,9 +329,14 @@ class H3P0RegressionTest {
     @Test fun referenceSlotsFollowTheWorkflowNotTheUi() {
         val official2 = H3WorkflowAdapter.inspect(official("官方参考生视频.json"))!!
         assertEquals(listOf(0, 1), official2.referenceInputs.keys.sorted())
-        val ext6 = H3WorkflowAdapter.inspect(official("video_minimax_h3_r2v.json"))!!
-        assertEquals(listOf(0, 1, 2, 3, 4, 5), ext6.referenceInputs.keys.sorted())
-        assertTrue("no workflow defines a 9th reference slot", ext6.referenceInputs.keys.none { it > 5 })
+        // The built-in reference template wires all nine slots the core node declares, so the page
+        // may offer nine pictures without the submission refusing the seventh.
+        val full = H3WorkflowAdapter.inspect(official("video_minimax_h3_r2v.json"))!!
+        assertEquals((0..8).toList(), full.referenceInputs.keys.sorted())
+        val plan = H3Plan.resolve(official("video_minimax_h3_r2v.json"))!!
+        assertEquals((0..8).toList(), plan.refIndices)
+        // 9 without /object_info, 9 with it (the node declares max 9): the two agree.
+        assertEquals(9, H3Plan.refLimit(plan))
     }
 
     @Test fun manualModeOverrideAppliesWithoutTouchingTheNodes() {

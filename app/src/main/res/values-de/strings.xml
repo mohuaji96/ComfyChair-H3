@@ -1161,4 +1161,4 @@
     <string name="sg_remove_output">Ausgang entfernen</string>
     <string name="sg_connect_hint_inputs">Tippe auf einen hervorgehobenen Ausgang oder eine Hinzufügen-Buchse</string>
     <string name="sg_connect_hint_outputs">Tippe auf einen hervorgehobenen Eingang oder eine Hinzufügen-Buchse</string>
-</resources>
+<string name="label_lora_trigger_readonly_title">Triggerwörter (Gedrückt halten zum Kopieren)</string><string name="button_lora_trigger_restore_default">Auf Standard zurücksetzen</string><string name="msg_lora_trigger_restored">Triggerwörter auf Standard zurückgesetzt</string><string name="import_type_h3_frames">H3 Text / Bild / Keyframes</string></resources>

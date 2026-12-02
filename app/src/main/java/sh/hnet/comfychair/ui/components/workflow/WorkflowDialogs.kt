@@ -30,15 +30,18 @@ import sh.hnet.comfychair.ui.components.dialogs.InfoDialog
  *
  * @param titleRes The task: import or save
  * @param confirmLabelRes The verb: Continue (import goes on to the server checks) or Save
+ * @param options What the type dropdown holds: the six ordinary types for a save, the same six plus the
+ *   four H3 modes for an import
  * @param fileName The file being imported, under the headline
  * @param isValidating The server checks run: the verb shows a loading indicator, the dialog stays
  */
 @Composable
-fun WorkflowDetailsDialog(
+fun <T> WorkflowDetailsDialog(
     titleRes: Int,
     confirmLabelRes: Int,
-    selectedType: WorkflowType?,
-    onTypeSelected: (WorkflowType) -> Unit,
+    options: List<Pair<T, String>>,
+    selected: T?,
+    onSelect: (T) -> Unit,
     name: String,
     onNameChange: (String) -> Unit,
     nameError: String?,
@@ -49,7 +52,7 @@ fun WorkflowDetailsDialog(
     onDismiss: () -> Unit,
     fileName: String? = null
 ) {
-    val valid = selectedType != null && name.isNotBlank()
+    val valid = selected != null && name.isNotBlank()
     FormDialog(
         title = stringResource(titleRes),
         supportingText = fileName,
@@ -61,9 +64,9 @@ fun WorkflowDetailsDialog(
     ) {
         DialogDropdownField(
             label = stringResource(R.string.label_workflow_type),
-            options = WorkflowTypeDisplay.allTypes.map { (type, nameRes) -> type to stringResource(nameRes) },
-            selected = selectedType,
-            onSelect = onTypeSelected,
+            options = options,
+            selected = selected,
+            onSelect = onSelect,
             enabled = !isValidating
         )
         DialogTextField(

@@ -27,6 +27,9 @@ object H3WorkflowAdapter {
         val format: String = "api")
     private val PROMPT_SOURCES = setOf("PrimitiveStringMultiline", "PrimitiveString")
     private val TRANSPARENT_PREFIX = "ref_images.ref_image_"
+
+    /** Reference picture slots the core node declares (`ref_images` min 0, max 9). */
+    private const val REF_SLOT_LIMIT = 9
     fun nodes(document: JSONObject): JSONObject = document.optJSONObject("nodes") ?: document
 
     /** API first, then LiteGraph. Never throws: recognition failure must not block ordinary imports. */
@@ -53,10 +56,11 @@ object H3WorkflowAdapter {
         if (ids.size > 1) return Analysis(Mode.AMBIGUOUS, "", emptyList(), emptyMap(),
             listOf(H3Message(R.string.ad_ambiguous_cores, ids.size, ids.joinToString { "#$it" })), "")
         val core = ids.single(); val ci = n.getJSONObject(core).getJSONObject("inputs")
-        // 快捷面板只认 6 个槽（0..5）；ref_image_6 以上原样保留并单独提示，
-        // 这是 P0 的既有契约，放宽会让「超出范围」的提示消失。
+        // 快捷面板认 0..8 共九个槽，与 MiniMaxH3ReferenceToVideo 声明的 ref_images max=9 一致；
+        // 更靠后的槽原样保留并单独提示，因为它们连服务端都不收。
         val refs = ci.keys().asSequence().mapNotNull { key ->
-            Regex("ref_images\\.ref_image_([0-5])").matchEntire(key)?.groupValues?.get(1)?.toInt()?.let { it to key }
+            Regex("ref_images\\.ref_image_(\\d+)").matchEntire(key)?.groupValues?.get(1)?.toInt()
+                ?.takeIf { it < REF_SLOT_LIMIT }?.let { it to key }
         }.toMap()
         // last_frame is checked before first_frame: FL2V also carries a first_frame.
         val mode = when {
@@ -172,6 +176,32 @@ object H3WorkflowAdapter {
                 ?: warnings.add(H3Message(R.string.ad_ref_not_loadimage, index+1))
         }
         if(mode == Mode.R2V && 2 !in refs) warnings += H3Message(R.string.ad_ref_slots_limited, refs.size)
+        // Reference videos: the socket and the loader that feeds it, listed like the images so the
+        // file's own wiring is visible. Only known video loaders are followed; the socket is reported
+        // instead of offering a cell that would write a name into a node the server can't read it from.
+        if(mode == Mode.R2V) {
+            val videoFileInput = mapOf(
+                "LoadVideo" to "file",
+                "VHS_LoadVideo" to "video",
+                "VHS_LoadVideoPath" to "video"
+            )
+            val videoRefs = ci.keys().asSequence().mapNotNull { key ->
+                Regex("ref_videos\\.ref_video_(\\d{1,2})").matchEntire(key)?.groupValues?.get(1)?.toIntOrNull()?.let { it to key }
+            }.toMap()
+            videoRefs.toSortedMap().forEach { (index, key) ->
+                val found = upstreamAny(core, key, videoFileInput.keys).firstOrNull()
+                val field = found?.let { videoFileInput[it.second] }
+                if (found != null && field != null) {
+                    add(found.first, field, R.string.ad_label_reference_video, "video", index,
+                        labelArg = "${index+1}")
+                } else if (upstream(core, key, "LoadImage") != null) {
+                    // A video socket wired to an image loader is a real mismatch worth naming
+                    warnings += H3Message(R.string.ad_ref_not_loadimage, index + 1)
+                } else {
+                    warnings += H3Message(R.string.ad_ref_video_not_loadvideo, index + 1)
+                }
+            }
+        }
         listOf(
             R.string.ad_label_prompt to { b: Binding -> b.kind=="prompt" },
             R.string.ad_label_unet to { b: Binding -> b.input=="unet_name" },

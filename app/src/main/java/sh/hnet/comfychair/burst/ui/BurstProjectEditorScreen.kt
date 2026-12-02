@@ -88,6 +88,7 @@ import sh.hnet.comfychair.burst.model.BurstSegment
 import sh.hnet.comfychair.burst.model.ContinuationMode
 import sh.hnet.comfychair.burst.storage.BurstProjectStore
 import sh.hnet.comfychair.ui.components.H3ChoiceField
+import sh.hnet.comfychair.ui.components.LoraTriggerField
 import sh.hnet.comfychair.ui.components.H3CommonParam
 import sh.hnet.comfychair.ui.components.H3CommonParamsSheet
 import sh.hnet.comfychair.ui.components.H3LabeledChoice
@@ -1559,45 +1560,55 @@ private fun LoraRow(
     onChange: (BurstLoRA) -> Unit,
     onRemove: () -> Unit
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(top = 6.dp)
     ) {
-        Box(Modifier.weight(1f)) {
-            if (options.isEmpty()) {
-                H3TextBox(
-                    value = lora.modelName,
-                    onValueChange = { onChange(lora.copy(modelName = it)) },
-                    placeholder = stringResource(R.string.h3_burst_lora_name_hint),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            } else {
-                H3ChoiceField(
-                    label = stringResource(R.string.h3_lora_file),
-                    selectedValue = lora.modelName,
-                    options = options,
-                    onValueChange = { onChange(lora.copy(modelName = it)) },
-                    modifier = Modifier.fillMaxWidth()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (options.isEmpty()) {
+                    H3TextBox(
+                        value = lora.modelName,
+                        onValueChange = { onChange(lora.copy(modelName = it)) },
+                        placeholder = stringResource(R.string.h3_burst_lora_name_hint),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    H3ChoiceField(
+                        label = stringResource(R.string.h3_lora_file),
+                        selectedValue = lora.modelName,
+                        options = options,
+                        onValueChange = { onChange(lora.copy(modelName = it)) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            H3TextBox(
+                value = lora.weight.toString(),
+                onValueChange = { text ->
+                    text.toFloatOrNull()?.let { onChange(lora.copy(weight = it.coerceIn(0f, 2f))) }
+                },
+                keyboardType = KeyboardType.Decimal,
+                modifier = Modifier.width(72.dp)
+            )
+            IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = stringResource(R.string.h3_remove),
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
-        H3TextBox(
-            value = lora.weight.toString(),
-            onValueChange = { text ->
-                text.toFloatOrNull()?.let { onChange(lora.copy(weight = it.coerceIn(0f, 2f))) }
-            },
-            keyboardType = KeyboardType.Decimal,
-            modifier = Modifier.width(72.dp)
-        )
-        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-            Icon(
-                Icons.Default.Close,
-                contentDescription = stringResource(R.string.h3_remove),
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(18.dp)
+        if (lora.modelName.isNotBlank()) {
+            LoraTriggerField(
+                name = lora.modelName,
+                modifier = Modifier.padding(top = 4.dp)
             )
         }
     }

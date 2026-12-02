@@ -273,6 +273,18 @@
       "ref_images.ref_image_5": [
         "150",
         0
+      ],
+      "ref_images.ref_image_6": [
+        "151",
+        0
+      ],
+      "ref_images.ref_image_7": [
+        "152",
+        0
+      ],
+      "ref_images.ref_image_8": [
+        "153",
+        0
       ]
     },
     "class_type": "MiniMaxH3ReferenceToVideo",
@@ -416,6 +428,33 @@
     }
   },
   "150": {
+    "inputs": {
+      "image": "mecha_dragon_lightning.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "151": {
+    "inputs": {
+      "image": "mecha_dragon_lightning.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "152": {
+    "inputs": {
+      "image": "mecha_dragon_lightning.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "加载图像"
+    }
+  },
+  "153": {
     "inputs": {
       "image": "mecha_dragon_lightning.png"
     },

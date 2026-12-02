@@ -1194,4 +1194,4 @@
     <string name="sg_remove_output">Supprimer la sortie</string>
     <string name="sg_connect_hint_inputs">Touchez une sortie mise en évidence ou une prise « ajouter »</string>
     <string name="sg_connect_hint_outputs">Touchez une entrée mise en évidence ou une prise « ajouter »</string>
-</resources>
+<string name="label_lora_trigger_readonly_title">Mots déclencheurs (appui long pour copier)</string><string name="button_lora_trigger_restore_default">Rétablir par défaut</string><string name="msg_lora_trigger_restored">Mots déclencheurs réinitialisés</string><string name="import_type_h3_frames">H3 Texte / Image / Images clés</string></resources>

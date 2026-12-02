@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Polyline
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.SettingsBackupRestore
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
@@ -146,6 +147,12 @@ fun SettingsRootScreen(
                     stringResource(R.string.settings_prompt_optimize_title),
                     supporting = stringResource(R.string.settings_prompt_optimize_sub)
                 ) { onOpenPage(SettingsRoute.Prompt) }
+            }
+            row { shapes ->
+                SettingsNavigationRow(
+                    shapes, Icons.Rounded.Sell, stringResource(R.string.title_settings_lora_triggers),
+                    supporting = stringResource(R.string.desc_settings_lora_triggers)
+                ) { onOpenPage(SettingsRoute.LoraTriggers) }
             }
         }
         SettingsGroup(stringResource(R.string.title_settings_group_data)) {

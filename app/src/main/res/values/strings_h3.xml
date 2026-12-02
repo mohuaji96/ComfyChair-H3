@@ -76,6 +76,9 @@
     <string name="h3_replace">Replace</string>
     <string name="h3_audio_ref">Audio reference (optional)</string>
     <string name="h3_add_audio_n">Add audio track %1$d</string>
+    <string name="h3_video_ref">Video reference (optional)</string>
+    <string name="h3_video_count">%1$d / %2$d</string>
+    <string name="h3_add_video_n">Add reference video %1$d</string>
     <string name="h3_duration_seconds">Duration (seconds)</string>
     <string name="h3_aspect_ratio">Aspect ratio</string>
     <string name="h3_no_ratio_editor">This workflow has no editable ratio selector</string>
@@ -171,6 +174,10 @@
     <string name="h3_msg_audio_read_failed">Could not read the audio: %1$s</string>
     <string name="h3_msg_audio_added">Audio track %1$d added</string>
     <string name="h3_msg_audio_upload_failed">Audio upload failed: %1$s</string>
+    <string name="h3_msg_uploading_video">Uploading video…</string>
+    <string name="h3_msg_video_read_failed">Could not read the video: %1$s</string>
+    <string name="h3_msg_video_added">Reference video %1$d added</string>
+    <string name="h3_msg_video_upload_failed">Video upload failed: %1$s</string>
     <string name="h3_msg_queue_cleared">Cleared the server queue</string>
     <string name="h3_msg_queue_clear_failed">Could not clear the queue: the server did not respond</string>
     <string name="h3_msg_queue_empty">Nothing is queued</string>
@@ -250,6 +257,7 @@
     <string name="h3_err_image_unsupported">Unsupported image, or its pixel count is too large</string>
     <string name="h3_err_image_decode">Could not decode the image</string>
     <string name="h3_err_audio_too_big">Audio is over 64 MB</string>
+    <string name="h3_err_video_too_big">Video is over 100 MB</string>
     <string name="h3_err_workflow_unresolved">Cannot read the current workflow</string>
     <string name="h3_mode_fl_no_first">Last-frame video</string>
     <string name="h3_model_unknown">Base model not detected</string>

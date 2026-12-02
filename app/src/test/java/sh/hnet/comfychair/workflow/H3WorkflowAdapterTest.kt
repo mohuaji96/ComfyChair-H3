@@ -18,13 +18,13 @@ class H3WorkflowAdapterTest {
         assertEquals(H3WorkflowAdapter.Mode.I2V,H3WorkflowAdapter.inspect(source("官方图生视频.json"))!!.mode)
         assertEquals(H3WorkflowAdapter.Mode.R2V,H3WorkflowAdapter.inspect(source("官方参考生视频.json"))!!.mode)
     }
-    @Test fun referencesRetainSixSlotsAndPictureText() {
+    @Test fun referencesRetainNineSlotsAndPictureText() {
         val original=source("video_minimax_h3_r2v.json")
         val before=H3WorkflowAdapter.inspect(original)!!
         var edited=H3WorkflowAdapter.setReference(original,1,"replacement.png")
         edited=H3WorkflowAdapter.setReference(edited,0,null)
         val after=H3WorkflowAdapter.inspect(edited)!!
-        assertEquals(setOf(1,2,3,4,5),after.referenceInputs.keys)
+        assertEquals(setOf(1,2,3,4,5,6,7,8),after.referenceInputs.keys)
         assertEquals(before.bindings.single {it.kind=="prompt"}.value,after.bindings.single {it.kind=="prompt"}.value)
         assertEquals("replacement.png",after.bindings.single {it.slot==1 && it.kind=="image"}.value)
     }

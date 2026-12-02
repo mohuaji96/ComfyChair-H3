@@ -128,6 +128,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.WorkflowTypeDisplay
 import sh.hnet.comfychair.model.CustomFields
 import sh.hnet.comfychair.ui.components.LinkedValue
 import sh.hnet.comfychair.ui.components.NodeBrowserBottomSheet
@@ -1547,8 +1548,10 @@ fun WorkflowEditorScreen(
             WorkflowDetailsDialog(
                 titleRes = R.string.title_save_workflow,
                 confirmLabelRes = R.string.button_save,
-                selectedType = uiState.saveDialogSelectedType,
-                onTypeSelected = { viewModel.onSaveDialogTypeSelected(it) },
+                // Saving from the editor is not an import: only the six ordinary types
+                options = WorkflowTypeDisplay.allTypes.map { (type, nameRes) -> type to stringResource(nameRes) },
+                selected = uiState.saveDialogSelectedType,
+                onSelect = { viewModel.onSaveDialogTypeSelected(it) },
                 name = uiState.saveDialogName,
                 onNameChange = { viewModel.onSaveDialogNameChange(it) },
                 nameError = uiState.saveDialogNameError,

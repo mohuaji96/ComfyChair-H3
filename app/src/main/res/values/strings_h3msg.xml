@@ -35,6 +35,8 @@
     <string name="ad_label_frame_first">First frame</string>
     <string name="ad_label_frame_last">Last frame</string>
     <string name="ad_label_reference">Reference image %1$s</string>
+    <string name="ad_label_reference_video">Reference video %1$s</string>
+    <string name="ad_ref_video_not_loadvideo">Reference video %1$d is not a supported video loader</string>
 
     <string name="ad_err_read_only">%1$s is read-only (the node is bypassed or its path is unproven)</string>
     <string name="ad_err_now_linked">This parameter is now a connection. Reopen the panel.</string>
@@ -86,6 +88,8 @@
     <string name="plan_err_ref_limit">The server accepts only %1$d reference images</string>
     <string name="plan_err_ref_slots">This workflow has only %1$d reference inputs; image %2$d does not fit</string>
     <string name="plan_err_audio_node_missing">Reference audio node #%1$s no longer exists</string>
+    <string name="plan_err_ref_video_missing">This workflow has no usable reference video input</string>
+    <string name="plan_err_ref_video_slots">This workflow has only %1$d reference video inputs; clip %2$d does not fit</string>
     <string name="plan_err_res_node_missing">The resolution node no longer exists</string>
     <string name="plan_err_custom_wh">Custom size needs both width and height</string>
     <string name="plan_err_ratio">The server does not accept the ratio %1$s</string>

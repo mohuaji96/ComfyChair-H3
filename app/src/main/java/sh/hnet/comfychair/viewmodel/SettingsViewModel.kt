@@ -36,6 +36,7 @@ import sh.hnet.comfychair.burst.BurstWatchService
 import sh.hnet.comfychair.storage.BackupRestore
 import sh.hnet.comfychair.storage.CredentialStorage
 import sh.hnet.comfychair.storage.GalleryMetadataCache
+import sh.hnet.comfychair.storage.LoraTriggerStore
 import sh.hnet.comfychair.storage.MediaStorageMode
 import sh.hnet.comfychair.storage.PromptPresetStorage
 import sh.hnet.comfychair.storage.RestoreResult
@@ -408,6 +409,8 @@ class SettingsViewModel : ViewModel() {
             withContext(Dispatchers.IO) {
                 // App settings, then each workflow's values and each screen's choices
                 AppSettings.clearAll(context)
+                // Trigger words belong to the LoRA files, so they are read again after a reset
+                LoraTriggerStore.clearAll(context)
                 WorkflowValuesStorage(context).clearAll()
                 listOf(
                     "TextToImageFragmentPrefs",

@@ -127,6 +127,9 @@ import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import sh.hnet.comfychair.burst.ui.BurstScreen
 import sh.hnet.comfychair.burst.ui.BurstWorkspaceModal
 import sh.hnet.comfychair.ui.components.LocalMediaViewer
+import sh.hnet.comfychair.storage.LoraTriggerStore
+import sh.hnet.comfychair.ui.components.LoraTriggerField
+import sh.hnet.comfychair.util.LoraTriggerAssembly
 import sh.hnet.comfychair.viewmodel.ContentType
 import sh.hnet.comfychair.viewmodel.GenerationViewModel
 import sh.hnet.comfychair.viewmodel.MediaViewerItem
@@ -140,6 +143,8 @@ internal const val H3_OWNER_ID = "H3_WORKSPACE"
 private const val H3_CELL_ADD = -1
 private const val H3_CELL_TAIL = -2
 private const val H3_MAX_PICTURES = 9
+/** Same ceiling the other video pages use; past it the upload is refused before it starts. */
+private const val H3_REF_VIDEO_MAX_BYTES = 100 * 1024 * 1024
 // The plugin refuses a chain longer than this, so the phone stops staging at the same number
 // instead of letting the user build a batch that can only be rejected at the very end.
 
@@ -267,6 +272,7 @@ fun H3StudioContent(
     var showTurbo by rememberSaveable { mutableStateOf(false) }
     // Reference audio is on almost no run, so the section stays a single line until tapped.
     var showAudio by remember(workflowId) { mutableStateOf(false) }
+    var showVideo by remember(workflowId) { mutableStateOf(false) }
     // Which number is being edited in the shared dialog; null closes it. The draft is only
     // touched on 确定, so 取消 is a true discard instead of a reverse patch.
     var editing by remember(workflowId) { mutableStateOf<H3NumberParam?>(null) }
@@ -275,6 +281,8 @@ fun H3StudioContent(
     var sourcePickerSlot by remember { mutableStateOf<String?>(null) }
     /** Which reference-audio slot the picker is filling; -1 means no pick is in flight. */
     var pendingAudio by remember { mutableStateOf(-1) }
+    /** Which reference-video slot the picker is filling; -1 means no pick is in flight. */
+    var pendingVideo by remember { mutableStateOf(-1) }
     var previewRevision by remember { mutableStateOf(0) }
     val turboKeys = remember(spec) { H3TurboKeys.from(spec) }
     val isTurbo = turboKeys.complete
@@ -342,6 +350,25 @@ fun H3StudioContent(
         ratios.filter { it.first !in H3Resolution.commonRatios }
     }
 
+    fun effectivePrompt(rawPrompt: String, plan: H3Plan.Spec, d: H3Draft): String {
+        val activeLoraNames = buildList {
+            plan.loras.forEach { slot ->
+                val state = d.loras[slot.id] ?: H3LoraDraft(slot.file, slot.strength, slot.enabled)
+                val file = state.file.ifBlank { slot.file }
+                if (state.enabled && file.isNotBlank()) {
+                    add(file)
+                }
+            }
+            d.extraLoras.take(H3Plan.LoraAdd.MAX_ENTRIES).forEach { entry ->
+                if (entry.name.isNotBlank()) {
+                    add(entry.name)
+                }
+            }
+        }
+        val triggers = activeLoraNames.map { LoraTriggerStore.of(context, it) }
+        return LoraTriggerAssembly.prepend(rawPrompt, LoraTriggerAssembly.wordsFor(rawPrompt, triggers))
+    }
+
     /**
      * One segment's request, read off that segment's own draft. A chain is a batch of drafts, so
      * nothing here may look at the draft on screen.
@@ -359,11 +386,12 @@ fun H3StudioContent(
             height = d.customH.trim().toIntOrNull()
             ratio = null
         }
+        val assembledPrompt = effectivePrompt(d.prompt, plan, d)
         return H3Plan.Request(
             // 连拍 only exists on the reference-to-video page: a chain continues from a clip's
             // last frame, and that is the one core with a socket for it.
             mode = H3Plan.Mode.R2V,
-            prompt = d.prompt,
+            prompt = assembledPrompt,
             ratio = ratio,
             megapixels = d.mp.toDoubleOrNull(),
             customWidth = width,
@@ -392,6 +420,7 @@ fun H3StudioContent(
             steps = d.steps.toIntOrNull(),
             references = submitted,
             refAudios = d.audios.filter { it.isNotBlank() },
+            refVideos = d.videos.filter { it.isNotBlank() },
             maxReferences = knownRefCeiling.takeIf { it > 0 },
             extras = modelPayload(plan, d, context)
         )
@@ -759,6 +788,47 @@ fun H3StudioContent(
         }
     }
 
+    /**
+     * Reference video, uploaded byte for byte like the audio: the clip's own container is what the
+     * server gets, and only its name goes into the loader cell the workflow already wires.
+     */
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val target = ConnectionManager.clientOrNull
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        busy = true; message = context.getString(R.string.h3_msg_uploading_video)
+        scope.launch {
+            val picked = runCatching {
+                withContext(Dispatchers.IO) {
+                    val display = queryDisplayName(context, uri).orEmpty()
+                    val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                    val bytes = context.contentResolver.openInputStream(uri)!!
+                        .use { it.readNBytes(H3_REF_VIDEO_MAX_BYTES + 1) }
+                    require(bytes.size <= H3_REF_VIDEO_MAX_BYTES) { context.getString(R.string.h3_err_video_too_big) }
+                    display to (mime to bytes)
+                }
+            }.getOrElse { busy = false; message = context.getString(R.string.h3_msg_video_read_failed, it.message.orEmpty()); return@launch }
+            val (display, payload) = picked
+            val (mime, bytes) = payload
+            val ext = display.substringAfterLast('.', "")
+                .takeIf { it.length in 1..5 && it.all(Char::isLetterOrDigit) } ?: "mp4"
+            val filename = "h3_${UUID.randomUUID()}.$ext"
+            target.uploadImage(bytes, filename, overwrite = false, returnFullPath = true, mimeType = mime) { ok, name, error, _ ->
+                main.post {
+                    busy = false
+                    if (target !== ConnectionManager.clientOrNull) message = context.getString(R.string.h3_msg_switched_upload)
+                    else if (ok && name != null) {
+                        val index = pendingVideo.coerceAtLeast(0)
+                        val videos = draft.videos.toMutableList()
+                        while (videos.size <= index) videos.add("")
+                        videos[index] = name
+                        update(draft.copy(videos = videos))
+                        message = context.getString(R.string.h3_msg_video_added, index + 1)
+                    } else message = context.getString(R.string.h3_msg_video_upload_failed, error ?: context.getString(R.string.h3_msg_no_filename))
+                }
+            }
+        }
+    }
+
     // Poll the server for the finished output instead of waiting for a gallery refresh: /history
     // is cheap, and it also covers a job the WebSocket missed while the app was backgrounded.
     LaunchedEffect(lastPromptId) {
@@ -918,9 +988,10 @@ fun H3StudioContent(
                     val wrapped = wrappedObj.toString()
                     val attributed = WorkflowManager.applyNodeAttributeEdits(wrapped, workflowId)
                     val plan = H3Plan.resolve(attributed) ?: error(context.getString(R.string.h3_err_workflow_unresolved))
+                    val assembledPrompt = effectivePrompt(draft.prompt, plan, draft)
                     H3Plan.build(attributed, plan, H3Plan.Request(
                         mode = mode,
-                        prompt = draft.prompt,
+                        prompt = assembledPrompt,
                         ratio = ratio,
                         megapixels = mpValue,
                         customWidth = customW,
@@ -949,6 +1020,10 @@ fun H3StudioContent(
                         refAudios = if (mode == H3Plan.Mode.R2V) {
                             draft.audios.filter { it.isNotBlank() }
                         } else emptyList(),
+                        // Only the reference page has these sockets, and only a file that wires them
+                        // offers the section at all; otherwise the list stays empty and nothing is sent.
+                        refVideos = if (mode == H3Plan.Mode.R2V && plan.supportsVideo)
+                            draft.videos.filter { it.isNotBlank() } else emptyList(),
                         firstFrame = if (mode == H3Plan.Mode.I2V || mode == H3Plan.Mode.FL2V)
                             draft.first.takeIf { it.isNotBlank() } else null,
                         lastFrame = if (mode == H3Plan.Mode.FL2V)
@@ -1435,6 +1510,25 @@ fun H3StudioContent(
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
+
+                        // Reference video: offered only when the file itself wires a
+                        // `ref_videos` socket, and an empty one is cut from the submission copy.
+                        if (spec.supportsVideo) {
+                            H3Divider()
+                            H3VideoSection(
+                                files = draft.videos,
+                                max = spec.videoSlots.size,
+                                expanded = showVideo,
+                                enabled = !busy && client != null,
+                                onToggle = { showVideo = !showVideo },
+                                onPick = { index -> pendingVideo = index; videoPicker.launch("video/*") },
+                                onRemove = { index ->
+                                    update(draft.copy(
+                                        videos = draft.videos.filterIndexed { i, _ -> i != index }
+                                    ))
+                                }
+                            )
+                        }
                     } else {
                         // 首帧 / 尾帧 side by side: they are one pair, and a 16:9 half-width
                         // preview is still readable.
@@ -1606,13 +1700,20 @@ fun H3StudioContent(
                                         label = stringResource(R.string.h3_lora_file),
                                         selectedValue = state.file,
                                         options = models.loras,
-                                        onValueChange = {
-                                            update(draft.copy(loras = draft.loras + (slot.id to state.copy(file = it))))
-                                        },
-                                        enabled = !busy,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
+                                         onValueChange = {
+                                             update(draft.copy(loras = draft.loras + (slot.id to state.copy(file = it))))
+                                         },
+                                         enabled = !busy,
+                                         modifier = Modifier.fillMaxWidth()
+                                     )
+                                     val loraFileName = state.file.ifBlank { slot.file }
+                                     if (loraFileName.isNotBlank()) {
+                                         LoraTriggerField(
+                                             name = loraFileName,
+                                             modifier = Modifier.padding(top = 4.dp)
+                                         )
+                                     }
+                                 }
                             }
                         }
                         // Extra LoRA chain: appended after the workflow's own loaders, only in the
@@ -1676,11 +1777,17 @@ fun H3StudioContent(
                                             },
                                             placeholder = "1.0",
                                             enabled = !busy,
-                                            keyboardType = KeyboardType.Decimal,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
+                                             keyboardType = KeyboardType.Decimal,
+                                             modifier = Modifier.weight(1f)
+                                         )
+                                     }
+                                     if (entry.name.isNotBlank()) {
+                                         LoraTriggerField(
+                                             name = entry.name,
+                                             modifier = Modifier.padding(top = 4.dp)
+                                         )
+                                     }
+                                 }
                             }
                         }
                         // 模型列表刷新留在本卡底部：换的是这份工作流要用的文件，不该跑进系统设置页。
@@ -2631,6 +2738,8 @@ private data class H3Draft(
     /** Standalone reference audio in slot order; the durations are display-only. */
     val audios: List<String> = emptyList(),
     val audioSeconds: List<String> = emptyList(),
+    /** Reference videos in slot order; each one a file already on the server. */
+    val videos: List<String> = emptyList(),
     val unet: String = "",
     val loras: Map<String, H3LoraDraft> = emptyMap(),
     /** `nodeId:input` -> draft text: advanced scalars and model files share one map. */
@@ -2976,9 +3085,12 @@ private class H3DraftStore(context: android.content.Context) {
             audios = o.optJSONArray("audios")?.let { arr ->
                 (0 until arr.length()).map { arr.optString(it) }
             }.orEmpty(),
-            audioSeconds = o.optJSONArray("audioSeconds")?.let { arr ->
-                (0 until arr.length()).map { arr.optString(it) }
-            }.orEmpty(),
+             audioSeconds = o.optJSONArray("audioSeconds")?.let { arr ->
+                 (0 until arr.length()).map { arr.optString(it) }
+             }.orEmpty(),
+             videos = o.optJSONArray("videos")?.let { arr ->
+                 (0 until arr.length()).map { arr.optString(it) }
+             }.orEmpty(),
             unet = o.optString("unet", ""),
             loras = loras,
             extras = extras,
@@ -3010,6 +3122,7 @@ private class H3DraftStore(context: android.content.Context) {
             .put("continuationFlag", draft.continuationFlag)
         o.put("audios", JSONArray().also { arr -> draft.audios.forEach { arr.put(it) } })
         o.put("audioSeconds", JSONArray().also { arr -> draft.audioSeconds.forEach { arr.put(it) } })
+        o.put("videos", JSONArray().also { arr -> draft.videos.forEach { arr.put(it) } })
         o.put("refs", JSONArray().also { arr -> draft.refs.forEach { arr.put(it) } })
         val loras = JSONObject()
         draft.loras.forEach { (key, value) ->
@@ -3979,6 +4092,72 @@ private fun H3AudioSection(
                     modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
                 ) {
                     Text(stringResource(R.string.h3_add_audio_n, files.size + 1), maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Reference videos, one row per socket. Same shape as the audio section: the list only grows after
+ * an upload lands, and a socket left empty is cut from the submission copy rather than sent with
+ * whatever name the file's author had in it.
+ */
+@Composable
+private fun H3VideoSection(
+    files: List<String>,
+    max: Int,
+    expanded: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    onPick: (Int) -> Unit,
+    onRemove: (Int) -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(enabled = enabled, onClick = onToggle)
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(stringResource(R.string.h3_video_ref), style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.weight(1f))
+            Text(
+                if (files.none { it.isNotBlank() }) stringResource(R.string.h3_not_selected_short)
+                else stringResource(R.string.h3_video_count, files.count { it.isNotBlank() }, max),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1, softWrap = false,
+                color = if (files.none { it.isNotBlank() }) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Text(if (expanded) "  \u25be" else "  \u25b8", style = MaterialTheme.typography.labelSmall)
+        }
+        if (expanded) {
+            files.forEachIndexed { index, file ->
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("V${index + 1}", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Spacer(Modifier.width(8.dp))
+                    Text(file, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { onPick(index) }, enabled = enabled) {
+                        Text(stringResource(R.string.h3_replace), style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(onClick = { onRemove(index) }, enabled = enabled) {
+                        Text(stringResource(R.string.h3_remove), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+            if (files.size < max) {
+                OutlinedButton(
+                    onClick = { onPick(files.size) },
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+                ) {
+                    Text(stringResource(R.string.h3_add_video_n, files.size + 1), maxLines = 1, softWrap = false)
                 }
             }
         }

@@ -1,0 +1,11 @@
+v0.9.8.8382.655-h3
+Updates:
+- New: Added LoRA trigger words, auto-prepending to prompt start
+- New: Trigger multi-select (1st default), long-press copy
+- New: LoRA triggers in H3 video and burst workspaces
+- Merged H3 import options into Frames and Reference
+- Built-in H3 reference template expands to 9 image slots
+Fixes:
+- Advanced H3 reference workflows hidden in Reference tab
+- Subgraph H3 workflows missing reference inputs on submit
+- 7th reference image falsely rejected as over limit

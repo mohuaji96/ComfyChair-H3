@@ -349,7 +349,7 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 
 | | |
 | :--- | :--- |
-| Version | 0.9.8.8382.653-h3 (version code 521) |
+| Version | 0.9.8.8382.655-h3 (version code 522) |
 | Platform | Android 13 (API 33) and newer |
 | Package | `com.comfychair.h3` |
 | Base | [ComfyChair](https://github.com/legal-hkr/comfychair) (GPL-3.0) |
@@ -362,8 +362,8 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 
 The last two releases:
 
+- **0.9.8.8382.655 (vc 522)**: added LoRA trigger words support, automatically prepending to prompt start; trigger multi-select chips and long-press copy; merged H3 import options; expanded built-in reference template to 9 slots
 - **0.9.8.8382.653 (vc 521)**: the photo-real style is renamed to 真人写实 (live-action realism) across the tag library, the story library and the prompt rules; more reference images could be added than the workflow can actually submit, with the limit only reported at submit time
-- **0.9.8.8382.652 (vc 520)**: burst segments take a typed 6 to 9 seconds; the project overview sits above the project defaults; a new "burst notifications and background follow" switch keeps reading progress while the phone is locked; the gallery's burst tab groups videos by project; Stop now shows "stopping" and takes already-finished videos are no longer marked failed (plugin 1.3.7+)
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 

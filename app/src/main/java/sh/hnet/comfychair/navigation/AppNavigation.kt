@@ -43,6 +43,8 @@ sealed class SettingsRoute(val route: String) {
     data object MediaPrivacy : SettingsRoute("media_privacy_settings")
     data object Language : SettingsRoute("language_settings")
     data object WorkflowEditor : SettingsRoute("workflow_editor_settings")
+    /** Trigger words of the LoRAs picked so far, read from their files or typed in by hand. */
+    data object LoraTriggers : SettingsRoute("lora_trigger_settings")
 
     // Prompt optimiser & templates
     data object Prompt : SettingsRoute("prompt_settings")

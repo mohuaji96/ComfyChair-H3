@@ -12,14 +12,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import sh.hnet.comfychair.connection.ConnectionManager
+import sh.hnet.comfychair.model.LoraTrigger
 import sh.hnet.comfychair.model.NodeAttributeEdits
 import sh.hnet.comfychair.model.WorkflowDefaults
 import sh.hnet.comfychair.model.WorkflowValues
 import sh.hnet.comfychair.storage.AppSettings
+import sh.hnet.comfychair.storage.LoraTriggerStore
 import sh.hnet.comfychair.storage.WorkflowValuesStorage
 import sh.hnet.comfychair.util.BypassNodeResolver
 import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.util.LoraInjectionUtils
+import sh.hnet.comfychair.util.LoraTriggerAssembly
 import sh.hnet.comfychair.util.Obfuscator
 import sh.hnet.comfychair.util.UuidUtils
 import sh.hnet.comfychair.util.ValidationUtils
@@ -1403,16 +1406,31 @@ object WorkflowManager {
      */
     fun getAllWorkflows(space: WorkflowSpace): List<Workflow> = workflows.filter { it.space == space }
 
-    fun importH3Workflow(source: String, name: String, description: String): Result<Workflow> = runCatching {
+    /**
+     * @param chosenMode The mode picked in the import dialog. It is what lets a file with several H3 cores
+     * through, which the graph alone cannot settle, and it is remembered for that workflow so the
+     * workspace stops asking. A file that settles its own mode keeps it.
+     */
+    fun importH3Workflow(
+        source: String,
+        name: String,
+        description: String,
+        chosenMode: sh.hnet.comfychair.workflow.H3WorkflowAdapter.Mode? = null
+    ): Result<Workflow> = runCatching {
         val analysis = sh.hnet.comfychair.workflow.H3WorkflowAdapter.inspectAny(source) ?: error(applicationContext.getString(R.string.wm_not_h3))
-        require(analysis.mode != sh.hnet.comfychair.workflow.H3WorkflowAdapter.Mode.AMBIGUOUS) {
+        val mode = chosenMode ?: analysis.mode.takeIf { it != sh.hnet.comfychair.workflow.H3WorkflowAdapter.Mode.AMBIGUOUS }
+        requireNotNull(mode) {
             analysis.warnings.firstOrNull()?.format(applicationContext) ?: applicationContext.getString(R.string.wm_h3_ambiguous)
         }
-        val type = if (analysis.mode == sh.hnet.comfychair.workflow.H3WorkflowAdapter.Mode.T2V) WorkflowType.TTV else WorkflowType.ITV
+        val type = if (mode == sh.hnet.comfychair.workflow.H3WorkflowAdapter.Mode.T2V) WorkflowType.TTV else WorkflowType.ITV
         val stored = if (analysis.format == "litegraph")
             sh.hnet.comfychair.workflow.H3LiteGraphAdapter.convert(org.json.JSONObject(source)).toString(2)
         else source
         val workflow = addUserWorkflowWithMapping(name, description, stored, type, emptyMap()).getOrThrow()
+        if (chosenMode != null) {
+            val planMode = runCatching { sh.hnet.comfychair.workflow.H3Plan.Mode.valueOf(chosenMode.name) }.getOrNull()
+            planMode?.let { sh.hnet.comfychair.storage.H3ModeOverrideStore.save(applicationContext, workflow.id, it) }
+        }
         try {
             sh.hnet.comfychair.storage.H3SourceStore(applicationContext).open(workflow.id, stored)
             if (analysis.format == "litegraph")
@@ -1820,8 +1838,13 @@ object WorkflowManager {
         // Values shown on subgraph instances are inputs there, as the fields and edits name them
         var json = Subgraphs.exposeJson(workflow.jsonContent)
 
-        // Prompts and models
-        json = json.replace("{{positive_prompt}}", escapeForJson(params.positivePrompt))
+        // Prompts and models. A LoRA's trigger words are added here rather than into the prompt
+        // field, so re-rolling the library or the story composer can't drop them.
+        val positivePrompt = LoraTriggerAssembly.append(
+            params.positivePrompt,
+            LoraTriggerAssembly.wordsFor(params.positivePrompt, triggersOfSubmittedLoras(params))
+        )
+        json = json.replace("{{positive_prompt}}", escapeForJson(positivePrompt))
         json = json.replace("{{negative_prompt}}", escapeForJson(params.negativePrompt))
         ModelSlot.entries.forEach { slot ->
             json = json.replace("{{${slot.placeholder}}}", escapeForJson(params.selection(slot)))
@@ -1888,6 +1911,20 @@ object WorkflowManager {
             json = injectAdditionalVideoLoras(json, params.lownoiseLoraChain, isHighNoise = false)
         }
         return json
+    }
+
+    /**
+     * Trigger words of the LoRAs this job will actually load: the main chain plus, on a dual-model
+     * workflow, the high and low noise chains.
+     *
+     * Read at submit time, so a retry or a hand-written phrase in Settings applies to the next job
+     * without touching the prompt the user sees.
+     */
+    private fun triggersOfSubmittedLoras(params: GenerationParams): List<LoraTrigger> {
+        val chains = listOf(params.loraChain, params.highnoiseLoraChain, params.lownoiseLoraChain)
+        if (chains.all { it.isEmpty() }) return emptyList()
+        if (!isInitialized) return emptyList()
+        return LoraTriggerAssembly.triggersOf(chains) { name -> LoraTriggerStore.of(applicationContext, name) }
     }
 
     /**

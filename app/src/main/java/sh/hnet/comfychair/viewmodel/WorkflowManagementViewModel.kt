@@ -30,6 +30,8 @@ import sh.hnet.comfychair.util.LiteGraphConverter
 import sh.hnet.comfychair.util.Obfuscator
 import sh.hnet.comfychair.util.ValidationUtils
 import sh.hnet.comfychair.util.WorkflowJsonAnalyzer
+import sh.hnet.comfychair.workflow.H3WorkflowAdapter
+import sh.hnet.comfychair.workflow.ImportTarget
 import sh.hnet.comfychair.workflow.PendingWorkflowUpload
 import sh.hnet.comfychair.workflow.Subgraphs
 import sh.hnet.comfychair.workflow.WorkflowMappingState
@@ -76,7 +78,8 @@ data class WorkflowManagementUiState(
     // Import dialog state
     val showImportDialog: Boolean = false,
     val pendingImportJsonContent: String = "",
-    val importSelectedType: WorkflowType? = null,
+    /** What the type dropdown holds: one of the six ordinary types, or one of the four H3 modes. */
+    val importSelectedTarget: ImportTarget? = null,
     // The picked file's name, under the import dialog's headline
     val importFileName: String? = null,
     val importName: String = "",
@@ -285,16 +288,19 @@ class WorkflowManagementViewModel : ViewModel() {
         // The type picked with the filter, if it names one; otherwise detected from the workflow (user can override
         // either)
         val filterTypes = _uiState.value.filter.types
-        val h3Detected = sh.hnet.comfychair.workflow.H3WorkflowAdapter.inspectAny(jsonContent)
-        val detectedType = filterTypes.singleOrNull()
-            ?: WorkflowManager.detectWorkflowType(jsonContent)
-            ?: h3Detected?.let {
-                if (it.mode == sh.hnet.comfychair.workflow.H3WorkflowAdapter.Mode.T2V) WorkflowType.TTV else WorkflowType.ITV
-            }
+        val h3Detected = H3WorkflowAdapter.inspectAny(jsonContent)
+        // An H3 file is placed by its mode, which the dropdown offers as its own entries; a file the
+        // graph can't settle starts unpicked, so the choice is the user's rather than a silent guess.
+        val detectedTarget = when {
+            h3Detected == null -> filterTypes.singleOrNull()?.let { ImportTarget.ofType(it) }
+                ?: WorkflowManager.detectWorkflowType(jsonContent)?.let { ImportTarget.ofType(it) }
+            h3Detected.mode == H3WorkflowAdapter.Mode.AMBIGUOUS -> null
+            else -> ImportTarget.ofMode(h3Detected.mode)
+        }
         _uiState.value = _uiState.value.copy(
             showImportDialog = true,
             pendingImportJsonContent = jsonContent,
-            importSelectedType = detectedType,
+            importSelectedTarget = detectedTarget,
             importFileName = source,
             importName = suggestedName?.let { ValidationUtils.truncateWorkflowName(it) } ?: "",
             importDescription = "",
@@ -302,9 +308,9 @@ class WorkflowManagementViewModel : ViewModel() {
         )
     }
 
-    fun onImportTypeSelected(type: WorkflowType) {
+    fun onImportTargetSelected(target: ImportTarget) {
         _uiState.value = _uiState.value.copy(
-            importSelectedType = type
+            importSelectedTarget = target
         )
     }
 
@@ -328,7 +334,9 @@ class WorkflowManagementViewModel : ViewModel() {
     fun proceedWithImport(context: Context, comfyUIClient: ComfyUIClient) {
         val state = _uiState.value
 
-        val selectedType = state.importSelectedType ?: return
+        val target = state.importSelectedTarget ?: return
+        // The ordinary types below only need the generation type an H3 entry carries as well
+        val selectedType = target.type
         val name = state.importName.trim()
         val description = state.importDescription.trim()
 
@@ -346,13 +354,23 @@ class WorkflowManagementViewModel : ViewModel() {
             return
         }
 
-        // H3 workflows (no ordinary template placeholders) import directly into H3 space
-        val h3 = sh.hnet.comfychair.workflow.H3WorkflowAdapter.inspectAny(state.pendingImportJsonContent)
-        if (h3 != null && h3.mode != sh.hnet.comfychair.workflow.H3WorkflowAdapter.Mode.AMBIGUOUS &&
+        // H3: the entry picked says which branch runs, so a file the graph can't settle still goes in.
+        // Without an H3 entry, an H3 file imports itself as before, provided it settles its own mode.
+        val h3 = H3WorkflowAdapter.inspectAny(state.pendingImportJsonContent)
+        if (target.isH3 && h3 == null) {
+            // The dropdown promised H3 but the file has no H3 core node
+            _uiState.value = _uiState.value.copy(isValidatingNodes = false)
+            viewModelScope.launch { emitEvent(WorkflowManagementEvent.ShowToast(R.string.wm_not_h3)) }
+            return
+        }
+        val autoH3 = !target.isH3 && h3 != null &&
+            h3.mode != H3WorkflowAdapter.Mode.AMBIGUOUS &&
             !state.pendingImportJsonContent.contains("{{positive_prompt}}")
-        ) {
+        if (target.isH3 || autoH3) {
             viewModelScope.launch {
-                val result = WorkflowManager.importH3Workflow(state.pendingImportJsonContent, name, description)
+                val result = WorkflowManager.importH3Workflow(
+                    state.pendingImportJsonContent, name, description, target.h3Mode
+                )
                 if (result.isSuccess) {
                     val imported = result.getOrThrow()
                     _uiState.value = _uiState.value.copy(showImportDialog = false, isValidatingNodes = false)
@@ -502,7 +520,7 @@ class WorkflowManagementViewModel : ViewModel() {
         _uiState.value = _uiState.value.copy(
             showImportDialog = false,
             pendingImportJsonContent = "",
-            importSelectedType = null,
+            importSelectedTarget = null,
             importName = "",
             importDescription = "",
             importNameError = null,

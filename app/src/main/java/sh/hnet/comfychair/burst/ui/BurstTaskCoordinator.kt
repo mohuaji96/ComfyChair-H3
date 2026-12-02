@@ -22,6 +22,8 @@ import sh.hnet.comfychair.storage.SequenceStore
 import sh.hnet.comfychair.workflow.H3SamplingPreview
 import sh.hnet.comfychair.ui.components.H3SamplingPreviewState
 import sh.hnet.comfychair.queue.H3RelayChain
+import sh.hnet.comfychair.storage.LoraTriggerStore
+import sh.hnet.comfychair.util.LoraTriggerAssembly
 import java.io.File
 import java.util.UUID
 
@@ -150,16 +152,23 @@ object BurstTaskCoordinator {
             // 把参考节点断空，同样能跑（电脑端一直这么用）。
             val mode = if (distinct.isEmpty() && H3Plan.Mode.T2V in spec.modes) H3Plan.Mode.T2V
             else H3Plan.Mode.R2V
+            val mergedLoras = BurstChainPlan.mergedLoras(project, seg)
+            val loraNames = mergedLoras.map { it.name }.filter { it.isNotBlank() }
+            val triggers = loraNames.map { LoraTriggerStore.of(context, it) }
+            val assembledPrompt = LoraTriggerAssembly.prepend(
+                seg.prompt,
+                LoraTriggerAssembly.wordsFor(seg.prompt, triggers)
+            )
             val request = H3Plan.Request(
                 mode = mode,
                 allowNoReferences = true,
-                prompt = seg.prompt,
+                prompt = assembledPrompt,
                 ratio = project.defaultParams.aspect,
                 megapixels = project.defaultParams.resolution.removeSuffix(" MP").trim().toDoubleOrNull(),
                 seconds = seg.durationSeconds.toDouble(),
                 steps = project.defaultParams.steps,
                 references = distinct,
-                extraLoras = BurstChainPlan.mergedLoras(project, seg),
+                extraLoras = mergedLoras,
                 extras = BurstChainPlan.typedExtras(spec, project.extras)
             )
             val built = H3Plan.build(workflow.jsonContent, spec, request, aspectOptions)

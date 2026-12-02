@@ -109,6 +109,7 @@ import sh.hnet.comfychair.ui.screens.settings.ConnectionSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.DebugLogSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.GenerationSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.LanguageSettingsPage
+import sh.hnet.comfychair.ui.screens.settings.LoraTriggerSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.MediaPrivacySettingsPage
 import sh.hnet.comfychair.ui.screens.settings.ResetSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.SettingsEventsHost
@@ -553,7 +554,8 @@ fun MainNavHost(
                                 composable(SettingsRoute.Generation.route) { GenerationSettingsPage(settingsViewModel, back) }
                                 composable(SettingsRoute.MediaPrivacy.route) { MediaPrivacySettingsPage(settingsViewModel, back) }
                                 composable(SettingsRoute.Language.route) { LanguageSettingsPage(back) }
-                                composable(SettingsRoute.WorkflowEditor.route) { WorkflowEditorSettingsPage(settingsViewModel, back) }
+                                 composable(SettingsRoute.WorkflowEditor.route) { WorkflowEditorSettingsPage(settingsViewModel, back) }
+                                 composable(SettingsRoute.LoraTriggers.route) { LoraTriggerSettingsPage(back) }
                                 composable(SettingsRoute.Prompt.route) {
                                     PromptSettingsScreen(
                                         onOpenProviders = { navController.navigate(SettingsRoute.PromptProviders.route) },

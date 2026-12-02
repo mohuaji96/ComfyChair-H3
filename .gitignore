@@ -44,6 +44,7 @@ google-services.json
 # Claude Code
 .claude/
 CLAUDE.md
+tmp/
 
 # VSCodium
 .vscode/

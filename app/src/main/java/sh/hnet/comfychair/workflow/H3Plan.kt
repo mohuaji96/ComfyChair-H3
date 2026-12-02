@@ -96,6 +96,21 @@ object H3Plan {
         val output: Int
     )
 
+    /**
+     * A reference-video socket (`ref_videos.ref_video_0`) and the loader that feeds it.
+     *
+     * Same shape as [AudioRef]: [fileInput] is the loader's filename cell (`LoadVideo.file`,
+     * `VHS_LoadVideo.video`), so submitting a clip only replaces that name — the wire into the core
+     * node is the file's own and never rewritten.
+     */
+    data class VideoRef(
+        val coreInput: String,
+        val nodeId: String,
+        val nodeClass: String,
+        val fileInput: String,
+        val output: Int
+    )
+
     /** A model file cell (`UNETLoader.unet_name`, `CLIPLoader.clip_name`, `VAELoader.vae_name`). */
     data class ModelRef(val nodeId: String, val input: String, val value: String) {
         val key: String get() = "$nodeId:$input"
@@ -155,6 +170,8 @@ object H3Plan {
         val refIndices: List<Int>,
         val maxRefSlots: Int,
         val audioSlots: List<AudioRef>,
+        /** `ref_videos.ref_video_N` sockets the file actually wires, in slot order. */
+        val videoSlots: List<VideoRef> = emptyList(),
         val fps: Int,
         val outputNodeId: String?,
         val format: String,
@@ -165,6 +182,8 @@ object H3Plan {
         val supportsReferences: Boolean get() = Mode.R2V in modes
         /** True only when the file itself wires a standalone `ref_audios` socket. */
         val supportsAudio: Boolean get() = audioSlots.isNotEmpty()
+        /** True only when the file itself wires a standalone `ref_videos` socket. */
+        val supportsVideo: Boolean get() = videoSlots.isNotEmpty()
         val frameCount: Int? get() = duration?.let { ComfyExpr.frames(it.expression, it.seconds) }
     }
 
@@ -187,6 +206,8 @@ object H3Plan {
         val allowNoReferences: Boolean = false,
         /** Uploaded standalone reference audio, in slot order; each one not given is pruned. */
         val refAudios: List<String?> = emptyList(),
+        /** Uploaded reference videos, in slot order; each one not given is pruned. */
+        val refVideos: List<String?> = emptyList(),
         val firstFrame: String? = null,
         val lastFrame: String? = null,
         val clearFirstFrame: Boolean = false,
@@ -224,12 +245,21 @@ object H3Plan {
     private const val REF_CORE = "MiniMaxH3ReferenceToVideo"
     private const val REF_RE = "^ref_images\\.ref_image_(\\d{1,2})$"
     private const val AUDIO_RE = "^ref_audios\\.ref_audio_(\\d{1,2})$"
+    private const val VIDEO_PREFIX = "ref_videos.ref_video_"
+    private const val VIDEO_RE = "^ref_videos\\.ref_video_(\\d{1,2})$"
 
     /** Loader classes that carry a filename cell, and the name of that cell. */
     private val AUDIO_FILE_INPUTS = mapOf(
         "VHS_LoadAudioUpload" to "audio",
         "LoadAudio" to "audio",
         "VHS_LoadVideo" to "video"
+    )
+
+    /** Video loader classes that carry a filename cell, and the name of that cell. */
+    private val VIDEO_FILE_INPUTS = mapOf(
+        "LoadVideo" to "file",
+        "VHS_LoadVideo" to "video",
+        "VHS_LoadVideoPath" to "video"
     )
 
     // ---------------------------------------------------------------- discovery
@@ -487,7 +517,6 @@ object H3Plan {
 
         // ---- images
         val hasAddGuide = n.keys().asSequence().any { n.optJSONObject(it)?.optString("class_type") == "MiniMaxH3AddGuide" }
-        val isR2V = coreClass == "MiniMaxH3ReferenceToVideo" && !hasAddGuide
         val refIndices = ci.keys().asSequence().mapNotNull { key ->
             Regex(REF_RE).find(key)?.groupValues?.get(1)?.toIntOrNull()
         }.sorted().toList()
@@ -505,10 +534,31 @@ object H3Plan {
                 val fileInput = AUDIO_FILE_INPUTS[cls] ?: return@mapNotNull null
                 AudioRef(key, nodeId, cls, fileInput, link.optInt(1, 0))
             }
+             .toList()
+        // Reference videos: same rule — only what the file already wires, nothing invented. A slot
+        // whose loader isn't a known video loader is left out, so the page never offers a cell that
+        // would post a name into a node the server can't read it from.
+        val videoSlots = ci.keys().asSequence()
+            .mapNotNull { key ->
+                Regex(VIDEO_RE).find(key)?.groupValues?.get(1)?.toIntOrNull()?.let { it to key }
+            }
+            .sortedBy { it.first }
+            .mapNotNull { (_, key) ->
+                val link = ci.optJSONArray(key) ?: return@mapNotNull null
+                val nodeId = link.optString(0).takeIf { it.isNotEmpty() && n.has(it) } ?: return@mapNotNull null
+                val cls = n.optJSONObject(nodeId)?.optString("class_type").orEmpty()
+                val fileInput = VIDEO_FILE_INPUTS[cls] ?: return@mapNotNull null
+                VideoRef(key, nodeId, cls, fileInput, link.optInt(1, 0))
+            }
             .toList()
-        val modes = declaredModes
-            ?: if (isR2V) listOf(Mode.R2V)
-            else listOf(Mode.T2V, Mode.I2V, Mode.FL2V)
+        val modes = declaredModes ?: when {
+            coreClass == "MiniMaxH3ReferenceToVideo" && hasAddGuide -> {
+                if (refIndices.isNotEmpty()) listOf(Mode.R2V, Mode.T2V, Mode.I2V, Mode.FL2V)
+                else listOf(Mode.T2V, Mode.I2V, Mode.FL2V)
+            }
+            coreClass == "MiniMaxH3ReferenceToVideo" -> listOf(Mode.R2V)
+            else -> listOf(Mode.T2V, Mode.I2V, Mode.FL2V)
+        }
         val fpsNode = n.keys().asSequence().firstOrNull { n.optJSONObject(it)?.optString("class_type") == "VHS_VideoCombine" }
         val fps = (fpsNode?.let { n.getJSONObject(it).optJSONObject("inputs")?.opt("frame_rate") as? Number }?.toInt())
             ?: 24
@@ -660,7 +710,8 @@ object H3Plan {
             prompt = promptTarget, resolution = resolution, duration = duration, steps = steps,
             unet = unet, clip = clip, videoVae = videoVae, audioVae = audioVae,
             loras = loras, refIndices = refIndices,
-            maxRefSlots = maxRefSlots(), audioSlots = audioSlots, fps = fps, outputNodeId = outputNodeId,
+            maxRefSlots = maxRefSlots(), audioSlots = audioSlots, videoSlots = videoSlots,
+            fps = fps, outputNodeId = outputNodeId,
             format = format, extras = extras.distinctBy { it.key }, warnings = warnings.distinct(),
         )
     }
@@ -764,12 +815,42 @@ object H3Plan {
         if (spec.modes.isNotEmpty() && request.mode !in spec.modes)
             errors.add(H3Message(R.string.plan_err_mode_unsupported, H3Res(request.mode.labelRes)))
 
-        // ---- reference video is not exposed yet, so it is never submitted.
-        // A template that still wires a clip would post whatever filename its author left behind,
-        // and the server rejects an unknown name outright — a dormant node must not break a run it
-        // takes no part in.
+        // ---- reference videos
+        // Only the clips the user picked are submitted, in slot order. What is not given is cut from
+        // this copy: the file's own sample name (if its author left one) would be rejected by the
+        // server, and a dormant socket must not break a run it takes no part in.
+        // Reference-video audio is still not exposed, so those sockets always go.
+        val wantedVideos = request.refVideos.filterNotNull()
+        val activeVideoSlots = mutableSetOf<Int>()
+        if (wantedVideos.isNotEmpty()) {
+            val slots = spec.videoSlots
+            if (slots.isEmpty()) {
+                errors.add(H3Message(R.string.plan_err_ref_video_missing))
+            } else {
+                wantedVideos.forEachIndexed { i, file ->
+                    val slot = slots.getOrNull(i)
+                    if (slot == null) errors.add(H3Message(R.string.plan_err_ref_video_slots, slots.size, i + 1))
+                    else {
+                        val loaderNode = n.optJSONObject(slot.nodeId)
+                        val loader = loaderNode?.optJSONObject("inputs")
+                        if (loader != null) {
+                            loader.put(slot.fileInput, file)
+                            activate(loaderNode)
+                            Regex(VIDEO_RE).find(slot.coreInput)?.groupValues?.get(1)?.toIntOrNull()
+                                ?.let { activeVideoSlots.add(it) }
+                        } else {
+                            // The socket points at a node this copy doesn't have: the clip can't go
+                            errors.add(H3Message(R.string.plan_err_ref_video_missing))
+                        }
+                    }
+                }
+            }
+        }
         ci.keys().asSequence().toList().forEach { key ->
-            if (key.startsWith("ref_videos.") || key.startsWith("ref_video_audios.")) ci.remove(key)
+            if (key.startsWith("ref_video_audios.")) { ci.remove(key); return@forEach }
+            if (!key.startsWith(VIDEO_PREFIX)) return@forEach
+            val index = Regex(VIDEO_RE).find(key)?.groupValues?.get(1)?.toIntOrNull()
+            if (index == null || index !in activeVideoSlots) ci.remove(key)
         }
 
         // ---- images
@@ -840,6 +921,7 @@ object H3Plan {
                     ins == null -> errors.add(H3Message(R.string.plan_err_audio_node_missing, slot.nodeId))
                     else -> {
                         ins.put(slot.fileInput, file)
+                        activate(n.optJSONObject(slot.nodeId))
                         ci.put(slot.coreInput, JSONArray().put(slot.nodeId).put(slot.output))
                         notes.add(H3Message(R.string.plan_note_audio, i + 1, file))
                     }
@@ -1096,12 +1178,28 @@ object H3Plan {
                 val ins = n.optJSONObject(id)?.optJSONObject("inputs") ?: return@sumOf 0
                 ins.keys().asSequence().count { k -> (ins.opt(k) as? JSONArray)?.optString(0) == current }
             }
-            if (consumers <= 1) { src.getJSONObject("inputs").put("image", filename); return }
+            if (consumers <= 1) {
+                src.getJSONObject("inputs").put("image", filename)
+                activate(src)
+                return
+            }
         }
         var id = ((n.keys().asSequence().mapNotNull { it.toIntOrNull() }.maxOrNull() ?: 0) + 1).toString()
         while (n.has(id)) id += "_h3"
         n.put(id, JSONObject().put("class_type", "LoadImage").put("inputs", JSONObject().put("image", filename)))
         core.put(input, JSONArray().put(id).put(0))
+    }
+
+    /**
+     * Clear the editor's bypass mark from a loader this submission actually uses.
+     *
+     * A LiteGraph file says "off" with `mode: 4`, and these Turbo workflows ship every reference
+     * loader bypassed — the author's way of saying "un-bypass the one you want". Picking a file in
+     * the app *is* that choice, so the marker goes: the submitted graph then says plainly what it
+     * does, instead of carrying a note that the file had this node switched off.
+     */
+    private fun activate(node: JSONObject?) {
+        node?.remove("mode")
     }
 
     /**

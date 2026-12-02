@@ -9,6 +9,7 @@ import java.io.FileOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -39,6 +40,8 @@ import sh.hnet.comfychair.connection.PendingCertificate
 import sh.hnet.comfychair.connection.ServerTrust
 import sh.hnet.comfychair.connection.ServerTrustStore
 import sh.hnet.comfychair.model.AuthCredentials
+import sh.hnet.comfychair.model.LoraTrigger
+import sh.hnet.comfychair.model.LoraTriggerRead
 import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.util.NodeErrors
 import sh.hnet.comfychair.util.Obfuscator
@@ -923,6 +926,100 @@ class ComfyUIClient(
                 }
             }
         })
+    }
+
+    /**
+     * Read a LoRA's trigger words.
+     *
+     * Two sources, in the order that actually carries them:
+     *  1. **LoRA Manager** (`/api/lm/loras/get-trigger-words`). It stores `civitai.trainedWords` in a
+     *     `.metadata.json` sidecar next to the file — including words typed in by hand — and most
+     *     installs have the plugin. This is the only source for a LoRA whose safetensors header is
+     *     bare, which is the common case for downloaded files.
+     *  2. **The file's own `__metadata__`** through ComfyUI's `/view_metadata`, for installs without
+     *     that plugin. It answers 404 when the header has no metadata at all.
+     *
+     * @param fileName The LoRA as the server names it, e.g. `krea2/darkbrush.safetensors`
+     */
+    fun fetchLoraTrigger(fileName: String, callback: (LoraTriggerRead) -> Unit) {
+        val baseUrl = getBaseUrl() ?: run {
+            callback(LoraTriggerRead.Failed(LoraTriggerRead.Failed.Reason.OFFLINE))
+            return
+        }
+        // A folder prefix is part of the name; the query value carries it percent-encoded
+        val encoded = try {
+            URLEncoder.encode(fileName, "UTF-8")
+        } catch (e: Exception) {
+            fileName
+        }
+        // LoRA Manager indexes by file name *without* the extension and matches either the exact
+        // name or any path ending in `/<name>`; handing it `darkbrush.safetensors` matches nothing
+        // and comes back as an empty list.
+        val libraryName = try {
+            URLEncoder.encode(fileName.substringBeforeLast('.'), "UTF-8")
+        } catch (e: Exception) {
+            fileName.substringBeforeLast('.')
+        }
+        // An empty answer means "no words here", not "the plugin is broken", so the file still gets read.
+        readLoraManagerTrigger(baseUrl, libraryName) { words ->
+            if (words != null) callback(LoraTriggerRead.Found(words)) else readLoraFileMetadata(baseUrl, encoded, callback)
+        }
+    }
+
+    /** LoRA Manager, when installed; `null` means unusable here and the caller falls back. */
+    private fun readLoraManagerTrigger(baseUrl: String, encodedName: String, done: (List<String>?) -> Unit) {
+        val url = "$baseUrl/api/lm/loras/get-trigger-words?name=$encodedName"
+        val request = Request.Builder().url(url).get().build()
+        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: IOException) {
+                // No plugin, no server route: not an error the user needs to see
+                done(null)
+            }
+
+            override fun onResponse(call: okhttp3.Call, response: Response) {
+                response.use {
+                    if (!it.isSuccessful) { done(null); return }
+                    val words = runCatching { LoraTrigger.parseLoraManagerWords(it.body.string()) }.getOrNull()
+                    done(words)
+                }
+            }
+        })
+    }
+
+    /** The safetensors header, as read by ComfyUI itself. */
+    private fun readLoraFileMetadata(baseUrl: String, encodedName: String, callback: (LoraTriggerRead) -> Unit) {
+        val url = "$baseUrl/view_metadata/lora?filename=$encodedName"
+        val request = Request.Builder().url(url).get().build()
+
+        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: IOException) {
+                DebugLogger.w(TAG, "Failed to read LoRA metadata: ${Obfuscator.error(e)}")
+                callback(LoraTriggerRead.Failed(LoraTriggerRead.Failed.Reason.IO, e.javaClass.simpleName))
+            }
+
+            override fun onResponse(call: okhttp3.Call, response: Response) {
+                response.use {
+                    when {
+                        // The endpoint's own answer for a file that carries no __metadata__ block
+                        it.code == 404 -> callback(LoraTriggerRead.Empty)
+                        !it.isSuccessful -> {
+                            DebugLogger.w(TAG, "LoRA metadata read failed: ${it.code}")
+                            callback(LoraTriggerRead.Failed(LoraTriggerRead.Failed.Reason.HTTP, "HTTP ${it.code}"))
+                        }
+                        else -> callback(parseTriggerRead(it.body.string()))
+                    }
+                }
+            }
+        })
+    }
+
+    /** Metadata that can't be parsed is a failed read, not an empty one: retrying may still work. */
+    private fun parseTriggerRead(body: String): LoraTriggerRead = try {
+        val words = LoraTrigger.parseMetadata(body)
+        if (words.isEmpty()) LoraTriggerRead.Empty else LoraTriggerRead.Found(words)
+    } catch (e: Exception) {
+        DebugLogger.w(TAG, "Failed to parse LoRA metadata: ${Obfuscator.error(e)}")
+        LoraTriggerRead.Failed(LoraTriggerRead.Failed.Reason.PARSE, e.javaClass.simpleName)
     }
 
     /**

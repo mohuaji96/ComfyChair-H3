@@ -1194,4 +1194,4 @@
     <string name="sg_remove_output">Quitar salida</string>
     <string name="sg_connect_hint_inputs">Toca una salida resaltada o una toma «añadir»</string>
     <string name="sg_connect_hint_outputs">Toca una entrada resaltada o una toma «añadir»</string>
-</resources>
+<string name="label_lora_trigger_readonly_title">Palabras activadoras (mantener presionado para copiar)</string><string name="button_lora_trigger_restore_default">Restablecer</string><string name="msg_lora_trigger_restored">Palabras activadoras restablecidas</string><string name="import_type_h3_frames">H3 Texto / Imagen / Fotogramas clave</string></resources>

@@ -1,5 +1,6 @@
 package sh.hnet.comfychair.ui.components
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,20 +26,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.model.LoraSelection
+import sh.hnet.comfychair.model.LoraTrigger
+import sh.hnet.comfychair.storage.LoraTriggerStore
 import sh.hnet.comfychair.ui.components.shared.ChoiceMenu
 import sh.hnet.comfychair.ui.components.shared.folderPathOf
 
@@ -213,6 +221,13 @@ private fun LoraEntryItem(
                 entryKey = "$index:${lora.name}",
                 strength = lora.strength,
                 onStrengthChange = onStrengthChange,
+                modifier = Modifier.padding(end = 52.dp)
+            )
+
+            // Trigger words follow the strength: reading them happens on its own the first time this
+            // LoRA is picked, and the editor is one tap away for the LoRAs that record none
+            LoraTriggerField(
+                name = lora.name,
                 modifier = Modifier.padding(end = 52.dp)
             )
         }

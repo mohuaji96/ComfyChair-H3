@@ -159,7 +159,7 @@ fun H3WorkspaceScreen(
         }
     }
     val inventory = recognised.mapNotNull { (workflow, modes, format) ->
-        val resolved = modes.ifEmpty { overrides[workflow.id]?.let { listOf(it) }.orEmpty() }
+        val resolved = overrides[workflow.id]?.let { listOf(it) } ?: modes
         if (resolved.isEmpty()) return@mapNotNull null
         val preferred = runCatching {
             org.json.JSONObject(workflow.jsonContent).optBoolean("h3Preferred", false)

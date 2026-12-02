@@ -9,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -19,6 +20,7 @@ import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.model.CustomFields
 import sh.hnet.comfychair.util.AppErrors
 import sh.hnet.comfychair.viewmodel.WorkflowManagementEvent
+import sh.hnet.comfychair.workflow.ImportTarget
 import sh.hnet.comfychair.viewmodel.WorkflowManagementViewModel
 
 /**
@@ -81,8 +83,11 @@ fun WorkflowImportHost(viewModel: WorkflowManagementViewModel, onImported: suspe
             titleRes = R.string.title_import_workflow,
             confirmLabelRes = R.string.button_continue,
             fileName = uiState.importFileName,
-            selectedType = uiState.importSelectedType,
-            onTypeSelected = viewModel::onImportTypeSelected,
+            // The six ordinary types, then the four H3 modes; an H3 file picked by mode needs no
+            // graph guessing and lands in the H3 library
+            options = ImportTarget.all.map { it to stringResource(it.labelRes) },
+            selected = uiState.importSelectedTarget,
+            onSelect = viewModel::onImportTargetSelected,
             name = uiState.importName,
             onNameChange = viewModel::onImportNameChange,
             nameError = uiState.importNameError,
@@ -104,7 +109,7 @@ fun WorkflowImportHost(viewModel: WorkflowManagementViewModel, onImported: suspe
     if (uiState.showMissingFieldsDialog) {
         MissingFieldsDialog(
             missingFields = uiState.missingFields,
-            type = uiState.importSelectedType,
+            type = uiState.importSelectedTarget?.type,
             onDismiss = viewModel::dismissMissingFieldsDialog
         )
     }

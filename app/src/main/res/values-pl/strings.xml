@@ -1225,4 +1225,4 @@
     <string name="sg_remove_output">Usuń wyjście</string>
     <string name="sg_connect_hint_inputs">Dotknij podświetlonego wyjścia albo gniazda „dodaj”</string>
     <string name="sg_connect_hint_outputs">Dotknij podświetlonego wejścia albo gniazda „dodaj”</string>
-</resources>
+<string name="label_lora_trigger_readonly_title">Słowa wyzwalające (przytrzymaj, aby skopiować)</string><string name="button_lora_trigger_restore_default">Przywróć domyślne</string><string name="msg_lora_trigger_restored">Zresetowano słowa wyzwalające</string><string name="import_type_h3_frames">H3 Tekst / Obraz / Klatki kluczowe</string></resources>

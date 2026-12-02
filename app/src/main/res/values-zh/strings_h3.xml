@@ -76,6 +76,9 @@
     <string name="h3_replace">替换</string>
     <string name="h3_audio_ref">音频参考（可选）</string>
     <string name="h3_add_audio_n">添加第 %1$d 段音频</string>
+    <string name="h3_video_ref">视频参考（可选）</string>
+    <string name="h3_video_count">%1$d / %2$d</string>
+    <string name="h3_add_video_n">添加第 %1$d 段参考视频</string>
     <string name="h3_duration_seconds">视频时长（秒）</string>
     <string name="h3_aspect_ratio">画面比例</string>
     <string name="h3_no_ratio_editor">工作流没有可编辑的比例选择器</string>
@@ -171,6 +174,10 @@
     <string name="h3_msg_audio_read_failed">音频读取失败：%1$s</string>
     <string name="h3_msg_audio_added">音频 %1$d 已添加</string>
     <string name="h3_msg_audio_upload_failed">音频上传失败：%1$s</string>
+    <string name="h3_msg_uploading_video">正在上传视频…</string>
+    <string name="h3_msg_video_read_failed">读不到这段视频：%1$s</string>
+    <string name="h3_msg_video_added">已添加第 %1$d 段参考视频</string>
+    <string name="h3_msg_video_upload_failed">视频上传失败：%1$s</string>
     <string name="h3_msg_queue_cleared">已清空 ComfyUI 队列</string>
     <string name="h3_msg_queue_clear_failed">清空队列失败：ComfyUI 未响应</string>
     <string name="h3_msg_queue_empty">队列里没有排着的任务</string>
@@ -250,6 +257,7 @@
     <string name="h3_err_image_unsupported">不支持的图片或图片像素过大</string>
     <string name="h3_err_image_decode">图片解码失败</string>
     <string name="h3_err_audio_too_big">音频超过 64 MB</string>
+    <string name="h3_err_video_too_big">视频超过 100 MB</string>
     <string name="h3_err_workflow_unresolved">无法解析当前工作流</string>
     <string name="h3_mode_fl_no_first">尾帧视频</string>
     <string name="h3_model_unknown">未识别基础模型</string>
