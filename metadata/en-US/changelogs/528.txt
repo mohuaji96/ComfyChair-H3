@@ -1,0 +1,16 @@
+v0.9.8.8382.660-h3
+Updates:
+- A retried burst task resends the request that already went out, instead of uploading the assets again
+- A burst task in the queue shows its current segment, percentage and time spent
+- A task number taken by a different plan shows as a conflict, and the chain on the server stays as it is (needs plugin 1.3.10 or later)
+- Deleting a burst task reports the videos that could not be removed, along with how many stayed
+Fixes:
+- A just-submitted burst task was shown in the queue as "last heard 29938428 min ago"
+- A burst task is marked as unknown only after forty seconds without a reading, and now says which segment and when it was last read
+- Sending, pausing and stopping were shown as English codes in the queue
+- A burst task disappeared from the queue for the few seconds after pause or stop was pressed
+- Deleting a burst task clears videos in the output and temp folders, without touching another task's file of the same name
+- A chain recorded by an older plugin is recognised as the same chain when resubmitted, or reported as a plan conflict
+- A tail-frame copy that finishes after its task was deleted no longer brings the record back
+- Two tasks submitting at once no longer overwrite each other's record file
+- A failed tail-frame extraction leaves no intermediate screenshot behind

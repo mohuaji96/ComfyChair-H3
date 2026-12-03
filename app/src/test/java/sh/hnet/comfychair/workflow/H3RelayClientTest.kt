@@ -2,6 +2,7 @@ package sh.hnet.comfychair.workflow
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -179,6 +180,41 @@ class H3RelayClientTest {
         // A code from a newer plugin is still a refusal, just one we cannot name yet.
         assertEquals(H3RelayClient.Failure.UNKNOWN, H3RelayClient.Failure.of("something_new"))
         assertEquals(H3RelayClient.Failure.UNKNOWN, H3RelayClient.Failure.of(null))
+    }
+
+    @Test
+    fun `an occupied id is a clash, not the same chain arriving twice`() {
+        // The plugin answers 409 duplicate_mismatch when the id already belongs to a
+        // different plan. Reading it as duplicate_chain would adopt a chain the phone
+        // never asked for; the two have to stay separate reasons.
+        assertEquals(H3RelayClient.Failure.DUPLICATE_MISMATCH,
+            H3RelayClient.Failure.of("duplicate_mismatch"))
+        assertNotEquals(H3RelayClient.Failure.DUPLICATE_CHAIN, H3RelayClient.Failure.of("duplicate_mismatch"))
+    }
+
+    @Test
+    fun `a delete reports the files it kept as well as the ones it removed`() {
+        val text = """
+            {"chainId": "c-1", "removed": true, "files": ["a.mp4"],
+             "skipped": [{"file": "b.mp4", "reason": "in_use"},
+                         {"file": "c.mp4", "reason": "shared", "chainId": "c-2"}],
+             "outputsRemoved": 1, "outputsKept": 2}
+        """.trimIndent()
+        val removed = H3RelayClient.parseRemoved(text)
+        assertEquals(1, removed.files)
+        assertEquals(listOf("b.mp4", "c.mp4"), removed.kept)
+        assertEquals(listOf("in_use", "shared"), removed.keptBecause)
+        assertTrue(removed.partial)
+    }
+
+    @Test
+    fun `a plugin that only counts files still reads as a complete delete`() {
+        // Older plugins answer with a number and no list. Nothing was kept as far as this
+        // side can tell, and guessing otherwise would turn every delete into a warning.
+        val removed = H3RelayClient.parseRemoved("{\"chainId\": \"c-1\", \"removed\": true, \"files\": [\"a.mp4\"]}")
+        assertEquals(1, removed.files)
+        assertTrue(removed.kept.isEmpty())
+        assertFalse(removed.partial)
     }
 
     // ---- acceptance ---------------------------------------------------------------------

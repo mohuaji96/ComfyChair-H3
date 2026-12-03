@@ -671,7 +671,13 @@
     <!-- Queueing and generating are timed apart: waiting in line and running on the card are two different things -->
     <string name="h3_burst_queued_elapsed">Queued · waiting %1$d min</string>
     <string name="h3_burst_running_elapsed">%1$d min generating</string>
-    <string name="h3_burst_status_stale">Status unknown · last heard %1$d min ago</string>
+    <string name="h3_burst_status_stale">Status unknown · segment %1$d of %2$d · %3$s</string>
+    <string name="h3_burst_status_unsynced">Not yet confirmed · segment %1$d of %2$d</string>
+    <string name="h3_burst_task_running_segment_pct">Segment %1$d of %2$d · %3$d%%</string>
+    <string name="h3_burst_ago_now">just now</string>
+    <string name="h3_burst_ago_min">%1$d min ago</string>
+    <string name="h3_burst_ago_hour">%1$d h ago</string>
+    <string name="h3_burst_ago_day">%1$d d ago</string>
     <string name="h3_burst_state_unconfirmed">%1$s · showing the last reading</string>
     <string name="h3_burst_task_paused_segment">Paused at segment %1$d of %2$d</string>
     <string name="h3_burst_task_all_done">All %1$d segments finished</string>
@@ -698,6 +704,7 @@
     <string name="h3_burst_err_control_gone">This task no longer exists on the server</string>
     <string name="h3_burst_note_needs_review">One segment finished without a confirmed result; check it on the server</string>
     <string name="h3_burst_note_missing_chain">The server has no record of this chain; it may not have been submitted</string>
+    <string name="h3_burst_note_conflict">A different plan already holds this task number. The chain on the server stays as it is; start a new burst task to run these settings</string>
     <string name="h3_burst_err_other_server">This task was submitted to another server. Switch back to that server to control it</string>
     <string name="h3_burst_err_orphan_assets">%1$d reference images no longer exist in this project. Add them again before submitting</string>
     <string name="h3_burst_status_submitting">Sending</string>
@@ -804,6 +811,7 @@
     <string name="h3_burst_delete_chain_outputs">Also delete the videos it produced</string>
     <string name="h3_burst_delete_chain_ok">Deleted, including %1$d video files</string>
     <string name="h3_burst_delete_chain_ok_empty">Deleted</string>
+    <string name="h3_burst_delete_chain_partial">Record deleted and %1$d videos removed; %2$d files stayed behind (in use, shared with another task, or recorded before the plugin knew where they were)</string>
     <string name="h3_burst_retry_segment_title">Rerun segment %1$d</string>
     <string name="h3_burst_retry_segment_msg">This segment is generated again. Rerun the ones after it too?</string>
     <string name="h3_burst_retry_target_only">This segment only</string>

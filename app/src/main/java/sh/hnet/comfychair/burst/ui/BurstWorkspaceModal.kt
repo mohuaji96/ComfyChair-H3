@@ -419,19 +419,25 @@ fun BurstWorkspaceModal(
                                              val result = BurstTaskCoordinator.deleteTask(
                                                  context, client, taskStore, taskId, withOutputs
                                              )
-                                             val files = result.getOrNull()
-                                             Toast.makeText(
-                                                 context,
-                                                 if (files != null && files > 0) {
-                                                     context.getString(R.string.h3_burst_delete_chain_ok, files)
-                                                 } else if (result.isSuccess) {
-                                                     context.getString(R.string.h3_burst_delete_chain_ok_empty)
-                                                 } else {
-                                                     result.exceptionOrNull()?.message
-                                                         ?: context.getString(R.string.h3_burst_submit_failed)
-                                                 },
-                                                 Toast.LENGTH_LONG
-                                             ).show()
+                                              val removed = result.getOrNull()
+                                              Toast.makeText(
+                                                  context,
+                                                  when {
+                                                      // A record deleted while its videos stayed is
+                                                      // not the same outcome, and the files it kept
+                                                      // are the only way to find them again.
+                                                      removed != null && removed.partial ->
+                                                          context.getString(R.string.h3_burst_delete_chain_partial, removed.files, removed.kept.size)
+                                                      removed != null && removed.files > 0 ->
+                                                          context.getString(R.string.h3_burst_delete_chain_ok, removed.files)
+                                                      result.isSuccess ->
+                                                          context.getString(R.string.h3_burst_delete_chain_ok_empty)
+                                                      else ->
+                                                          result.exceptionOrNull()?.message
+                                                              ?: context.getString(R.string.h3_burst_submit_failed)
+                                                  },
+                                                  Toast.LENGTH_LONG
+                                              ).show()
                                              refreshTasks()
                                              BurstWatchService.sync(context)
                                          }

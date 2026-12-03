@@ -117,7 +117,11 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
 
     fun refreshBurst() {
         val all = burstTaskStore.listSnapshots()
-        activeBurstTasks = all.filter { it.status == "running" || it.status == "queued" || it.status == "paused" || it.status == "submitting" }
+        // 用同一份「还在进行」的清单，别再自己列一遍代号：pausing / stopping 也是进行中，
+        // 漏掉它们时，按过暂停或停止的那几秒里，队列抽屉里这条会整行消失。
+        activeBurstTasks = all.filter {
+            it.status in sh.hnet.comfychair.burst.model.BurstTaskSnapshot.LIVE_STATUSES || it.status == "paused"
+        }
     }
 
     /**
@@ -228,11 +232,24 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             val subText = when {
-                                // 久没对上号就先说这件事：下面那个进度是上一屏的，不能当成正在跑。
+                                // 读到过、但已经很久：进度是上一屏的，先说这件事，再把它读到过的位置
+                                // 和时间一起报出来——只报「状态未知」等于把已知的东西也一起藏了。
                                 task.isStale() -> stringResource(
                                     R.string.h3_burst_status_stale,
-                                    maxOf(1L, (System.currentTimeMillis() - task.lastSyncAt) / 60000L)
+                                    task.currentSegment.coerceAtLeast(1),
+                                    task.totalSegments.coerceAtLeast(1),
+                                    sh.hnet.comfychair.burst.ui.burstAgoLabel(
+                                        System.currentTimeMillis() - task.lastSyncAt
+                                    )
                                 )
+                                // 从没读到过：这里没有「最后一次」，也不该出现「N 分钟前」。位置照报，
+                                // 因为那是提交时写下的、的确发生过的进度，只是没让服务器确认过。
+                                task.status == "running" && task.neverSynced() ->
+                                    stringResource(
+                                        R.string.h3_burst_status_unsynced,
+                                        task.currentSegment.coerceAtLeast(1),
+                                        task.totalSegments.coerceAtLeast(1)
+                                    )
                                 task.status == "queued" -> {
                                     // 排队报的是等待时间，不是生成时间——队排了两小时而一段没跑，
                                     // 显示「已用两小时」会让人以为卡住了。
@@ -247,14 +264,23 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                                     val base = if (steps != null && steps.second > 0) {
                                         stringResource(R.string.h3_burst_task_running_step, task.currentSegment, task.segments.size, steps.first, steps.second)
                                     } else {
-                                        stringResource(R.string.h3_burst_task_running_segment, task.currentSegment, task.segments.size)
+                                        // 百分比与段数放在同一句里：一眼能看出「第几段」和「到哪了」，
+                                        // 不必为此给紧凑的队列行再加一条进度条。
+                                        stringResource(
+                                            R.string.h3_burst_task_running_segment_pct,
+                                            task.currentSegment,
+                                            task.segments.size,
+                                            task.progress.coerceIn(0, 100)
+                                        )
                                     }
                                     val spent = task.runningSec / 60
                                     if (spent >= 1) base + " · " + stringResource(R.string.h3_burst_running_elapsed, spent) else base
                                 }
                                 task.status == "paused" ->
                                     stringResource(R.string.h3_burst_task_paused_segment, task.currentSegment, task.segments.size)
-                                else -> task.status
+                                // 交付前不再把状态代号原样吐出来：发送中、正在暂停、正在停止
+                                // 在连拍页早就有中文，这里读同一处。
+                                else -> sh.hnet.comfychair.burst.ui.burstStatusText(task.status)
                             }
                             Text(
                                 text = subText,

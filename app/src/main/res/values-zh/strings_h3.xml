@@ -671,7 +671,13 @@
     <!-- 排队与生成分开计时：队伍里等的和真正在卡上跑的是两件事，不能混成一个数 -->
     <string name="h3_burst_queued_elapsed">排队中 · 已排 %1$d 分钟</string>
     <string name="h3_burst_running_elapsed">已用 %1$d 分钟</string>
-    <string name="h3_burst_status_stale">状态未知 · %1$d 分钟前最后一次对上号</string>
+    <string name="h3_burst_status_stale">状态未知 · 第 %1$d / %2$d 段 · %3$s</string>
+    <string name="h3_burst_status_unsynced">尚未核对 · 第 %1$d / %2$d 段</string>
+    <string name="h3_burst_task_running_segment_pct">第 %1$d / %2$d 段 · %3$d%%</string>
+    <string name="h3_burst_ago_now">刚刚</string>
+    <string name="h3_burst_ago_min">%1$d 分钟前</string>
+    <string name="h3_burst_ago_hour">%1$d 小时前</string>
+    <string name="h3_burst_ago_day">%1$d 天前</string>
     <string name="h3_burst_state_unconfirmed">%1$s · 下面是上次读数</string>
     <string name="h3_burst_task_paused_segment">暂停于第 %1$d / %2$d 段</string>
     <string name="h3_burst_task_all_done">已完成全部 %1$d 个分段</string>
@@ -698,6 +704,7 @@
     <string name="h3_burst_err_control_gone">任务已在服务器上不存在</string>
     <string name="h3_burst_note_needs_review">有一段的结果未确认，需要人工核对</string>
     <string name="h3_burst_note_missing_chain">服务器上没有这条连拍记录，可能没有提交成功</string>
+    <string name="h3_burst_note_conflict">这个任务编号已经被另一份计划占用。服务器上那条链保持原样；要按现在的设置重跑，请新建一个连拍任务</string>
     <string name="h3_burst_err_other_server">这条任务提交在另一台服务器上，要操作它请先切回那台服务器</string>
     <string name="h3_burst_err_orphan_assets">这条链里有 %1$d 张参考图已经不在项目里，重新加图后再提交</string>
     <string name="h3_burst_status_submitting">正在提交</string>
@@ -804,6 +811,7 @@
     <string name="h3_burst_delete_chain_outputs">同时删除已生成的视频</string>
     <string name="h3_burst_delete_chain_ok">已删除，含 %1$d 个视频文件</string>
     <string name="h3_burst_delete_chain_ok_empty">已删除</string>
+    <string name="h3_burst_delete_chain_partial">记录已删除，视频删掉 %1$d 个，还有 %2$d 个留在磁盘上（被占用、被别的任务共用，或是插件还记不清存放在哪的旧结果）</string>
     <string name="h3_burst_retry_segment_title">重跑第 %1$d 段</string>
     <string name="h3_burst_retry_segment_msg">这一段会重新生成。它后面的分段要一起重跑吗？</string>
     <string name="h3_burst_retry_target_only">只重跑本段</string>

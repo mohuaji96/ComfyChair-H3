@@ -445,23 +445,8 @@ private fun TaskCard(
         timeFormat.format(Date(task.createdAt))
     }
 
-    val statusText = when (task.status) {
-        "queued" -> stringResource(R.string.h3_burst_status_queued)
-        "running" -> stringResource(R.string.h3_burst_status_running)
-        "paused" -> stringResource(R.string.h3_burst_status_paused)
-        "completed", "done" -> stringResource(R.string.h3_burst_status_completed)
-        "failed" -> stringResource(R.string.h3_burst_status_failed)
-        "stopped" -> stringResource(R.string.h3_burst_status_stopped)
-        // 这两档以前根本没有记录，现在有：提交中断的、以及服务器上找不到也说不清结果的。
-        // 它们必须能重新提交，否则只能在列表里删掉，把「到底交没交上去」一起删掉。
-        "submitting" -> stringResource(R.string.h3_burst_status_submitting)
-        "unknown" -> stringResource(R.string.h3_burst_status_unknown)
-        // 按了停止/暂停到服务器认账之间那几秒：服务器还在报 running，但按钮点过了。
-        // 没有这两档时界面一动不动，看起来就是「点了没反应」。
-        "stopping" -> stringResource(R.string.h3_burst_status_stopping)
-        "pausing" -> stringResource(R.string.h3_burst_status_pausing)
-        else -> task.status
-    }
+    // 状态名字只有一份（burstStatusText），队列抽屉读的是同一处。
+    val statusText = burstStatusText(task.status)
 
     val (badgeContainer, badgeContent) = when (task.status) {
         "completed", "done" -> Color(0xFFE8F5E9) to Color(0xFF2E7D32)

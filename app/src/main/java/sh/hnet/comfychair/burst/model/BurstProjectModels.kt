@@ -201,18 +201,32 @@ data class BurstTaskSnapshot(
     val queued: Boolean get() = status == "queued" || spot == "in_line"
 
     /**
-     * 还在「进行中」但已经久没对上号。超过 [BurstTaskSnapshot.STALE_AFTER_MS] 就算不清。
+     * 从来没有从服务器读到过这条链（[lastSyncAt] 还是 0）。
      *
-     * 只在活着的状态上判断：完成、失败的记录本来就不会再变，旧不旧无关紧要。
+     * 和「读到过、但已经很久」是两件事：一个从没对上号的任务，任何「N 分钟前」都是拿 1970 年
+     * 减出来的，说它有「最后一次」更是假话。这两种情况必须分开说。
+     */
+    fun neverSynced(): Boolean = lastSyncAt <= 0L
+
+    /**
+     * 还在「进行中」但已经久没对上号。
+     *
+     * 只在读过服务器（[lastSyncAt] > 0）之后才谈得上「久」：没读过的一律交给 [neverSynced]。
      */
     fun isStale(now: Long = System.currentTimeMillis()): Boolean =
-        status in LIVE_STATUSES && (lastSyncAt <= 0L || now - lastSyncAt > STALE_AFTER_MS)
+        status in LIVE_STATUSES && lastSyncAt > 0L && now - lastSyncAt > STALE_AFTER_MS
 
     companion object {
         /** 这些状态会自己变；其余都是终态，读一次就不再变。 */
         val LIVE_STATUSES = setOf("running", "queued", "submitting", "pausing", "stopping")
 
-        /** 两轮轮询多一点：一轮慢一次不算失联，连着两轮没对上才提示。 */
-        const val STALE_AFTER_MS = 20_000L
+        /**
+         * 多久没对上号就算「说不清」。
+         *
+         * 读数有两处来源：后台服务 5 秒一轮，队列抽屉 5 秒一轮。原来设 20 秒（两轮），一次
+         * 超时加上一次慢读就会跳到「状态未知」——那时屏幕上其实只是差了一拍。四十秒是八轮，
+         * 足够跨过断网重连与服务器忙的时候，又不至于把一条真的停了十分钟的链当成在跑。
+         */
+        const val STALE_AFTER_MS = 40_000L
     }
 }

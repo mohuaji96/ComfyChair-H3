@@ -287,6 +287,15 @@ object H3RelayClient {
         UNKNOWN_CHAIN("unknown_chain"),
         /** The same chain id is already on the server: an earlier attempt landed. */
         DUPLICATE_CHAIN("duplicate_chain"),
+        /**
+         * The id is taken by a different plan.
+         *
+         * Not the same thing as [DUPLICATE_CHAIN]: there the earlier attempt is this plan
+         * and can be adopted, here the server is holding a chain this request does not
+         * describe — a retry that rebuilt the graphs after the settings changed, most
+         * often. Adopting it would show one chain while the phone believes another.
+         */
+        DUPLICATE_MISMATCH("duplicate_mismatch"),
         DISABLED("disabled"),
         UNKNOWN("");
 
@@ -629,8 +638,22 @@ object H3RelayClient {
             is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
         }
 
-    /** How many files the delete took with it; the caller reports it, never assumes it. */
-    data class Removed(val files: Int)
+    /**
+     * What a delete actually did.
+     *
+     * Two separate answers: the record is gone either way, and [kept] lists the files the
+     * plugin refused to remove — one held open by another program, a file another chain also
+     * names, a result from before the plugin recorded where it lived. Reporting only [files]
+     * told the user a delete had finished when half of it had not run.
+     */
+    data class Removed(
+        val files: Int,
+        val kept: List<String> = emptyList(),
+        val keptBecause: List<String> = emptyList()
+    ) {
+        /** True when the record was deleted but some of its files were not. */
+        val partial: Boolean get() = kept.isNotEmpty()
+    }
 
     /**
      * Deletes the chain on the server, and — when asked — the videos it wrote.
@@ -638,6 +661,22 @@ object H3RelayClient {
      * The plugin refuses a chain that is still queued or running, because its record is the only
      * place that says what is on the card.
      */
+    /**
+     * Reads a successful delete. Also the seam the tests use: the interesting part is what
+     * the answer says about the files that stayed behind.
+     */
+    fun parseRemoved(text: String): Removed = parseRemoved(JSONObject(text))
+
+    private fun parseRemoved(root: JSONObject): Removed {
+        val skipped = root.optJSONArray("skipped") ?: JSONArray()
+        val rows = (0 until skipped.length()).mapNotNull { skipped.optJSONObject(it) }
+        return Removed(
+            files = root.optJSONArray("files")?.length() ?: 0,
+            kept = rows.mapNotNull { row -> row.optString("file").ifBlank { null } },
+            keptBecause = rows.mapNotNull { row -> row.optString("reason").ifBlank { null } }
+        )
+    }
+
     suspend fun deleteChain(
         client: ComfyUIClient,
         chainId: String,
@@ -658,7 +697,7 @@ object H3RelayClient {
                         root.optString("message").ifBlank { null },
                         null
                     ))
-                    else -> Answer.Ok(Removed(root.optJSONArray("files")?.length() ?: 0))
+                    else -> Answer.Ok(parseRemoved(root))
                 }
             }
             is ComfyUIClient.TextResult.HttpError ->

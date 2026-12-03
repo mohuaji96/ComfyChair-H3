@@ -79,6 +79,25 @@ object BurstTaskCoordinator {
         projectStore: BurstProjectStore? = null
     ): Result<BurstTaskSnapshot> = withContext(Dispatchers.IO) {
         val chainId = chainId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        // 这一趟交给哪台服务器：素材名与任务记录都按它分开算。
+        val serverId = ConnectionManager.currentServerId
+
+        // 上一次要发的东西，可能上一次已经发出去了：回答丢了、进程被杀、切走了页面。
+        // 那份正文当时就写进了快照，这里原样再发一遍。
+        //
+        // 重走一遍提交会重新上传素材（拿到新的随机文件名），并按此刻的设置重画整图；
+        // 服务器按计划摘要一比就是另一份计划，于是正确地拒绝，而手机把一条早已受理
+        // 的链标成失败。换过服务器则不能复用：那份正文里的图片名在那边不存在。
+        taskStore.getSnapshot(chainId)?.let { saved ->
+            val reuse = saved.rawChainPayload.takeIf { it.isNotBlank() }
+            val sameServer = saved.serverId.isBlank() || serverId.isNullOrBlank() ||
+                saved.serverId == serverId
+            if (reuse != null && sameServer) {
+                runCatching { JSONObject(reuse) }.getOrNull()?.let { savedBody ->
+                    return@withContext deliver(context, client, taskStore, saved, savedBody)
+                }
+            }
+        }
 
         // 整图模式：项目选的工作流决定节点结构，每段自己画一份完整图再提交。
         // 模板模式只发数字，模型、LoRA、采样器都改不到；这里改什么都写进图里，插件原样执行。
@@ -97,9 +116,6 @@ object BurstTaskCoordinator {
                 it.manualVideoUri?.let { uri -> add(uri) }
             }
         }
-        // 这一趟交给哪台服务器：素材名与任务记录都按它分开算。
-        val serverId = ConnectionManager.currentServerId
-
         val limit = H3Plan.refLimit(spec)
 
         // 名单里点得到、素材列表里已经没有了（删图、或别处改过项目）：这一段的参考位会整位
@@ -249,9 +265,6 @@ object BurstTaskCoordinator {
             } else null
         )
 
-        // 发出去之前先落盘：断网、进程被杀、回答丢了，都还要能从任务列表里看见这条链、
-        // 拿同一个 chainId 重试。以前只有成功之后才写，于是「不知道有没有交上去」这种
-        // 情况没有任何记录，重试就是第二条链。
         val pending = BurstTaskSnapshot(
             id = chainId,
             name = project.name.ifBlank { context.getString(R.string.h3_burst_untitled_chain) },
@@ -262,52 +275,126 @@ object BurstTaskCoordinator {
             segments = project.segments,
             projectId = project.id,
             serverId = serverId.orEmpty(),
+            // The body is the request. Keeping it is what lets a retry be the *same*
+            // request instead of a new rendering of the same intent.
+            rawChainPayload = body.toString(),
             snapshot = project
         )
-        taskStore.saveSnapshot(pending)
+        deliver(context, client, taskStore, pending, body)
+    }
 
+    /**
+     * Sends one body and writes down what came back.
+     *
+     * The first attempt and a resend of a stored body both come through here, so an answer
+     * that never arrived is handled the same way whichever path produced the request.
+     */
+    private suspend fun deliver(
+        context: Context,
+        client: ComfyUIClient,
+        taskStore: BurstTaskStore,
+        pending: BurstTaskSnapshot,
+        body: JSONObject
+    ): Result<BurstTaskSnapshot> {
+        val chainId = pending.id
+        // 发出去之前先落盘：断网、进程被杀、回答丢了，都还要能从任务列表里看见这条链、
+        // 拿同一份正文重试。以前只有成功之后才写，于是「不知道有没有交上去」这种
+        // 情况没有任何记录，重试就是第二条链。
+        taskStore.saveSnapshot(pending)
         when (val answer = H3RelayClient.submitChain(client, body)) {
             is H3RelayClient.Answer.Ok -> {
                 val accepted = answer.value
+                // duplicate=true 说的是「这条链早就在了，这一次没有新排任何东西」。
+                // queuePosition 是这一次排到第几位，对一条早已结束的链没有意义——
+                // 照它推算，服务端早就跑完的链会在列表里显示成正在排队。
+                if (accepted.duplicate) {
+                    readChain(client, chainId, accepted.chainId)?.let { existing ->
+                        return adopt(context, client, taskStore, pending, existing)
+                    }
+                }
                 val initialStatus = if (accepted.queuePosition > 0) "queued" else "running"
                 val snapshot = pending.copy(
                     id = accepted.chainId.ifBlank { chainId },
-                    name = accepted.project.ifBlank { project.name },
+                    name = accepted.project.ifBlank { pending.name },
                     status = initialStatus
                 )
                 taskStore.saveSnapshot(snapshot)
                 H3RelayChain.begin(context, snapshot.id, snapshot.name, snapshot.totalSegments)
-                Result.success(snapshot)
+                return Result.success(snapshot)
             }
             is H3RelayClient.Answer.Rejected -> {
-                if (answer.refused.failure == H3RelayClient.Failure.DUPLICATE_CHAIN) {
+                when (answer.refused.failure) {
                     // 服务器已经有这条链了：上一次其实交上去了，只是回答没回来。认下来。
-                    val existing = when (val known = H3RelayClient.chain(client, chainId)) {
-                        is H3RelayClient.Answer.Ok -> known.value
-                        else -> null
+                    H3RelayClient.Failure.DUPLICATE_CHAIN -> {
+                        readChain(client, chainId)?.let { existing ->
+                            return adopt(context, client, taskStore, pending, existing)
+                        }
                     }
-                    if (existing != null) {
-                        val adopted = pending.copy(
-                            status = existing.state,
-                            progress = if (existing.of > 0) ((existing.done * 100) / existing.of).coerceIn(0, 100) else 0,
-                            currentSegment = existing.current,
-                            errorMessage = existing.error
-                        )
-                        taskStore.saveSnapshot(adopted)
-                        return@withContext Result.success(adopted)
+                    // 编号被另一份计划占着。服务器上那条链不会被这次提交改变，所以把
+                    // 它的真实状态留下来；界面要显示成冲突，而不是「失败」——失败会让人
+                    // 以为什么都没生成。
+                    H3RelayClient.Failure.DUPLICATE_MISMATCH -> {
+                        val note = context.getString(R.string.h3_burst_note_conflict)
+                        val existing = readChain(client, chainId)
+                        if (existing != null) {
+                            adopt(context, client, taskStore, pending, existing)
+                            taskStore.updateSnapshot(existing.chainId) { it.copy(errorMessage = note) }
+                        } else {
+                            taskStore.saveSnapshot(pending.copy(status = "unknown", errorMessage = note))
+                        }
+                        return Result.failure(Exception(note))
                     }
+                    else -> Unit
                 }
                 taskStore.saveSnapshot(pending.copy(status = "failed"))
                 val msg = answer.refused.message ?: answer.refused.failure.wire
-                Result.failure(Exception(context.getString(R.string.h3_burst_err_refused, msg)))
+                return Result.failure(Exception(context.getString(R.string.h3_burst_err_refused, msg)))
             }
             is H3RelayClient.Answer.Unreachable -> {
-                Result.failure(Exception(context.getString(R.string.h3_burst_err_unreachable, answer.message.orEmpty())))
+                // 回答没回来不等于没交上去。先问服务器这条链在不在：在就是交上了，拿它的
+                // 真实状态认下来；连服务器都问不到，才轮到人去决定要不要重试。
+                readChain(client, chainId)?.let { existing ->
+                    return adopt(context, client, taskStore, pending, existing)
+                }
+                return Result.failure(Exception(context.getString(R.string.h3_burst_err_unreachable, answer.message.orEmpty())))
             }
             H3RelayClient.Answer.Gone -> {
-                Result.failure(Exception(context.getString(R.string.h3_burst_err_gone)))
+                return Result.failure(Exception(context.getString(R.string.h3_burst_err_gone)))
             }
         }
+    }
+
+    /**
+     * The server's own record of [ids], first one that answers.
+     *
+     * Null means the server said no to every candidate — not that the chain was never
+     * submitted: an unreachable server answers nothing at all.
+     */
+    private suspend fun readChain(client: ComfyUIClient, vararg ids: String): H3RelayClient.Summary? {
+        ids.filter { it.isNotBlank() }.forEach { id ->
+            when (val known = H3RelayClient.chain(client, id)) {
+                is H3RelayClient.Answer.Ok -> return known.value
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    /** Takes the server's reading as this task's state, and says so in the lists. */
+    private suspend fun adopt(
+        context: Context,
+        client: ComfyUIClient,
+        taskStore: BurstTaskStore,
+        pending: BurstTaskSnapshot,
+        summary: H3RelayClient.Summary
+    ): Result<BurstTaskSnapshot> {
+        val base = if (summary.chainId.isBlank() || summary.chainId == pending.id) pending
+        else pending.copy(id = summary.chainId)
+        taskStore.saveSnapshot(base)
+        H3RelayChain.begin(context, base.id, base.name,
+            summary.of.takeIf { it > 0 } ?: base.totalSegments)
+        val adopted = applyChainSummary(context, client, taskStore, summary) ?: base.copy(status = summary.state)
+        return Result.success(adopted)
     }
 
     suspend fun controlTask(
@@ -456,7 +543,7 @@ object BurstTaskCoordinator {
         taskStore: BurstTaskStore,
         taskId: String,
         withOutputs: Boolean
-    ): Result<Int> = withContext(Dispatchers.IO) {
+    ): Result<H3RelayClient.Removed> = withContext(Dispatchers.IO) {
         // 别的服务器上的链不能在这里删：本地记录删了，那边还留着一条谁也看不见的。
         refuseOtherServer(context, taskStore, taskId)?.let {
             return@withContext Result.failure(it.exceptionOrNull()!!)
@@ -465,13 +552,15 @@ object BurstTaskCoordinator {
             is H3RelayClient.Answer.Ok -> {
                 SequenceStore.forgetChain(context, taskId)
                 taskStore.deleteSnapshot(taskId)
-                Result.success(answer.value.files)
+                // The record is gone; whether its videos went with it is a separate answer,
+                // and the caller has to say which files stayed behind and why.
+                Result.success(answer.value)
             }
             // Already gone on the server: the phone's copy is just as stale, so drop it too.
             H3RelayClient.Answer.Gone -> {
                 SequenceStore.forgetChain(context, taskId)
                 taskStore.deleteSnapshot(taskId)
-                Result.success(0)
+                Result.success(H3RelayClient.Removed(0))
             }
             is H3RelayClient.Answer.Rejected -> Result.failure(
                 Exception(answer.refused.message ?: answer.refused.failure.wire)
