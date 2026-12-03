@@ -431,8 +431,14 @@ private fun TaskCard(
     onArchive: () -> Unit,
     onDetail: () -> Unit
 ) {
-    val previewFrame by H3SamplingPreviewState.frame.collectAsState()
-    val liveStepProgress by H3SamplingPreviewState.stepProgress.collectAsState()
+    // 这一页手上是一条具体记录，知道它当前那一段的任务号；全局那一帧要按号认领才用。
+    // 以前直接把全局帧画上来，服务端在跑别人的任务时，这条连拍也把人家当自己的预览。
+    val anyFrame by H3SamplingPreviewState.frame.collectAsState()
+    val previewFrame = anyFrame?.takeIf { it.promptId != null && it.promptId == task.currentPromptId }
+    val anyStepProgress by H3SamplingPreviewState.stepProgress.collectAsState()
+    val liveStepProgress =
+        if (anyFrame?.promptId != null && anyFrame?.promptId != task.currentPromptId) null
+        else anyStepProgress
 
     val timeFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
     val formattedTime = remember(task.createdAt) {

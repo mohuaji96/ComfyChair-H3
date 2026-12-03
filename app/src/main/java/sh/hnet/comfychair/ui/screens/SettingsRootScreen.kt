@@ -12,6 +12,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Polyline
 import androidx.compose.material.icons.rounded.Psychology
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.SettingsBackupRestore
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Timelapse
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.runtime.Composable
@@ -153,6 +155,18 @@ fun SettingsRootScreen(
                     shapes, Icons.Rounded.Sell, stringResource(R.string.title_settings_lora_triggers),
                     supporting = stringResource(R.string.desc_settings_lora_triggers)
                 ) { onOpenPage(SettingsRoute.LoraTriggers) }
+            }
+            row { shapes ->
+                SettingsNavigationRow(
+                    shapes, Icons.Rounded.Memory, stringResource(R.string.title_settings_hardware),
+                    supporting = stringResource(R.string.desc_settings_hardware)
+                ) { onOpenPage(SettingsRoute.Hardware) }
+            }
+            row { shapes ->
+                SettingsNavigationRow(
+                    shapes, Icons.Rounded.Timelapse, stringResource(R.string.title_settings_burst_timeouts),
+                    supporting = stringResource(R.string.desc_settings_burst_timeouts)
+                ) { onOpenPage(SettingsRoute.BurstTimeouts) }
             }
         }
         SettingsGroup(stringResource(R.string.title_settings_group_data)) {

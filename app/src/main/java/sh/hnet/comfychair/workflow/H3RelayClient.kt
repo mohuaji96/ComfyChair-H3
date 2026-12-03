@@ -44,7 +44,17 @@ object H3RelayClient {
      */
     const val POLICY_MIN_VERSION = "1.2.1"
 
+    /**
+     * The first plugin that counts queueing and generating separately, and that answers
+     * `/h3relay/system`. Both arrived together, so one version names both; a plugin that
+     * publishes `capabilities` is asked for the name instead of the version.
+     */
+    const val SPLIT_TIMER_MIN_VERSION = "1.3.8"
+
     private const val INFO_ROUTE = "/h3relay/info"
+
+    /** RAM and graphics-card readings; absent on any plugin older than 1.3.8. */
+    private const val SYSTEM_ROUTE = "/h3relay/system"
     /**
      * Where a caller-built graph wants the previous segment's last frame. It cannot name a
      * socket, because that is its own template's business, so it writes this string in the
@@ -66,9 +76,17 @@ object H3RelayClient {
         val version: String,
         val relayTemplates: List<String>,
         val refSlots: Map<String, Int>,
-        val tailBackoffMs: List<Long>
+        val tailBackoffMs: List<Long>,
+        /**
+         * What this build says it can do. Asked instead of comparing version strings: a
+         * feature can land in a patch that a guessed version range would miss, and the
+         * list is additive, so an older plugin simply answers fewer names.
+         */
+        val capabilities: Set<String> = emptySet()
     ) {
         fun capacity(templateId: String): Int = refSlots[templateId] ?: 0
+
+        fun can(name: String): Boolean = capabilities.contains(name)
     }
 
     /** The plugin, or null when this server has none, it is switched off, or it is too old. */
@@ -93,7 +111,11 @@ object H3RelayClient {
                         version = version,
                         relayTemplates = templates,
                         refSlots = root.optJSONObject("refSlots")?.toStringIntMap().orEmpty(),
-                        tailBackoffMs = root.optJSONArray("tailBackoffMs")?.toLongList().orEmpty()
+                        tailBackoffMs = root.optJSONArray("tailBackoffMs")?.toLongList().orEmpty(),
+                        capabilities = root.optJSONArray("capabilities")?.let { array ->
+                            (0 until array.length()).mapNotNull { array.optString(it).ifBlank { null } }
+                                .toSet()
+                        }.orEmpty()
                     )
                 }
             }
@@ -113,6 +135,19 @@ object H3RelayClient {
             if (a != b) return a > b
         }
         return true
+    }
+
+    /** Where the current prompt is on the server: on the card, or in line for it. */
+    const val SPOT_ON_CARD = "on_card"
+    const val SPOT_IN_LINE = "in_line"
+
+    /** Why a chain stopped, when the reason is one a client acts on differently. */
+    object ErrorCode {
+        /**
+         * The queue never freed up inside `policy.queueTimeoutSec`. Nothing was generated,
+         * so nothing was lost — the segment may simply be tried again.
+         */
+        const val QUEUE_TIMEOUT = "queue_timeout"
     }
 
     /** The states a chain reports in `state`. */
@@ -199,11 +234,34 @@ object H3RelayClient {
         val stale: Int = 0,
         val archived: Boolean = false,
         val priority: Int = 0,
-        val promptId: String? = null
+        val promptId: String? = null,
+        /**
+         * Why the chain stopped, when the reason is not a broken render. `queue_timeout`
+         * means the queue never freed up and nothing was generated at all — a retry is the
+         * right offer for that, and only that.
+         */
+        val errorCode: String? = null,
+        /** "on_card" / "in_line" / null: where the current prompt is, as the server sees it. */
+        val spot: String? = null,
+        /** Seconds the current segment has waited for the card, and seconds it has been on it. */
+        val queuedSec: Int = 0,
+        val runningSec: Int = 0
     ) {
         /** No further segment will start on its own. */
         val ended: Boolean get() = state in ENDED
         val running: Boolean get() = state == ChainState.RUNNING
+
+        /**
+         * Waiting for the card, not working on it.
+         *
+         * Read from [spot] where the plugin says so; a plugin that predates the field reports
+         * only `running`, so a live chain there is assumed to be generating — the old answer,
+         * not a new guess.
+         */
+        val queued: Boolean get() = !ended && spot == SPOT_IN_LINE
+
+        /** On the card: this is the segment whose progress the phone may show. */
+        val generating: Boolean get() = !ended && (spot == null || spot == SPOT_ON_CARD)
 
         /** 1-based number of the segment being worked on, for "第 n / N 段". */
         val current: Int get() = segment.coerceIn(1, of.coerceAtLeast(1))
@@ -263,7 +321,12 @@ object H3RelayClient {
         templateId: String,
         project: String,
         segments: List<Segment>,
-        segmentTimeoutSec: Int? = null
+        segmentTimeoutSec: Int? = null,
+        /**
+         * How long a segment may wait for the card. `null` sends nothing (the plugin's own
+         * default), `0` sends "no limit", a positive number sends seconds.
+         */
+        queueTimeoutSec: Int? = null
     ): JSONObject {
         val plan = JSONArray()
         segments.forEach { segment ->
@@ -289,9 +352,15 @@ object H3RelayClient {
             .put("numbering", JSONObject().put("prefix", project))
             .apply {
                 // 单段最长等待由手机端发：插件按它掐掉卡住的段。不发就由插件用自己的默认值。
+                // 排队兜底同一个 policy，0 表示不限制；两个字段互不影响，插件分开计时。
+                val policy = JSONObject()
                 if (segmentTimeoutSec != null && segmentTimeoutSec > 0) {
-                    put("policy", JSONObject().put("segmentTimeoutSec", segmentTimeoutSec))
+                    policy.put("segmentTimeoutSec", segmentTimeoutSec)
                 }
+                if (queueTimeoutSec != null && queueTimeoutSec >= 0) {
+                    policy.put("queueTimeoutSec", queueTimeoutSec)
+                }
+                if (policy.length() > 0) put("policy", policy)
             }
     }
 
@@ -438,6 +507,77 @@ object H3RelayClient {
     data class Detail(val archived: Boolean, val rows: List<SegmentRow>)
 
     /** What a chain looks like segment by segment: the rows the 明细 sheet shows. */
+    // ---- hardware readings (plugin 1.3.8) ------------------------------------------------
+
+    /** One graphics card, as far as the server could measure it. Missing fields stay null. */
+    data class Card(
+        val index: Int,
+        val name: String,
+        val util: Int? = null,
+        val vramUsed: Long? = null,
+        val vramTotal: Long? = null,
+        val vramPercent: Float? = null,
+        val temperature: Float? = null
+    )
+
+    /**
+     * RAM and the graphics cards of the machine running ComfyUI.
+     *
+     * Nothing here is invented: a server without a GPU answers with no cards, and a binding
+     * that cannot read a temperature leaves it out. [any] is what decides whether the panel
+     * has a row to draw at all.
+     */
+    data class SystemReadings(
+        val at: Long = 0L,
+        val ramUsed: Long? = null,
+        val ramTotal: Long? = null,
+        val ramPercent: Float? = null,
+        val cards: List<Card> = emptyList()
+    ) {
+        val any: Boolean get() = ramPercent != null || cards.isNotEmpty()
+        val card: Card? get() = cards.firstOrNull()
+    }
+
+    /** Null when this server has no plugin new enough to answer, or it cannot be read. */
+    suspend fun system(client: ComfyUIClient): SystemReadings? =
+        when (val answer = client.getText(SYSTEM_ROUTE, MAX_BYTES)) {
+            is ComfyUIClient.TextResult.Ok -> parseSystem(answer.text)
+            else -> null
+        }
+
+    fun parseSystem(text: String): SystemReadings? = try {
+        val root = JSONObject(text)
+        if (root.optString("error").isNotBlank()) null else {
+            val ram = root.optJSONObject("ram")
+            val cards = root.optJSONArray("gpus")?.let { array ->
+                (0 until array.length()).mapNotNull { position ->
+                    val item = array.optJSONObject(position) ?: return@mapNotNull null
+                    Card(
+                        index = item.optInt("index", position),
+                        name = item.optString("name").ifBlank { "GPU $position" },
+                        util = item.numberOrNull("util")?.toInt(),
+                        vramUsed = item.numberOrNull("vramUsed")?.toLong(),
+                        vramTotal = item.numberOrNull("vramTotal")?.toLong(),
+                        vramPercent = item.numberOrNull("vramPercent")?.toFloat(),
+                        temperature = item.numberOrNull("temperature")?.toFloat()
+                    )
+                }
+            }.orEmpty()
+            SystemReadings(
+                at = root.optLong("at", 0L),
+                ramUsed = ram?.numberOrNull("used")?.toLong(),
+                ramTotal = ram?.numberOrNull("total")?.toLong(),
+                ramPercent = ram?.numberOrNull("percent")?.toFloat(),
+                cards = cards
+            )
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun JSONObject.numberOrNull(key: String): Double? =
+        if (!has(key) || isNull(key)) null else optDouble(key).takeIf { !it.isNaN() }
+
     suspend fun detail(client: ComfyUIClient, chainId: String): Answer<Detail> =
         when (val answer = get(client, "$CHAIN_ROUTE/${quote(chainId)}") { parseDetail(it) }) {
             is Answer.Ok -> answer
@@ -571,6 +711,23 @@ object H3RelayClient {
         return known?.version?.let { atLeast(it, POLICY_MIN_VERSION) } == true
     }
 
+    /**
+     * True when the plugin takes `policy.queueTimeoutSec` and publishes the two clocks.
+     *
+     * Asked by capability name first: that list is what a plugin writes when it means it,
+     * and a version comparison is only the fallback for builds that predate the list.
+     */
+    suspend fun supportsSplitTimers(client: ComfyUIClient): Boolean {
+        val known = H3RelayState.forServer(ConnectionManager.currentServerId) ?: info(client)
+        return known?.let { it.can("splitTimers") || atLeast(it.version, SPLIT_TIMER_MIN_VERSION) } == true
+    }
+
+    /** True when `/h3relay/system` exists on this server. */
+    suspend fun supportsSystem(client: ComfyUIClient): Boolean {
+        val known = H3RelayState.forServer(ConnectionManager.currentServerId) ?: info(client)
+        return known?.let { it.can("systemStats") || atLeast(it.version, SPLIT_TIMER_MIN_VERSION) } == true
+    }
+
     // ---- parsing ----------------------------------------------------------------------
 
     fun parseSummary(text: String): Answer<Summary> = try {
@@ -659,7 +816,11 @@ object H3RelayClient {
         stale = optInt("stale", 0),
         archived = optBoolean("archived"),
         priority = optInt("priority", 0),
-        promptId = optString("promptId").takeIf { it.isNotBlank() && it != "null" }
+        promptId = optString("promptId").takeIf { it.isNotBlank() && it != "null" },
+        errorCode = optString("errorCode").takeIf { it.isNotBlank() && it != "null" },
+        spot = optString("spot").takeIf { it.isNotBlank() && it != "null" },
+        queuedSec = optInt("queuedSec", 0),
+        runningSec = optInt("runningSec", 0)
     )
 
     private suspend fun <T> get(

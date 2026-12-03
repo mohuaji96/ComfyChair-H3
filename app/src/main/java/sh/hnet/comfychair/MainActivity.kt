@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -29,6 +27,7 @@ import kotlinx.coroutines.launch
 import sh.hnet.comfychair.cache.InMemoryVideo
 import sh.hnet.comfychair.storage.PreferencesMaintenance
 import sh.hnet.comfychair.ui.components.ErrorSnackbars
+import sh.hnet.comfychair.ui.components.AppSnackbarHost
 import sh.hnet.comfychair.ui.components.WhatsNew
 import sh.hnet.comfychair.ui.screens.FirstRun
 import sh.hnet.comfychair.ui.screens.LoginScreen
@@ -68,9 +67,7 @@ class MainActivity : ComponentActivity() {
                 val snackbarHostState = remember { SnackbarHostState() }
                 ErrorSnackbars(snackbarHostState)
                 Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
-                    SnackbarHost(snackbarHostState) { data ->
-                        Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
-                    }
+                    AppSnackbarHost(snackbarHostState)
                 }
             }
         }

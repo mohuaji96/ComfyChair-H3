@@ -18,15 +18,14 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
@@ -34,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,10 +44,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -66,8 +69,11 @@ import sh.hnet.comfychair.task.OptimizeRunner
 import sh.hnet.comfychair.queue.JobRegistry
 import sh.hnet.comfychair.queue.JobStatus
 import sh.hnet.comfychair.queue.H3RelayChain
+import sh.hnet.comfychair.ui.components.AppSnackbarHost
+import sh.hnet.comfychair.ui.components.DockTopAnchor
 import sh.hnet.comfychair.ui.components.ErrorSnackbars
 import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
+import sh.hnet.comfychair.ui.components.LocalDockTopAnchor
 import sh.hnet.comfychair.ui.components.LocalCoveredByMediaViewer
 import sh.hnet.comfychair.ui.components.LocalMediaOrigins
 import sh.hnet.comfychair.ui.components.LocalMediaViewer
@@ -104,10 +110,12 @@ import sh.hnet.comfychair.ui.screens.ServerImportScreen
 import sh.hnet.comfychair.ui.screens.WorkflowsSettingsScreen
 import sh.hnet.comfychair.ui.screens.settings.AppearanceSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.BackupSettingsPage
+import sh.hnet.comfychair.ui.screens.settings.BurstTimeoutSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.CacheSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.ConnectionSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.DebugLogSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.GenerationSettingsPage
+import sh.hnet.comfychair.ui.screens.settings.HardwareSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.LanguageSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.LoraTriggerSettingsPage
 import sh.hnet.comfychair.ui.screens.settings.MediaPrivacySettingsPage
@@ -328,6 +336,10 @@ fun MainNavHost(
     // A screen shown anew has started its transition by the time its entry is current
     LaunchedEffect(currentEntry?.id) { transitions.reopening = false }
     val snackbarHostState = remember { SnackbarHostState() }
+    // Pages publish the top of their input dock through this; the message bar lifts itself clear of it
+    val dockTopAnchor = remember { DockTopAnchor() }
+    // Top edge of the app's bottom bar, in window pixels: the message bar's resting line
+    var bottomBarTopPx by remember { mutableIntStateOf(0) }
     // Read when a result arrives, not when the collector started
     val shownScreen by rememberUpdatedState(currentScreen)
     LaunchedEffect(Unit) {
@@ -386,7 +398,8 @@ fun MainNavHost(
     CompositionLocalProvider(
         LocalMediaViewer provides mediaViewer,
         LocalMediaOrigins provides mediaOrigins,
-        LocalAppSnackbarHostState provides snackbarHostState
+        LocalAppSnackbarHostState provides snackbarHostState,
+        LocalDockTopAnchor provides dockTopAnchor
     ) {
         Box(Modifier.fillMaxSize()) {
             // Video players under the viewer step aside while it's open (the player is shared)
@@ -398,6 +411,11 @@ fun MainNavHost(
                             enter = expandVertically(expandFrom = Alignment.Top),
                             exit = shrinkVertically(shrinkTowards = Alignment.Top)
                         ) {
+                            // Its top edge is where a message bar rests when nothing lifts it;
+                            // measured rather than assumed, since the bar hides on some screens.
+                            Box(Modifier.onGloballyPositioned { coordinates ->
+                                bottomBarTopPx = coordinates.boundsInWindow().top.roundToInt()
+                            }) {
                             MainNavigationBar(
                                 navController = navController,
                                 lastImageRoute = mainRouteOf(lastImageRoute) ?: MainRoute.TextToImage,
@@ -418,14 +436,23 @@ fun MainNavHost(
                                     }
                                 }
                             )
+                            }
                         }
                     },
                     snackbarHost = {
-                        // Above the generation screens' controls (prompt and Generate), so it doesn't cover them
-                        SnackbarHost(snackbarHostState) { data ->
-                            // Rounded and inset like the preview; standard snackbar colours
-                            Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
-                        }
+                        // 每页底下那块是提示词框、参数行和生成按钮，消息条贴着底栏就等于压在人
+                        // 正要点的东西上。抬多高不写死：页面自己上报输入区上沿，这里减去底栏上
+                        // 沿就是该抬的距离，键盘弹起、参数增减都自动跟着走。
+                        // 没有输入区的页面（图库、设置等）上报为 0，保持原来的位置。
+                        val dockTop = dockTopAnchor.topPx
+                        val barTop = bottomBarTopPx
+                        val raisePx = if (dockTop in 1 until barTop) barTop - dockTop else 0
+                        AppSnackbarHost(
+                            snackbarHostState,
+                            modifier = Modifier.padding(
+                                bottom = 12.dp + with(LocalDensity.current) { raisePx.toDp() }
+                            )
+                        )
                     },
                     modifier = modifier.imePadding()
                 ) { paddingValues ->
@@ -555,6 +582,8 @@ fun MainNavHost(
                                 composable(SettingsRoute.MediaPrivacy.route) { MediaPrivacySettingsPage(settingsViewModel, back) }
                                 composable(SettingsRoute.Language.route) { LanguageSettingsPage(back) }
                                  composable(SettingsRoute.WorkflowEditor.route) { WorkflowEditorSettingsPage(settingsViewModel, back) }
+    composable(SettingsRoute.Hardware.route) { HardwareSettingsPage(back) }
+    composable(SettingsRoute.BurstTimeouts.route) { BurstTimeoutSettingsPage(back) }
                                  composable(SettingsRoute.LoraTriggers.route) { LoraTriggerSettingsPage(back) }
                                 composable(SettingsRoute.Prompt.route) {
                                     PromptSettingsScreen(

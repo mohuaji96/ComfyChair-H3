@@ -264,6 +264,21 @@ object AppSettings {
     const val BURST_SEGMENT_TIMEOUT_MIN = 30
     const val BURST_SEGMENT_TIMEOUT_MAX = 24 * 3600
 
+    // 排队兜底：链排到卡上空出来为止最多等多久。0 表示不限制。
+    // 只算排队时间，与上面的单段最长等待（只算生成时间）互不影响。
+    private const val KEY_BURST_QUEUE_TIMEOUT = "burst_queue_timeout_sec"
+    const val BURST_QUEUE_TIMEOUT_DEFAULT = 24 * 3600
+    const val BURST_QUEUE_TIMEOUT_UNLIMITED = 0
+    const val BURST_QUEUE_TIMEOUT_MAX = 7 * 24 * 3600
+
+    // 状态灯浮层里的硬件读数。默认全开，但只在浮层打开时轮询，顶栏不常驻。
+    private const val KEY_HW_MONITOR = "hw_monitor"
+    private const val KEY_HW_RAM = "hw_ram"
+    private const val KEY_HW_GPU_UTIL = "hw_gpu_util"
+    private const val KEY_HW_VRAM = "hw_vram"
+    private const val KEY_HW_GPU_TEMP = "hw_gpu_temp"
+    private const val KEY_HW_INTERVAL = "hw_interval_sec"
+
     private const val KEY_PROMPT_EXPAND = "prompt_expand"
     private const val KEY_RELAY_NOTIFY = "relay_notify"
     private const val KEY_CONTENT_PROFILE = "content_profile"
@@ -307,6 +322,73 @@ object AppSettings {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_RELAY_NOTIFY, enabled).apply()
     }
+
+    /**
+     * 排队兜底（秒）。0 = 不限制，其余夹在 1 分钟到 7 天之间。
+     * 默认 24 小时：排队不占显卡，早退只是把本该轮到的工作扔掉。
+     */
+    fun getBurstQueueTimeoutSeconds(context: Context): Int {
+        val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_BURST_QUEUE_TIMEOUT, BURST_QUEUE_TIMEOUT_DEFAULT)
+        return when {
+            stored == BURST_QUEUE_TIMEOUT_UNLIMITED -> BURST_QUEUE_TIMEOUT_UNLIMITED
+            stored in 60..BURST_QUEUE_TIMEOUT_MAX -> stored
+            else -> BURST_QUEUE_TIMEOUT_DEFAULT
+        }
+    }
+
+    fun setBurstQueueTimeoutSeconds(context: Context, seconds: Int) {
+        val value = if (seconds <= BURST_QUEUE_TIMEOUT_UNLIMITED) BURST_QUEUE_TIMEOUT_UNLIMITED
+        else seconds.coerceAtMost(BURST_QUEUE_TIMEOUT_MAX)
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_BURST_QUEUE_TIMEOUT, value).apply()
+    }
+
+    // ---- 状态灯硬件读数 ----------------------------------------------------------------
+
+    /** 硬件监视总开关。关掉后浮层里整块不出现，也不发任何请求。 */
+    fun isHardwareMonitorEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_HW_MONITOR, true)
+
+    fun setHardwareMonitorEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(KEY_HW_MONITOR, enabled).apply()
+    }
+
+    /** 单项开关：内存 / 显卡占用 / 显存 / 显卡温度。 */
+    fun isHardwareShown(context: Context, item: HardwareItem): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(item.key, true)
+
+    fun setHardwareShown(context: Context, item: HardwareItem, shown: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putBoolean(item.key, shown).apply()
+    }
+
+    /** 浮层打开时的轮询间隔（秒）。只有三档，乱写的值回落到 5 秒。 */
+    fun getHardwareIntervalSeconds(context: Context): Int {
+        val stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_HW_INTERVAL, 5)
+        return if (stored in HARDWARE_INTERVALS) stored else 5
+    }
+
+    fun setHardwareIntervalSeconds(context: Context, seconds: Int) {
+        val value = if (seconds in HARDWARE_INTERVALS) seconds else 5
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putInt(KEY_HW_INTERVAL, value).apply()
+    }
+
+    /** One row of the hardware block; [key] is what gets written down. */
+    enum class HardwareItem(val key: String) {
+        RAM(KEY_HW_RAM),
+        GPU_UTIL(KEY_HW_GPU_UTIL),
+        VRAM(KEY_HW_VRAM),
+        GPU_TEMP(KEY_HW_GPU_TEMP)
+    }
+
+    /** The only poll intervals offered: dense enough to watch, cheap enough to leave open. */
+    val HARDWARE_INTERVALS = listOf(3, 5, 10)
 
     fun getContentProfile(context: Context): ContentProfile {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

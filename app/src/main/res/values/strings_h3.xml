@@ -628,6 +628,36 @@
     <string name="h3_burst_err_no_space">there is not enough space to save it</string>
     <string name="h3_burst_asset_fallback">Asset %1$d</string>
     <!-- 连拍工作区：任务列表 -->
+    <!-- Status lamp popover: hardware monitoring (plugin 1.3.8 and up) -->
+    <string name="h3_hw_ram">Memory</string>
+    <string name="h3_hw_gpu_util">GPU load</string>
+    <string name="h3_hw_vram">VRAM</string>
+    <string name="h3_hw_gpu_temp">GPU temp</string>
+    <string name="h3_hw_unavailable">—</string>
+    <string name="h3_hw_percent">%1$d%%</string>
+    <string name="h3_hw_celsius">%1$d℃</string>
+    <string name="h3_hw_memory_pair">%1$s / %2$s</string>
+    <string name="h3_hw_needs_plugin">Readings need plugin 1.3.8 or later on the server.</string>
+
+    <!-- Settings page: status lamp and hardware monitoring -->
+    <string name="title_settings_hardware">Status lamp &amp; hardware</string>
+    <string name="desc_settings_hardware">Memory and GPU in the popover</string>
+    <string name="desc_settings_hardware_note">Readings appear in the status lamp popover only; the header never keeps a number. The server is asked while the popover is open and not once after it closes.</string>
+    <string name="hw_setting_monitor">Show hardware readings</string>
+    <string name="hw_setting_monitor_note">Hide this block from the popover</string>
+    <string name="hw_setting_items">Which readings</string>
+    <string name="hw_setting_interval">Refresh every</string>
+    <string name="hw_setting_interval_value">%1$d s</string>
+    <string name="hw_setting_intro">Anything the server cannot measure shows a dash rather than a zero.</string>
+
+    <!-- Settings page: burst time limits -->
+    <string name="title_settings_burst_timeouts">Burst time limits</string>
+    <string name="desc_settings_burst_timeouts">Queueing and generating, set apart</string>
+    <string name="burst_queue_timeout_title">Queue limit</string>
+    <string name="burst_queue_timeout_sub">A segment taken off the queue when it has waited this long, so it stops holding a place</string>
+    <string name="burst_queue_timeout_unlimited">No limit</string>
+    <string name="burst_timeout_note">Each limit counts only its own time: waiting is not generating, and generating is not waiting. Needs plugin 1.3.8 or newer; older plugins measure a whole segment against one limit.</string>
+
     <string name="h3_burst_submitted_tasks">Submitted Tasks</string>
     <string name="h3_burst_task_section_active">In Progress (%1$d)</string>
     <string name="h3_burst_task_section_ended">Finished (%1$d)</string>
@@ -638,6 +668,11 @@
     <string name="h3_burst_live_preview">Live Preview</string>
     <string name="h3_burst_task_meta">%1$s · %2$d segment(s)</string>
     <string name="h3_burst_task_running_segment">Running segment %1$d of %2$d</string>
+    <!-- Queueing and generating are timed apart: waiting in line and running on the card are two different things -->
+    <string name="h3_burst_queued_elapsed">Queued · waiting %1$d min</string>
+    <string name="h3_burst_running_elapsed">%1$d min generating</string>
+    <string name="h3_burst_status_stale">Status unknown · last heard %1$d min ago</string>
+    <string name="h3_burst_state_unconfirmed">%1$s · showing the last reading</string>
     <string name="h3_burst_task_paused_segment">Paused at segment %1$d of %2$d</string>
     <string name="h3_burst_task_all_done">All %1$d segments finished</string>
     <string name="h3_burst_sync_failed">Progress sync failed: %1$s (showing the last reading)</string>

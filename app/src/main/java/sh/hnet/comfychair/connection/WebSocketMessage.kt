@@ -42,7 +42,12 @@ sealed class WebSocketMessage {
         /** Fragmented MP4 clip when the server encoded video/mp4 (default when PyAV/x264 is present). */
         val videoBytes: ByteArray? = null,
         val width: Int = 0,
-        val height: Int = 0
+        val height: Int = 0,
+        /**
+         * 这一帧属于哪笔任务。预览节点自己不报任务号，是收消息那头按「谁在跑」补的；
+         * 补不上就是 null（冷启动的前几帧、连拍提交后队列还没对齐的那几秒）。
+         */
+        val promptId: String? = null
     ) : WebSocketMessage()
     data class Unknown(val type: String) : WebSocketMessage()
 }

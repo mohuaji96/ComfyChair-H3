@@ -4,12 +4,28 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.Animation
@@ -21,10 +37,9 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FloatingActionButtonMenu
-import androidx.compose.material3.FloatingActionButtonMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleFloatingActionButton
 import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
@@ -38,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
@@ -167,9 +183,9 @@ fun resultSendActions(onUseAsSource: UseAsSource, output: GenerationOutput, load
     else imageSendActions(onUseAsSource, loadImage)
 
 /**
- * Actions for the result shown in the preview: one small round toggle FAB in the bottom-end corner that opens a menu
- * upward. The send actions come first; Details, Share and Save sit nearest the thumb. While open, a light scrim
- * covers the preview only; tapping it or Back closes the menu.
+ * Actions for the result shown in the preview: one small round toggle FAB in the top-start corner, level with the
+ * curtain's eye on the other side, that opens a menu downward. The send actions come first, then Details, Share and
+ * Save. While open, a light scrim covers the preview only; tapping it or Back closes the menu.
  *
  * @param resultNumber Position of the result among several, for the content description
  */
@@ -217,98 +233,111 @@ fun BoxScope.ResultActionsMenu(
         scope.launch { action() }
     }
 
-    FloatingActionButtonMenu(
-        expanded = expanded,
+    // Top-start, level with the curtain's eye on the other side. The stock menu only grows
+    // upward from its button, so it is drawn here instead: same capsule button, same colours,
+    // same rhythm, only the direction reversed.
+    Column(
         modifier = modifier
-            .align(Alignment.BottomEnd)
-            .padding(12.dp),
-        horizontalAlignment = Alignment.End,
-        button = {
-            ToggleFloatingActionButton(
-                checked = expanded,
-                onCheckedChange = { expanded = it },
-                // Standard toggle FAB colours (primary container, primary when open), so it stands out on any image
-                containerSize = { 48.dp },
-                // Circle when closed, rounded square when open
-                containerCornerRadius = { progress -> lerp(24.dp, 14.dp, progress) },
-                // A toggle: TalkBack announces its expanded state itself
-                modifier = Modifier.semantics { contentDescription = description }
+            .align(Alignment.TopStart)
+            .padding(10.dp),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        ToggleFloatingActionButton(
+            checked = expanded,
+            onCheckedChange = { expanded = it },
+            // Standard toggle FAB colours (primary container, primary when open), so it stands out on any image
+            containerSize = { 48.dp },
+            // Circle when closed, rounded square when open
+            containerCornerRadius = { progress -> lerp(24.dp, 14.dp, progress) },
+            // A toggle: TalkBack announces its expanded state itself
+            modifier = Modifier.semantics { contentDescription = description }
+        ) {
+            val icon by remember { derivedStateOf { if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.MoreHoriz } }
+            Icon(
+                painter = rememberVectorPainter(icon),
+                contentDescription = null,
+                modifier = Modifier.animateIcon({ checkedProgress })
+            )
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(expandFrom = Alignment.Top, animationSpec = tween(160)) + fadeIn(tween(160)),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top, animationSpec = tween(120)) + fadeOut(tween(90))
+        ) {
+            val primaryContainer = MaterialTheme.colorScheme.primaryContainer
+            val primaryContent = MaterialTheme.colorScheme.onPrimaryContainer
+            val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
+            val secondaryContent = MaterialTheme.colorScheme.onSecondaryContainer
+            Column(
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                val icon by remember { derivedStateOf { if (checkedProgress > 0.5f) Icons.Rounded.Close else Icons.Rounded.MoreHoriz } }
-                Icon(
-                    painter = rememberVectorPainter(icon),
-                    contentDescription = null,
-                    modifier = Modifier.animateIcon({ checkedProgress })
+                sendActions.forEach { action ->
+                    ResultActionItem(
+                        icon = action.icon,
+                        label = stringResource(action.labelRes),
+                        containerColor = primaryContainer,
+                        contentColor = primaryContent,
+                        onClick = { act { action.onClick() } }
+                    )
+                }
+                // Secondary group, separated from the send actions by a small gap
+                if (sendActions.isNotEmpty()) Spacer(Modifier.height(6.dp))
+                media.loadDetails?.let { load ->
+                    ResultActionItem(
+                        icon = Icons.Rounded.Info,
+                        label = stringResource(R.string.button_details),
+                        containerColor = secondaryContainer,
+                        contentColor = secondaryContent,
+                        onClick = {
+                            act {
+                                showDetails = true
+                                detailsLoading = true
+                                details = load(context)
+                                detailsLoading = false
+                            }
+                        }
+                    )
+                }
+                ResultActionItem(
+                    icon = Icons.Rounded.Share,
+                    label = stringResource(R.string.button_share_result),
+                    containerColor = secondaryContainer,
+                    contentColor = secondaryContent,
+                    onClick = {
+                        act {
+                            val uri = media.shareFile(context)
+                            if (uri == null) {
+                                val messageRes = if (media.isVideo) R.string.error_share_video else R.string.error_share_image
+                                AppErrors.notify(context, messageRes)
+                            } else {
+                                val kind = if (media.isVideo) MediaExport.Kind.VIDEO else MediaExport.Kind.IMAGE
+                                val titleRes = if (media.isVideo) R.string.share_video else R.string.share_image
+                                MediaExport.startShare(context, listOf(uri), kind.mimeType, resources.getString(titleRes))
+                            }
+                        }
+                    }
+                )
+                ResultActionItem(
+                    icon = Icons.Rounded.Download,
+                    label = stringResource(R.string.button_save_result),
+                    containerColor = secondaryContainer,
+                    contentColor = secondaryContent,
+                    onClick = {
+                        act {
+                            val messageRes = when {
+                                media.saveToGallery(context) ->
+                                    if (media.isVideo) R.string.msg_video_saved_to_gallery else R.string.msg_image_saved_to_gallery
+                                else -> if (media.isVideo) R.string.error_save_video else R.string.error_save_image
+                            }
+                            AppErrors.notify(context, messageRes)
+                        }
+                    }
                 )
             }
         }
-    ) {
-        sendActions.forEach { action ->
-            FloatingActionButtonMenuItem(
-                onClick = { act { action.onClick() } },
-                icon = { Icon(action.icon, contentDescription = null) },
-                text = { MenuItemText(stringResource(action.labelRes)) },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-        }
-        // Secondary group, separated from the send actions by a small gap
-        val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
-        val secondaryContent = MaterialTheme.colorScheme.onSecondaryContainer
-        val gap = if (sendActions.isNotEmpty()) Modifier.padding(top = 6.dp) else Modifier
-        media.loadDetails?.let { load ->
-            FloatingActionButtonMenuItem(
-                onClick = {
-                    act {
-                        showDetails = true
-                        detailsLoading = true
-                        details = load(context)
-                        detailsLoading = false
-                    }
-                },
-                icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-                text = { MenuItemText(stringResource(R.string.button_details)) },
-                modifier = gap,
-                containerColor = secondaryContainer,
-                contentColor = secondaryContent
-            )
-        }
-        FloatingActionButtonMenuItem(
-            onClick = {
-                act {
-                    val uri = media.shareFile(context)
-                    if (uri == null) {
-                        val messageRes = if (media.isVideo) R.string.error_share_video else R.string.error_share_image
-                        AppErrors.notify(context, messageRes)
-                    } else {
-                        val kind = if (media.isVideo) MediaExport.Kind.VIDEO else MediaExport.Kind.IMAGE
-                        val titleRes = if (media.isVideo) R.string.share_video else R.string.share_image
-                        MediaExport.startShare(context, listOf(uri), kind.mimeType, resources.getString(titleRes))
-                    }
-                }
-            },
-            icon = { Icon(Icons.Rounded.Share, contentDescription = null) },
-            text = { MenuItemText(stringResource(R.string.button_share_result)) },
-            modifier = if (media.loadDetails == null) gap else Modifier,
-            containerColor = secondaryContainer,
-            contentColor = secondaryContent
-        )
-        FloatingActionButtonMenuItem(
-            onClick = {
-                act {
-                    val messageRes = when {
-                        media.saveToGallery(context) ->
-                            if (media.isVideo) R.string.msg_video_saved_to_gallery else R.string.msg_image_saved_to_gallery
-                        else -> if (media.isVideo) R.string.error_save_video else R.string.error_save_image
-                    }
-                    AppErrors.notify(context, messageRes)
-                }
-            },
-            icon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-            text = { MenuItemText(stringResource(R.string.button_save_result)) },
-            containerColor = secondaryContainer,
-            contentColor = secondaryContent
-        )
     }
 
     if (showDetails) {
@@ -320,6 +349,48 @@ fun BoxScope.ResultActionsMenu(
                 details = null
             }
         )
+    }
+}
+
+/**
+ * One line of the menu: capsule, a small disc holding the icon, then the label.
+ *
+ * Reads as the same family as the stock menu item, which is the point — only the direction of the
+ * list changed, not the look.
+ */
+@Composable
+private fun ResultActionItem(
+    icon: ImageVector,
+    label: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        shadowElevation = 3.dp,
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(contentColor.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            MenuItemText(label)
+        }
     }
 }
 

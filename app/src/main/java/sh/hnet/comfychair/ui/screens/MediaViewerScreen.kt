@@ -50,9 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -86,6 +84,7 @@ import sh.hnet.comfychair.R
 import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.cache.MediaCacheKey
 import sh.hnet.comfychair.ui.components.ErrorSnackbars
+import sh.hnet.comfychair.ui.components.AppSnackbarHost
 import sh.hnet.comfychair.ui.components.ImageViewer
 import sh.hnet.comfychair.ui.components.MetadataBottomSheet
 import sh.hnet.comfychair.ui.components.SharedVideoPlayer
@@ -525,15 +524,13 @@ fun MediaViewerScreen(
         }
 
         // Undo of a deletion, above the toolbar (and the playback card)
-        SnackbarHost(
+        AppSnackbarHost(
             snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(bottom = toolbarBottomPadding + with(density) { bottomControlsHeight.toDp() } + 8.dp)
-        ) { data ->
-            Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
-        }
+        )
 
         // Metadata bottom sheet
         if (showMetadataSheet) {

@@ -43,6 +43,10 @@ sealed class SettingsRoute(val route: String) {
     data object MediaPrivacy : SettingsRoute("media_privacy_settings")
     data object Language : SettingsRoute("language_settings")
     data object WorkflowEditor : SettingsRoute("workflow_editor_settings")
+    /** 状态灯浮层里的硬件读数：开不开、显示哪几项、多久读一次。 */
+    data object Hardware : SettingsRoute("hardware_settings")
+    /** 连拍的两个时间上限：排队兜底与单段最长等待。 */
+    data object BurstTimeouts : SettingsRoute("burst_timeout_settings")
     /** Trigger words of the LoRAs picked so far, read from their files or typed in by hand. */
     data object LoraTriggers : SettingsRoute("lora_trigger_settings")
 
@@ -71,6 +75,7 @@ sealed class SettingsRoute(val route: String) {
         val all: List<SettingsRoute>
             get() = listOf(
                 Server, Workflows, WorkflowDetail, ServerImport, Connection, Generation, MediaPrivacy, Language, WorkflowEditor,
+                Hardware, BurstTimeouts,
                 Prompt, PromptProviders, PromptProviderEdit, PromptTemplates, PromptTemplateDetail,
                 Backup, Cache, DebugLog, Reset, About, WhatsNew, License
             )

@@ -55,7 +55,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -78,6 +77,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import sh.hnet.comfychair.ui.components.AppSnackbarHost
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -154,7 +154,7 @@ fun TagComposerScreen(onOpenStory: () -> Unit = {}, viewModel: TagComposerViewMo
     LaunchedEffect(editing) { if (editing == null) sheetNote = null }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { AppSnackbarHost(snackbar, modifier = Modifier.padding(bottom = 12.dp)) },
         // The host NavHost already reserved the system bars; letting this Scaffold add them
         // again is what produced the dead band above the header.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),

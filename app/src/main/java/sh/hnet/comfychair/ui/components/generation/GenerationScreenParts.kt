@@ -83,6 +83,7 @@ import sh.hnet.comfychair.ui.components.HideResultButton
 import sh.hnet.comfychair.ui.components.PreviewCurtain
 import sh.hnet.comfychair.ui.components.PromptLibraryDialog
 import sh.hnet.comfychair.ui.components.PromptPresetDialog
+import sh.hnet.comfychair.ui.components.reportDockBelow
 import sh.hnet.comfychair.ui.components.config.BottomSheetConfig
 import sh.hnet.comfychair.ui.components.config.CommonGenerationState
 import sh.hnet.comfychair.ui.components.config.ConfigBottomSheetContent
@@ -308,6 +309,9 @@ fun ColumnScope.GenerationPreviewArea(
             .weight(1f)
             .fillMaxSize()
             .padding(horizontal = 12.dp)
+            // Its bottom edge is the top of the dock below (prompt, chips, Generate), which is
+            // what the message bar lifts itself above.
+            .reportDockBelow("preview")
             .drawWithContent {
                 drawContent()
                 drawCornerFillets(PreviewCornerRadius.toPx(), cornerColor)

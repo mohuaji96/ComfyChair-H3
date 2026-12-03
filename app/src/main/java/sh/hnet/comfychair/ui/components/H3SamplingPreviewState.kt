@@ -32,6 +32,10 @@ object H3SamplingPreviewState {
     private val _stepProgress = MutableStateFlow<Pair<Int, Int>?>(null)
     val stepProgress: StateFlow<Pair<Int, Int>?> = _stepProgress.asStateFlow()
 
+    /** 当前这帧、这组步数属于哪笔任务，供只能凭任务号认领的界面（队列抽屉、连拍任务页）比对。 */
+    @Volatile
+    private var framePromptId: String? = null
+
     /**
      * Whether the run in flight carries the preview node. Set at submission and left alone until the
      * run ends: turning the picture off must not lose the fact that the server is still sending it,
@@ -62,13 +66,19 @@ object H3SamplingPreviewState {
                     // 它们全部挡掉，等快照对齐时采样可能已经过了大半，画面就再也接不上。
                     is WebSocketMessage.SamplingPreview -> {
                         _frame.value = message
+                        framePromptId = message.promptId
                         if (message.total > 0) {
                             _stepProgress.value = message.step to message.total
                         }
                         attachIfNeeded()
                     }
                     is WebSocketMessage.Progress -> {
-                        if (message.max > 0) {
+                        // 步数同样带任务号：别人的任务在推进，不该把本页的步数条推着走。
+                        // 认不出任务号时按原来的行为收下——宁可多显示一步，不要让本页的
+                        // 步数停在 0（冷启动、重连后的第一帧都可能没有号）。
+                        val known = framePromptId ?: message.promptId
+                        if (message.max > 0 && (message.promptId == null || known == null ||
+                                message.promptId == known)) {
                             _stepProgress.value = message.value to message.max
                         }
                     }
@@ -106,6 +116,26 @@ object H3SamplingPreviewState {
     }
 
     /**
+     * 这一帧，且只有它确实属于 [promptId] 时才给。
+     *
+     * 队列抽屉和连拍任务页都是「按任务号认领」的地方：它们手上有一条连拍记录，知道那一段
+     * 的任务号，却不知道此刻在跑的到底是谁。以前这里直接把全局那一帧画上去，于是服务端
+     * 在跑别人的任务时，连拍任务也把它当成自己的采样预览和步数。
+     */
+    fun frameFor(promptId: String?): WebSocketMessage.SamplingPreview? {
+        if (promptId.isNullOrBlank()) return null
+        val frame = _frame.value ?: return null
+        return frame.takeIf { it.promptId == promptId }
+    }
+
+    /** 同上，步数：[promptId] 对不上就当作还没有进度，而不是把别人的步数搬过来。 */
+    fun stepsFor(promptId: String?): Pair<Int, Int>? {
+        if (promptId.isNullOrBlank()) return null
+        if (framePromptId != null && framePromptId != promptId) return null
+        return _stepProgress.value
+    }
+
+    /**
      * 收到第一帧就认定这次运行带预览，并替用户把画面打开（除非他这轮亲手关过）。
      * 冷启动走的就是这条路：没有任何人调用过 begin()，状态得从帧本身长出来。
      */
@@ -118,6 +148,7 @@ object H3SamplingPreviewState {
     /** Called once per submission with what the payload ended up carrying; a new run starts blank. */
     fun begin(attached: Boolean) {
         _frame.value = null
+        framePromptId = null
         _stepProgress.value = null
         userHidCurrentRun = false
         seenExecuting = JobRegistry.queueState.value.executingOwnerId == H3_OWNER_ID

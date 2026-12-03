@@ -46,7 +46,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -73,6 +72,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import sh.hnet.comfychair.ui.components.AppSnackbarHost
 import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.ui.theme.LocalSemanticColors
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -211,7 +211,7 @@ fun StoryComposerScreen(onBack: () -> Unit) {
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { AppSnackbarHost(snackbar, modifier = Modifier.padding(bottom = 12.dp)) },
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             StoryBottomBar(

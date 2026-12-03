@@ -154,8 +154,42 @@ data class BurstTaskSnapshot(
     val currentStep: Int? = null,
     val totalSteps: Int? = null,
     // 插件侧是否已归档。旧记录没有这个字段，读出来是 false，跟以前一样可见。
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    /**
+     * 最后一次与服务端对上号的时刻。
+     *
+     * 快照是本地文件，服务端那边已经停了、这边没人再去读，文件就永远停在最后那一屏。
+     * 有了这个时间戳，列表才敢说「这条是 12 分钟前读到的」，而不是把一个上一小时的
+     * 进度当成正在跑。0 表示从来没读到过（老记录或刚提交）。
+     */
+    val lastSyncAt: Long = 0L,
+    /** 当前这一段在服务端的位置：on_card 正在生成 / in_line 排队中 / null 还没读到。 */
+    val spot: String? = null,
+    /** 这一段排队等了多久、真正在卡上跑了多久（秒），由服务端分开计时。 */
+    val queuedSec: Int = 0,
+    val runningSec: Int = 0,
+    /** 停下来的原因代号，目前只有 queue_timeout：排队等到上限，一段都没生成。 */
+    val errorCode: String? = null
 ) {
     val taskId: String get() = id
     val projectName: String get() = name
+
+    /** 排队中：进度条不该动，用时显示的是等待时间而不是生成时间。 */
+    val queued: Boolean get() = status == "queued" || spot == "in_line"
+
+    /**
+     * 还在「进行中」但已经久没对上号。超过 [BurstTaskSnapshot.STALE_AFTER_MS] 就算不清。
+     *
+     * 只在活着的状态上判断：完成、失败的记录本来就不会再变，旧不旧无关紧要。
+     */
+    fun isStale(now: Long = System.currentTimeMillis()): Boolean =
+        status in LIVE_STATUSES && (lastSyncAt <= 0L || now - lastSyncAt > STALE_AFTER_MS)
+
+    companion object {
+        /** 这些状态会自己变；其余都是终态，读一次就不再变。 */
+        val LIVE_STATUSES = setOf("running", "queued", "submitting", "pausing", "stopping")
+
+        /** 两轮轮询多一点：一轮慢一次不算失联，连着两轮没对上才提示。 */
+        const val STALE_AFTER_MS = 20_000L
+    }
 }

@@ -217,6 +217,11 @@ object BurstTaskCoordinator {
             // 单段最长等待只有认识这个字段的插件才发；老插件不认识，发过去只是白搭。
             segmentTimeoutSec = if (H3RelayClient.supportsSegmentTimeout(client)) {
                 AppSettings.getBurstSegmentTimeoutSeconds(context)
+            } else null,
+            // 排队兜底同理：只发给分开计时的插件。0 表示不限制，老插件收到会当成非法值，
+            // 所以不认识的插件一律不发。
+            queueTimeoutSec = if (H3RelayClient.supportsSplitTimers(client)) {
+                AppSettings.getBurstQueueTimeoutSeconds(context)
             } else null
         )
 
@@ -347,7 +352,13 @@ object BurstTaskCoordinator {
                     totalSegments = if (summary.of > 0) summary.of else current.totalSegments,
                     currentPromptId = summary.promptId ?: current.currentPromptId,
                     errorMessage = summary.error
-                        ?: if (summary.needsReview) context.getString(R.string.h3_burst_note_needs_review) else null
+                        ?: if (summary.needsReview) context.getString(R.string.h3_burst_note_needs_review) else null,
+                    // 这一次读数就是「刚才还对得上号」的证据：列表按它判断快照旧不旧。
+                    lastSyncAt = System.currentTimeMillis(),
+                    spot = summary.spot,
+                    queuedSec = summary.queuedSec,
+                    runningSec = summary.runningSec,
+                    errorCode = summary.errorCode
                 )
                 taskStore.saveSnapshot(updated)
 

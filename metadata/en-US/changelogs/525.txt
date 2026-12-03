@@ -1,0 +1,12 @@
+v0.9.8.8382.657-h3
+Updates:
+- Burst tasks time queueing and generating apart
+- Queue sheet re-reads the server while open
+- Status lamp popover: memory and GPU (plugin 1.3.8+)
+- Settings page for those readings
+- One message bar for every window, above the input area, at 16sp
+- Result actions moved to the top left, level with the hide button
+Fixes:
+- The undo label overlapped the message text
+- The H3 workspace bar was left where it was
+- Hardware block now names the plugin it needs

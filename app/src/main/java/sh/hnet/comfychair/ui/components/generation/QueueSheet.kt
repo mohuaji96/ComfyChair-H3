@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.burst.ui.BurstTaskCoordinator
+import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.queue.JobRegistry
 import sh.hnet.comfychair.queue.QueueSnapshot
 import sh.hnet.comfychair.task.OptimizeRunner
@@ -100,7 +102,6 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
     val generationState by generationViewModel.generationState.collectAsState()
     val livePreview by generationViewModel.livePreview.collectAsState()
     val h3Sample by sh.hnet.comfychair.ui.components.H3SamplingPreviewState.frame.collectAsState()
-    val h3Frame = h3Sample
     // The 连拍 chain runs on the server, so this row is the phone's window onto it: the same
     // summary the H3 page polls, with the two controls the server offers.
     val chain by sh.hnet.comfychair.queue.H3RelayChain.state.collectAsState()
@@ -142,8 +143,27 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
     // does, so a first read that landed while the session was still being renewed — the empty
     // half-built answer a reconnect produces — stayed on screen for good.
     LaunchedEffect(Unit) {
+        var tick = 0
         while (true) {
             refreshBurst()
+            // 每两轮（约 5 秒）向服务器对一次号。上面那两句只读本地文件，而文件是别人
+            // 写进去的：没人补读，服务器上早已取消或超时的任务，这里会一直转下去。
+            // 抽屉开着就说明人正看着这张表，这时补读最不容易白跑。
+            if (tick % 2 == 0) {
+                val client = ConnectionManager.clientOrNull
+                if (client != null) {
+                    val live = burstTaskStore.listSnapshots()
+                        .filter { it.status in sh.hnet.comfychair.burst.model.BurstTaskSnapshot.LIVE_STATUSES }
+                    var wrote = false
+                    for (task in live) {
+                        runCatching {
+                            BurstTaskCoordinator.syncTaskStatus(context, client, burstTaskStore, task.id)
+                        }.onSuccess { if (it.isSuccess) wrote = true }
+                    }
+                    if (wrote) refreshBurst()
+                }
+            }
+            tick++
             delay(2500)
             refresh()
         }
@@ -186,9 +206,13 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                         Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (task.status == "running" && h3Frame?.bitmap != null) {
+                        // 只认领属于这一段的帧：服务端可能在跑别人的任务，全局那一帧不是这条连拍的。
+                        val burstFrame = h3Sample?.takeIf {
+                            it.promptId != null && it.promptId == task.currentPromptId
+                        }
+                        if (task.status == "running" && burstFrame?.bitmap != null) {
                             androidx.compose.foundation.Image(
-                                bitmap = h3Frame.bitmap.asImageBitmap(),
+                                bitmap = burstFrame.bitmap.asImageBitmap(),
                                 contentDescription = null,
                                 modifier = Modifier
                                     .size(46.dp)
@@ -204,15 +228,29 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             val subText = when {
-                                task.status == "queued" ->
-                                    stringResource(R.string.h3_burst_queue_queued_desc, task.segments.size)
+                                // 久没对上号就先说这件事：下面那个进度是上一屏的，不能当成正在跑。
+                                task.isStale() -> stringResource(
+                                    R.string.h3_burst_status_stale,
+                                    maxOf(1L, (System.currentTimeMillis() - task.lastSyncAt) / 60000L)
+                                )
+                                task.status == "queued" -> {
+                                    // 排队报的是等待时间，不是生成时间——队排了两小时而一段没跑，
+                                    // 显示「已用两小时」会让人以为卡住了。
+                                    val waited = task.queuedSec / 60
+                                    if (waited >= 1) stringResource(R.string.h3_burst_queued_elapsed, waited)
+                                    else stringResource(R.string.h3_burst_queue_queued_desc, task.segments.size)
+                                }
                                 task.status == "running" -> {
-                                    val steps = liveStepProgress
-                                    if (steps != null && steps.second > 0) {
+                                    // 步数同样按任务号认领，否则别人的进度会把这条的步数推着走。
+                                    val steps = if (h3Sample?.promptId != null &&
+                                        h3Sample?.promptId != task.currentPromptId) null else liveStepProgress
+                                    val base = if (steps != null && steps.second > 0) {
                                         stringResource(R.string.h3_burst_task_running_step, task.currentSegment, task.segments.size, steps.first, steps.second)
                                     } else {
                                         stringResource(R.string.h3_burst_task_running_segment, task.currentSegment, task.segments.size)
                                     }
+                                    val spent = task.runningSec / 60
+                                    if (spent >= 1) base + " · " + stringResource(R.string.h3_burst_running_elapsed, spent) else base
                                 }
                                 task.status == "paused" ->
                                     stringResource(R.string.h3_burst_task_paused_segment, task.currentSegment, task.segments.size)
@@ -394,7 +432,11 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                         leading = {
                             // An H3 job previews over its own channel, so the shared slot is empty for
                             // it; without this the running H3 row sat there with a bare owner icon.
-                            val frame = if (job?.ownerId == "H3_WORKSPACE") h3Frame?.bitmap else livePreview
+                            // H3 的帧要按任务号认领：这一格列的是某笔具体任务，服务端在跑
+                            // 别的任务时那一帧不属于它，画上去就是张错图。
+                            val frame = if (job?.ownerId == "H3_WORKSPACE") {
+                                h3Sample?.takeIf { it.promptId == promptId }?.bitmap
+                            } else livePreview
                             if (frame != null) {
                                 Image(
                                     frame.asImageBitmap(),

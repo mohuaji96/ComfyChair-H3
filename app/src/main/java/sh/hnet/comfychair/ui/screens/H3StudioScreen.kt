@@ -103,6 +103,7 @@ import sh.hnet.comfychair.ui.components.H3SamplingPreviewState
 import sh.hnet.comfychair.ui.components.H3SamplingPreviewStrip
 import sh.hnet.comfychair.ui.components.H3SeedField
 import sh.hnet.comfychair.ui.components.H3SwitchRow
+import sh.hnet.comfychair.ui.components.reportDockSelf
 import sh.hnet.comfychair.ComfyUIClient
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.connection.WebSocketMessage
@@ -2492,7 +2493,9 @@ fun H3StudioContent(
         // 05/06/08 下会看到一条米色、蓝色、紫色带子，跟导航之间断层。
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = LocalAppElevations.current.floating
+            shadowElevation = LocalAppElevations.current.floating,
+            // 这一条就是本页的输入区：消息条浮在它上沿，不会压住摘要和生成按钮。
+            modifier = Modifier.reportDockSelf("h3-dock")
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 // Feedback sits next to the button that produced it: a failed preflight used to

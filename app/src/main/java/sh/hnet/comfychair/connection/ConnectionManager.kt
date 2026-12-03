@@ -172,6 +172,17 @@ object ConnectionManager {
     private var _clientId: String? = null
     private var _applicationContext: Context? = null
 
+    /**
+     * 服务端当下正在执行的那笔任务号。
+     *
+     * 采样预览帧本身不带任务号（预览节点不报它），可它一定属于正在跑的那一笔——记下
+     * 「谁在跑」，帧就跟着有了归属。没有这一层，别的客户端（或别的页面）正在跑的画面
+     * 会被当成自己的进度画上来。
+     */
+    @Volatile
+    var executingPromptId: String? = null
+        private set
+
     // Shared node type registry (populated from /object_info)
     val nodeTypeRegistry = NodeTypeRegistry()
 
@@ -782,8 +793,11 @@ object ConnectionManager {
                         DebugLogger.i(TAG, "WS: executing complete (promptId: ${Obfuscator.promptId(promptId)})")
                         // Notify JobRegistry of completion (JobRegistry handles gallery refresh)
                         JobRegistry.markCompleted(promptId)
+                        if (executingPromptId == promptId) executingPromptId = null
                         WebSocketMessage.ExecutionComplete(promptId)
                     } else {
+                        // 「谁在跑」跟着 executing 走：节点名一出现就说明这笔任务上了卡。
+                        if (!promptId.isNullOrBlank() && !node.isNullOrBlank()) executingPromptId = promptId
                         WebSocketMessage.Executing(promptId, node)
                     }
                 }
@@ -801,6 +815,7 @@ object ConnectionManager {
                     // Notify JobRegistry that this job is now executing
                     if (promptId.isNotEmpty()) {
                         JobRegistry.markExecuting(promptId)
+                        executingPromptId = promptId
                     }
                     WebSocketMessage.ExecutionStart(promptId)
                 }
@@ -893,7 +908,8 @@ object ConnectionManager {
                                     animated = animated,
                                     videoBytes = if (isVideo) bytes else null,
                                     width = data.optInt("w", bitmap?.width ?: 0),
-                                    height = data.optInt("h", bitmap?.height ?: 0)
+                                    height = data.optInt("h", bitmap?.height ?: 0),
+                                    promptId = executingPromptId
                                 )
                             }
                         }
