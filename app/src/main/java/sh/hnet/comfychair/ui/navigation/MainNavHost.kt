@@ -669,11 +669,12 @@ fun MainNavHost(
                                         Modifier.size(0.dp)
                                     }
                                 ) {
-                                    H3WorkspaceScreen(
-                                        generationViewModel = generationViewModel,
-                                        onOpenWorkflowSettings = { navController.navigate(SettingsRoute.Workflows.route) },
-                                        isVisible = h3OnScreen
-                                    )
+                                     H3WorkspaceScreen(
+                                         generationViewModel = generationViewModel,
+                                         onOpenWorkflowSettings = { navController.navigate(SettingsRoute.Workflows.route) },
+                                         isVisible = h3OnScreen,
+                                         useAsSource = useAsSource
+                                     )
                                 }
                             }
                             // One switch for the tab over the screens, so choosing a source animates it as a toggle

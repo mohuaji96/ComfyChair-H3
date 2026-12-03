@@ -297,6 +297,15 @@ object H3RelayClient {
          */
         DUPLICATE_MISMATCH("duplicate_mismatch"),
         DISABLED("disabled"),
+        /** 重跑那一段时：它自己正在被跑，插件要的是先停下来。 */
+        NOT_IDLE("still_running"),
+        /** 归档的链不参与调度，重跑会排在队列里却永远不跑。 */
+        ARCHIVED("archived"),
+        /** 等人工确认的链：重跑会抹掉旧提示词留下的唯一线索。 */
+        PROTECTED("protected"),
+        BAD_SEGMENT("bad_segment"),
+        /** 后面还有已完成的段，必须说明只重本段还是连带重跑。 */
+        MODE_REQUIRED("mode_required"),
         UNKNOWN("");
 
         companion object {
@@ -510,7 +519,16 @@ object H3RelayClient {
         val video: String?,
         val tailError: String?,
         val integrity: String?,
-        val segmentMs: Long?
+        val segmentMs: Long?,
+        /**
+         * 这一段的结果是从一个已经变了的起点出来的。
+         *
+         * 只重跑中间某一段时，插件会把它后面已完成的段原样保留、但打上这个标记：文件还在，
+         * 只是接的那个尾帧已经不是现在这个了。链级摘要只给总数，具体是哪几段只有这里说得清。
+         */
+        val stale: Boolean = false,
+        /** 这一段现在用哪个种子画。重跑会换一个，这里是唯一能看出来的地方。 */
+        val seed: Long? = null
     )
 
     data class Detail(val archived: Boolean, val rows: List<SegmentRow>)
@@ -594,6 +612,12 @@ object H3RelayClient {
             is Answer.Gone -> Answer.Gone
             is Answer.Unreachable -> answer
         }
+
+    /**
+     * The same reading, for the tests: what a row says about re-runs is worth pinning down —
+     * 「起点已变」and the seed are the only two things that tell a re-run row from an untouched one.
+     */
+    fun parseDetailText(text: String): Detail = parseDetail(text)
 
     /**
      * Runs one segment again.
@@ -725,7 +749,10 @@ object H3RelayClient {
                     integrity = row.optJSONObject("integrity")
                         ?.optString("status")
                         ?.takeIf { it.isNotBlank() && it != "null" },
-                    segmentMs = timings.optLong("segmentMs", 0L).takeIf { it > 0 }
+                    segmentMs = timings.optLong("segmentMs", 0L).takeIf { it > 0 },
+                    stale = row.optBoolean("stale", false),
+                    // 老插件没有这个字段：读出来是 0，界面上就不显示种子这一行。
+                    seed = row.optLong("seed", 0L).takeIf { it > 0 }
                 )
             }
         )

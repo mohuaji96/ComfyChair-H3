@@ -217,6 +217,45 @@ class H3RelayClientTest {
         assertFalse(removed.partial)
     }
 
+    @Test
+    fun `a re-run row says it is stale and with which seed`() {
+        // 只重跑中间某一段时，后面已完成的段文件留下、起点却变了。明细要靠这两个字段说清
+        // 「这一段不是原来那条线上的一段」，链级摘要只给总数，指不到具体哪段。
+        val text = """
+            {"chainId": "c-1", "archived": false, "segments": [
+              {"index": 1, "state": "done", "video": "s1.mp4", "seed": 448213},
+              {"index": 2, "state": "done", "video": "s2.mp4", "stale": true, "seed": 991}
+            ]}
+        """.trimIndent()
+        val rows = H3RelayClient.parseDetailText(text).rows
+        assertEquals(2, rows.size)
+        assertFalse(rows[0].stale)
+        assertEquals(448213L, rows[0].seed)
+        assertTrue(rows[1].stale)
+        assertEquals(991L, rows[1].seed)
+    }
+
+    @Test
+    fun `a row without a seed reads as no seed rather than zero`() {
+        // 0 是真种子值，不能让「没有种子」看起来像「用 0 画过」。
+        val text = """{"segments": [{"index": 1, "state": "queued"}, {"index": 2, "state": "done", "seed": 0}]}"""
+        val rows = H3RelayClient.parseDetailText(text).rows
+        assertNull(rows[0].seed)
+        assertNull(rows[1].seed)
+    }
+
+    @Test
+    fun `every refusal a re-run can meet has its own name`() {
+        // 这五种拒绝界面上各有各的说法，混成 UNKNOWN 就只能弹插件的英文错误码。
+        assertEquals(H3RelayClient.Failure.NOT_IDLE, H3RelayClient.Failure.of("still_running"))
+        assertEquals(H3RelayClient.Failure.ARCHIVED, H3RelayClient.Failure.of("archived"))
+        assertEquals(H3RelayClient.Failure.PROTECTED, H3RelayClient.Failure.of("protected"))
+        assertEquals(H3RelayClient.Failure.BAD_SEGMENT, H3RelayClient.Failure.of("bad_segment"))
+        assertEquals(H3RelayClient.Failure.MODE_REQUIRED, H3RelayClient.Failure.of("mode_required"))
+        // 归档不是失败，读成 UNKNOWN 会让卡片显示成「出错了」。
+        assertNotEquals(H3RelayClient.Failure.UNKNOWN, H3RelayClient.Failure.of("archived"))
+    }
+
     // ---- acceptance ---------------------------------------------------------------------
 
     @Test

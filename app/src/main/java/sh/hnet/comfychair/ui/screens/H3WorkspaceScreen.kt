@@ -37,6 +37,7 @@ import sh.hnet.comfychair.R
 import sh.hnet.comfychair.workflow.H3Plan
 import sh.hnet.comfychair.ui.components.GenerationProgressBar
 import sh.hnet.comfychair.ui.components.ServerStatusLamp
+import sh.hnet.comfychair.ui.components.UseAsSource
 import sh.hnet.comfychair.workflow.H3WorkflowAdapter
 import sh.hnet.comfychair.workflow.ProgressStage
 import sh.hnet.comfychair.ui.theme.LocalSemanticColors
@@ -67,7 +68,9 @@ private data class H3Entry(
 fun H3WorkspaceScreen(
     generationViewModel: GenerationViewModel?,
     onOpenWorkflowSettings: () -> Unit,
-    isVisible: Boolean = true
+    isVisible: Boolean = true,
+    /** 连拍结果查看器里的「用作素材」，一路透传到工作区那个窗口。 */
+    useAsSource: UseAsSource? = null
 ) {
     val version by WorkflowManager.workflowsVersion.collectAsState()
     // 折叠状态按「工作流 + 页签」各存一份：切页签回来还是刚才的样子，换模板不继承别人的。
@@ -324,7 +327,8 @@ fun H3WorkspaceScreen(
                         area = tab,
                         generationViewModel = generationViewModel,
                         onOpenWorkflowSettings = onOpenWorkflowSettings,
-                        isVisible = isVisible
+                        isVisible = isVisible,
+                        useAsSource = useAsSource
                     )
                 }
             }

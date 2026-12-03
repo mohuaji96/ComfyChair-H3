@@ -183,6 +183,13 @@ data class BurstTaskSnapshot(
     /** 这一段排队等了多久、真正在卡上跑了多久（秒），由服务端分开计时。 */
     val queuedSec: Int = 0,
     val runningSec: Int = 0,
+    /**
+     * 有几段是从一个已经变了的起点出来的。
+     *
+     * 只重跑中间某一段时，它后面已完成的段被保留、文件也留着，但接的尾帧已经不是现在这个
+     * 了。默认值 0 是升级前的老记录与老插件：那时没有这个说法。
+     */
+    val staleSegments: Int = 0,
     /** 停下来的原因代号，目前只有 queue_timeout：排队等到上限，一段都没生成。 */
     val errorCode: String? = null,
     /**

@@ -826,7 +826,19 @@
     <string name="h3_burst_detail_tail_error">尾帧错误 %1$s</string>
     <string name="h3_burst_detail_integrity">校验 %1$s</string>
     <string name="h3_burst_detail_empty">服务器没有返回分段明细</string>
-
+    <string name="h3_burst_retry_pick_hint">点分段小条可只重跑那一段</string>
+    <string name="h3_burst_retry_pick_a11y">重跑第 %1$d 段</string>
+    <string name="h3_burst_retry_busy">连拍还在跑，先停止或等这一段跑完</string>
+    <string name="h3_burst_retry_keeps_files">旧视频保留在服务器上，可自行对比。</string>
+    <string name="h3_burst_stale_summary">其中 %1$d 段的起点已变</string>
+    <string name="h3_burst_segment_stale">起点已变</string>
+    <string name="h3_burst_detail_seed">种子 %1$s</string>
+    <string name="h3_burst_detail_rerun">重跑</string>
+    <string name="h3_burst_retry_err_busy">连拍还在跑，先停止再重跑分段</string>
+    <string name="h3_burst_retry_err_archived">这条连拍已归档，先取消归档</string>
+    <string name="h3_burst_retry_err_protected">这条连拍在等人工确认，先处理那一段</string>
+    <string name="h3_burst_retry_err_bad_segment">这条连拍里没有这一段</string>
+    <string name="h3_burst_retry_err_mode">它后面的分段已经完成，需要先选范围</string>
     <!-- 图库连拍：按项目分文件夹 -->
     <string name="gallery_sequence_projects_empty">还没有连拍视频</string>
     <string name="gallery_sequence_project_count">%1$d 个视频</string>

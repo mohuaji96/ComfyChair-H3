@@ -129,13 +129,12 @@ import sh.hnet.comfychair.burst.storage.BurstProjectStore
 import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import sh.hnet.comfychair.burst.ui.BurstScreen
 import sh.hnet.comfychair.burst.ui.BurstWorkspaceModal
-import sh.hnet.comfychair.ui.components.LocalMediaViewer
+import sh.hnet.comfychair.ui.components.UseAsSource
 import sh.hnet.comfychair.storage.LoraTriggerStore
 import sh.hnet.comfychair.ui.components.LoraTriggerField
 import sh.hnet.comfychair.util.LoraTriggerAssembly
 import sh.hnet.comfychair.viewmodel.ContentType
 import sh.hnet.comfychair.viewmodel.GenerationViewModel
-import sh.hnet.comfychair.viewmodel.MediaViewerItem
 import java.util.UUID
 
 /** Progress routing id for this page. The ordinary pages own TEXT_TO_VIDEO / IMAGE_TO_VIDEO. */
@@ -164,7 +163,9 @@ fun H3StudioContent(
     area: H3Plan.Area,
     generationViewModel: GenerationViewModel?,
     onOpenWorkflowSettings: () -> Unit,
-    isVisible: Boolean = true
+    isVisible: Boolean = true,
+    /** 连拍结果查看器里的「用作素材」，从导航层一路传下来。 */
+    useAsSource: UseAsSource? = null
 ) {
     val context = LocalContext.current
     val workflow = remember(workflowId) { WorkflowManager.getWorkflowById(workflowId) }
@@ -230,8 +231,6 @@ fun H3StudioContent(
     val models by ConnectionManager.modelCache.collectAsState()
     val client = ConnectionManager.clientOrNull
     val scope = rememberCoroutineScope()
-    // 查看器挂在应用根上，和其他几个生成页同一套取法。
-    val mediaViewer = LocalMediaViewer.current
     val main = remember { Handler(Looper.getMainLooper()) }
     val pendingStore = remember { PendingJobStore(context) }
     val burstProjectStore = remember { BurstProjectStore(context) }
@@ -2625,32 +2624,9 @@ fun H3StudioContent(
                     resolution = "${draft.mp} MP"
                 ),
                 onDismissRequest = { burstModalScreen = null },
-                // 「查看结果」以前是个空回调，按下去什么也不会发生。现在去服务器问这条链
-                // 到底产出了哪些文件，再交给图库那套查看器打开。
-                onViewTaskResult = { task ->
-                    val current = ConnectionManager.clientOrNull
-                    if (current == null) {
-                        android.widget.Toast.makeText(context, context.getString(R.string.h3_burst_view_no_server), android.widget.Toast.LENGTH_SHORT).show()
-                    } else {
-                        scope.launch {
-                            val videos = when (val answer = H3RelayClient.results(current, task.id)) {
-                                is H3RelayClient.Answer.Ok -> answer.value.files.filter { it.kind == "video" }
-                                else -> emptyList()
-                            }
-                            if (videos.isEmpty()) {
-                                android.widget.Toast.makeText(context, context.getString(R.string.h3_burst_view_empty), android.widget.Toast.LENGTH_SHORT).show()
-                            } else {
-                                val items = videos.mapIndexed { i, ref ->
-                                    val name = ref.path.substringAfterLast('/')
-                                    val sub = ref.path.substringBeforeLast('/', "")
-                                    MediaViewerItem(task.id, name, sub, "output", true, i)
-                                }
-                                mediaViewer.openGallery(items, 0) {}
-                                    ?: android.widget.Toast.makeText(context, context.getString(R.string.h3_burst_view_unsupported), android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    }
-                }
+                // 取数与打开都在工作区那个窗口自己完成：以前交给页面根上的查看器，
+                // 它画在 Activity 窗口里，被 Dialog 整个盖住，看着就是「按了没反应」。
+                onUseAsSource = useAsSource
             )
         }
 

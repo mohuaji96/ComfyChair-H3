@@ -471,6 +471,9 @@ object BurstTaskCoordinator {
                 spot = summary.spot,
                 queuedSec = summary.queuedSec,
                 runningSec = summary.runningSec,
+                // 有几段接的尾帧已经被换掉了：界面上要说，否则一条「全部完成」的链
+                // 看起来像从头到尾都还在同一条线上。
+                staleSegments = summary.stale,
                 errorCode = summary.errorCode
             )
         } ?: return@withContext null
@@ -502,12 +505,28 @@ object BurstTaskCoordinator {
                 Result.success(Unit)
             }
             is H3RelayClient.Answer.Rejected -> Result.failure(
-                Exception(answer.refused.message ?: answer.refused.failure.wire)
+                Exception(retryRefusal(context, answer.refused))
             )
             is H3RelayClient.Answer.Unreachable -> Result.failure(Exception(answer.message))
             H3RelayClient.Answer.Gone -> Result.failure(Exception(context.getString(R.string.h3_burst_err_control_gone)))
         }
     }
+
+    /**
+     * 重跑被拒时该说的话。
+     *
+     * 这几种拒绝都是界面能听懂的事（还在跑、已归档、等人工确认、段号不对、要先选范围），
+     * 以前直接把插件那句英文弹出来，等于让人读错误码。
+     */
+    private fun retryRefusal(context: Context, refused: H3RelayClient.Refused): String =
+        when (refused.failure) {
+            H3RelayClient.Failure.NOT_IDLE -> context.getString(R.string.h3_burst_retry_err_busy)
+            H3RelayClient.Failure.ARCHIVED -> context.getString(R.string.h3_burst_retry_err_archived)
+            H3RelayClient.Failure.PROTECTED -> context.getString(R.string.h3_burst_retry_err_protected)
+            H3RelayClient.Failure.BAD_SEGMENT -> context.getString(R.string.h3_burst_retry_err_bad_segment)
+            H3RelayClient.Failure.MODE_REQUIRED -> context.getString(R.string.h3_burst_retry_err_mode)
+            else -> refused.message ?: refused.failure.wire
+        }
 
     suspend fun setArchived(
         context: Context,

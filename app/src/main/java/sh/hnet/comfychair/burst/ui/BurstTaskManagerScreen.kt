@@ -1,5 +1,6 @@
 package sh.hnet.comfychair.burst.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +36,9 @@ import java.util.*
 
 /** 还在动、或者用户刚按了停止/暂停还没落地的几种状态。 */
 private val IN_FLIGHT_STATUSES = setOf("running", "queued", "paused", "submitting", "pausing", "stopping")
+
+/** 要重跑哪一段：任务 + 段号。 */
+private data class RetryRequest(val task: BurstTaskSnapshot, val index: Int)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,10 +65,26 @@ fun BurstTaskManagerScreen(
     detail: H3RelayClient.Detail? = null,
     detailLoading: Boolean = false
 ) {
+    val context = LocalContext.current
     var taskToDelete by remember { mutableStateOf<BurstTaskSnapshot?>(null) }
     var deleteOutputs by remember { mutableStateOf(false) }
-    var retryTarget by remember { mutableStateOf<BurstTaskSnapshot?>(null) }
+    // 段号以前由 currentSegment 决定，而它永远指着最后一段，所以「重跑本段」只能重跑末尾。
+    // 现在段号由用户点出来：点分段小条，或者从明细里挑。
+    var retryRequest by remember { mutableStateOf<RetryRequest?>(null) }
     var detailTarget by remember { mutableStateOf<BurstTaskSnapshot?>(null) }
+
+    // 链还在动的时候插件会拒（still_running），本地先拦一道：省一次往返，也不用弹它的英文。
+    val requestRetry: (BurstTaskSnapshot, Int) -> Unit = { task, index ->
+        if (task.status in BurstTaskSnapshot.LIVE_STATUSES) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.h3_burst_retry_busy),
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            retryRequest = RetryRequest(task, index)
+        }
+    }
 
     val activeTasks = remember(tasks) {
         tasks.filter { it.status in IN_FLIGHT_STATUSES }
@@ -228,7 +249,8 @@ fun BurstTaskManagerScreen(
                                 taskToDelete = task
                             },
                             onViewResult = { onViewResult(task) },
-                            onRetrySegment = { retryTarget = task },
+                            onRetrySegment = { requestRetry(task, task.currentSegment.coerceAtLeast(1)) },
+                            onRetrySegmentAt = { index -> requestRetry(task, index) },
                             onCopy = { onCopyTask(task) },
                             onArchive = { onArchiveTask(task.id, true) },
                             onDetail = {
@@ -260,7 +282,8 @@ fun BurstTaskManagerScreen(
                                 taskToDelete = task
                             },
                             onViewResult = { onViewResult(task) },
-                            onRetrySegment = { retryTarget = task },
+                            onRetrySegment = { requestRetry(task, task.currentSegment.coerceAtLeast(1)) },
+                            onRetrySegmentAt = { index -> requestRetry(task, index) },
                             onCopy = { onCopyTask(task) },
                             onArchive = { onArchiveTask(task.id, !task.archived) },
                             onDetail = {
@@ -311,32 +334,51 @@ fun BurstTaskManagerScreen(
         )
     }
 
-    retryTarget?.let { task ->
-        // 段号取当前卡住的那一段；插件自己也知道该不该连带重跑后续段，这里只是把选择交上去。
-        val index = task.currentSegment.coerceAtLeast(1)
+    retryRequest?.let { request ->
+        val task = request.task
+        val index = request.index
         AlertDialog(
-            onDismissRequest = { retryTarget = null },
+            onDismissRequest = { retryRequest = null },
             title = { Text(stringResource(R.string.h3_burst_retry_segment_title, index)) },
-            text = { Text(stringResource(R.string.h3_burst_retry_segment_msg)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.h3_burst_retry_segment_msg))
+                    Text(
+                        text = stringResource(R.string.h3_burst_retry_keeps_files),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            // 默认「本段及之后全部」：只重本段会让后面几段的起点变成旧的，那个结果只能被
+            // 保留下来并标成已过期，不是「跟没重跑一样」也谈不上完整。连带重跑是这个动作
+            // 的正常形态，另一条留给知道自己要什么的人。
             confirmButton = {
                 TextButton(onClick = {
-                    onRetrySegment(task.id, index, "target_only")
-                    retryTarget = null
-                }) { Text(stringResource(R.string.h3_burst_retry_target_only)) }
+                    onRetrySegment(task.id, index, "target_and_following")
+                    retryRequest = null
+                }) { Text(stringResource(R.string.h3_burst_retry_and_following)) }
             },
             dismissButton = {
                 TextButton(onClick = {
-                    onRetrySegment(task.id, index, "target_and_following")
-                    retryTarget = null
-                }) { Text(stringResource(R.string.h3_burst_retry_and_following)) }
+                    onRetrySegment(task.id, index, "target_only")
+                    retryRequest = null
+                }) { Text(stringResource(R.string.h3_burst_retry_target_only)) }
             }
         )
     }
 
-    detailTarget?.let {
+    detailTarget?.let { task ->
         BurstDetailDialog(
             detail = detail,
             loading = detailLoading,
+            // 从明细里挑段：先把明细收掉，把选中的段交给上面那个范围弹窗。明细本来就知道
+            // 每一段怎么了（尾帧错误、校验、种子），所以它才是「先看看再决定」的入口。
+            onRerun = { index ->
+                detailTarget = null
+                onCloseDetail()
+                requestRetry(task, index)
+            },
             onDismiss = {
                 detailTarget = null
                 onCloseDetail()
@@ -349,6 +391,7 @@ fun BurstTaskManagerScreen(
 private fun BurstDetailDialog(
     detail: H3RelayClient.Detail?,
     loading: Boolean,
+    onRerun: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -369,13 +412,22 @@ private fun BurstDetailDialog(
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(detail.rows, key = { it.index }) { row ->
                         Column {
-                            Text(
-                                text = stringResource(R.string.h3_burst_detail_segment, row.index),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = stringResource(R.string.h3_burst_detail_segment, row.index),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = { onRerun(row.index) },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) { Text(stringResource(R.string.h3_burst_detail_rerun), fontSize = 12.sp) }
+                            }
                             Text(
                                 text = row.state + listOfNotNull(
+                                    // 「起点已变」放在最前面：它比用时、文件名都要紧。
+                                    if (row.stale) stringResource(R.string.h3_burst_segment_stale) else null,
                                     row.attempts.takeIf { it > 1 }?.let {
                                         stringResource(R.string.h3_burst_detail_attempts, it)
                                     },
@@ -393,6 +445,9 @@ private fun BurstDetailDialog(
                                     },
                                     row.integrity?.takeIf { it.isNotBlank() }?.let {
                                         stringResource(R.string.h3_burst_detail_integrity, it)
+                                    },
+                                    row.seed?.let {
+                                        stringResource(R.string.h3_burst_detail_seed, it.toString())
                                     }
                                 ).joinToString(" · "),
                                 fontSize = 12.sp,
@@ -426,7 +481,10 @@ private fun TaskCard(
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onViewResult: () -> Unit,
+    /** 「重跑本段」：一直是当前那一段，和以前一样。 */
     onRetrySegment: () -> Unit,
+    /** 点分段小条：重跑用户指的那一段。 */
+    onRetrySegmentAt: (Int) -> Unit,
     onCopy: () -> Unit,
     onArchive: () -> Unit,
     onDetail: () -> Unit
@@ -551,26 +609,49 @@ private fun TaskCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    for (i in 1..task.segments.size) {
-                        val dotColor = when {
-                            i < task.currentSegment || task.status in listOf("completed", "done") -> Color(0xFF4CAF50)
-                            i == task.currentSegment && task.status == "running" -> MaterialTheme.colorScheme.primary
-                            i == task.currentSegment && task.status == "paused" -> MaterialTheme.colorScheme.secondary
-                            i == task.currentSegment && task.status == "failed" -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.surfaceVariant
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(dotColor)
-                        )
-                    }
-                }
+                     horizontalArrangement = Arrangement.spacedBy(4.dp),
+                     verticalAlignment = Alignment.CenterVertically
+                 ) {
+                     for (i in 1..task.segments.size) {
+                         val dotColor = when {
+                             i < task.currentSegment || task.status in listOf("completed", "done") -> Color(0xFF4CAF50)
+                             i == task.currentSegment && task.status == "running" -> MaterialTheme.colorScheme.primary
+                             i == task.currentSegment && task.status == "paused" -> MaterialTheme.colorScheme.secondary
+                             i == task.currentSegment && task.status == "failed" -> MaterialTheme.colorScheme.error
+                             else -> MaterialTheme.colorScheme.surfaceVariant
+                         }
+                         // 一条就是一段，点它就是「重跑这一段」。条本身只有 4dp 高，点按区
+                         // 上下各撑 8dp——4dp 的目标谁也点不准。
+                         Box(
+                             modifier = Modifier
+                                 .weight(1f)
+                                 .height(20.dp)
+                                 .clickable(
+                                     onClickLabel = stringResource(R.string.h3_burst_retry_pick_a11y, i)
+                                 ) { onRetrySegmentAt(i) }
+                                 .padding(vertical = 8.dp)
+                                 .clip(RoundedCornerShape(2.dp))
+                                 .background(dotColor)
+                         )
+                     }
+                 }
+                 // 那几条能点这件事，得写出来，否则没人会去点一根进度条。
+                 Text(
+                     text = stringResource(R.string.h3_burst_retry_pick_hint),
+                     fontSize = 11.sp,
+                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                     modifier = Modifier.padding(top = 2.dp)
+                 )
+             }
+
+            // 有几段的起点已经被换掉了：链级摘要只说总数，具体哪几段在明细里。
+            if (task.staleSegments > 0) {
+                Text(
+                    text = stringResource(R.string.h3_burst_stale_summary, task.staleSegments),
+                    fontSize = 11.sp,
+                    color = Color(0xFFE65100),
+                    modifier = Modifier.padding(top = 4.dp)
+                )
             }
 
             val liveBmp = previewFrame?.bitmap
@@ -700,10 +781,11 @@ private fun TaskCard(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(
-                    onClick = onRetrySegment,
-                    enabled = task.status !in setOf("stopping", "pausing")
-                ) { Text(stringResource(R.string.h3_burst_btn_retry_segment)) }
+                // 不再按状态置灰：链在跑的时候点它会说明为什么不行，比一个点不动也说不出
+                // 原因的灰按钮有用。
+                TextButton(onClick = onRetrySegment) {
+                    Text(stringResource(R.string.h3_burst_btn_retry_segment))
+                }
                 TextButton(onClick = onCopy) {
                     Text(stringResource(R.string.h3_burst_btn_copy_project))
                 }

@@ -826,7 +826,19 @@
     <string name="h3_burst_detail_tail_error">tail error %1$s</string>
     <string name="h3_burst_detail_integrity">check %1$s</string>
     <string name="h3_burst_detail_empty">The server returned no segment rows</string>
-
+    <string name="h3_burst_retry_pick_hint">Tap a bar to re-run just that segment</string>
+    <string name="h3_burst_retry_pick_a11y">Rerun segment %1$d</string>
+    <string name="h3_burst_retry_busy">The chain is still running; stop it or wait for this segment to finish</string>
+    <string name="h3_burst_retry_keeps_files">The old video stays on the server, so the two can be compared.</string>
+    <string name="h3_burst_stale_summary">%1$d segment(s) start from a frame that has changed</string>
+    <string name="h3_burst_segment_stale">start frame changed</string>
+    <string name="h3_burst_detail_seed">seed %1$s</string>
+    <string name="h3_burst_detail_rerun">Rerun</string>
+    <string name="h3_burst_retry_err_busy">The chain is still running; stop it before re-running a segment</string>
+    <string name="h3_burst_retry_err_archived">This chain is archived; unarchive it first</string>
+    <string name="h3_burst_retry_err_protected">This chain is waiting for a manual check; finish that first</string>
+    <string name="h3_burst_retry_err_bad_segment">This chain has no such segment</string>
+    <string name="h3_burst_retry_err_mode">Segments after it are finished; choose a scope first</string>
     <!-- Gallery burst: one folder per project -->
     <string name="gallery_sequence_projects_empty">No burst videos yet</string>
     <string name="gallery_sequence_project_count">%1$d videos</string>

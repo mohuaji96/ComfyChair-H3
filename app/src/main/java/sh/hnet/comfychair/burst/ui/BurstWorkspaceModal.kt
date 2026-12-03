@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -29,6 +30,12 @@ import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
 import sh.hnet.comfychair.ui.components.AppSnackbarHost
+import sh.hnet.comfychair.ui.components.LocalMediaViewer
+import sh.hnet.comfychair.ui.components.MediaViewerOpener
+import sh.hnet.comfychair.ui.components.MediaViewerOverlay
+import sh.hnet.comfychair.ui.components.UseAsSource
+import sh.hnet.comfychair.viewmodel.MediaViewerItem
+import sh.hnet.comfychair.viewmodel.MediaViewerViewModel
 import sh.hnet.comfychair.workflow.H3RelayClient
 import java.io.File
 
@@ -44,7 +51,8 @@ fun BurstWorkspaceModal(
     workflowId: String = "",
     initialDefaults: BurstDefaultParams = BurstDefaultParams(),
     onDismissRequest: () -> Unit,
-    onViewTaskResult: (BurstTaskSnapshot) -> Unit = {}
+    /** 查看器里的「用作素材」；为空时那条菜单不出现，而不是按下去没反应。 */
+    onUseAsSource: UseAsSource? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -52,6 +60,12 @@ fun BurstWorkspaceModal(
     val taskStore = remember { BurstTaskStore(context) }
     // The workspace fills its own window, so the page's snackbar would be drawn behind it.
     val burstSnackbar = remember { SnackbarHostState() }
+    // 同一个道理：页面根上那套查看器画在 Activity 的窗口里，这个 Dialog 一盖上去就再也
+    // 看不见了——以前点「查看结果」成功打开了，只是开在下面那层。这里配一套自己的。
+    // 必须另起一个实例：播放器的 surface 是共享的，两个窗口抢同一个只会有声音没画面。
+    val burstViewerViewModel: MediaViewerViewModel = viewModel(key = "burstViewer")
+    val burstViewer = remember(burstViewerViewModel) { MediaViewerOpener(context, burstViewerViewModel) }
+    val burstViewerOpen by burstViewerViewModel.isOpen.collectAsState()
 
     var currentScreen by remember { mutableStateOf(initialScreen) }
     var screenStack by remember { mutableStateOf(listOf(initialScreen)) }
@@ -140,13 +154,58 @@ fun BurstWorkspaceModal(
         currentScreen = screen
     }
 
+    /**
+     * 查看器开着的时候，返回键和手势先关查看器。
+     *
+     * 查看器画在这个窗口里，返回却由外面的 BackHandler 接走，于是第一次返回会把整个工作区
+     * 收掉、视频还在上面飞。判断放在最前面，两处入口共用。
+     */
+    fun back(): Boolean =
+        if (burstViewerOpen) {
+            burstViewerViewModel.close()
+            true
+        } else {
+            false
+        }
+
     fun navigateBack() {
+        if (back()) return
         if (screenStack.size > 1) {
             val newStack = screenStack.dropLast(1)
             screenStack = newStack
             currentScreen = newStack.last()
         } else {
             onDismissRequest()
+        }
+    }
+
+    /**
+     * 打开这条链产出的视频。
+     *
+     * 取数和打开都在这个窗口里完成：以前交给页面根上的查看器，它画在 Activity 窗口里，被
+     * 工作区这个 Dialog 整个盖住，看着就是「按了没反应」。
+     */
+    fun openResults(task: BurstTaskSnapshot) {
+        val current = ConnectionManager.clientOrNull
+        if (current == null) {
+            Toast.makeText(context, context.getString(R.string.h3_burst_view_no_server), Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch {
+            val videos = when (val answer = withContext(Dispatchers.IO) { H3RelayClient.results(current, task.id) }) {
+                is H3RelayClient.Answer.Ok -> answer.value.files.filter { it.kind == "video" }
+                else -> emptyList()
+            }
+            if (videos.isEmpty()) {
+                Toast.makeText(context, context.getString(R.string.h3_burst_view_empty), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val items = videos.mapIndexed { i, ref ->
+                val name = ref.path.substringAfterLast('/')
+                val sub = ref.path.substringBeforeLast('/', "")
+                MediaViewerItem(task.id, name, sub, "output", true, i)
+            }
+            burstViewer.openGallery(items, 0) {}
         }
     }
 
@@ -165,7 +224,11 @@ fun BurstWorkspaceModal(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
-            CompositionLocalProvider(LocalAppSnackbarHostState provides burstSnackbar) {
+            // 这个窗口里的「打开查看器」都走它自己那套，别再落到被盖住的页面根上。
+            CompositionLocalProvider(
+                LocalAppSnackbarHostState provides burstSnackbar,
+                LocalMediaViewer provides burstViewer
+            ) {
                 Box(Modifier.fillMaxSize()) {
                     when (currentScreen) {
                         BurstScreen.Center -> {
@@ -327,9 +390,7 @@ fun BurstWorkspaceModal(
                                          }
                                      }
                                  },
-                                 onViewResult = { task ->
-                                     onViewTaskResult(task)
-                                 },
+                                 onViewResult = { task -> openResults(task) },
                                  onRetrySegment = { taskId, index, mode ->
                                      val client = ConnectionManager.clientOrNull
                                      if (client == null) {
@@ -472,11 +533,16 @@ fun BurstWorkspaceModal(
                              )
                         }
                     }
-                    AppSnackbarHost(
-                        burstSnackbar,
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
-                    )
-                }
+                     AppSnackbarHost(
+                         burstSnackbar,
+                         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
+                     )
+                     // 放在最后：查看器要盖住整个工作区，包括上面那些弹窗和提示条。
+                     MediaViewerOverlay(
+                         viewModel = burstViewerViewModel,
+                         onUseAsSource = { target, media -> onUseAsSource?.invoke(target) { media } }
+                     )
+                 }
             }
         }
     }
