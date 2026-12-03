@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.ui.components.shared.ChoiceMenu
 
 /**
@@ -222,6 +224,51 @@ fun H3LabeledChoice(
             enabled = enabled,
             modifier = Modifier.fillMaxWidth()
         )
+    }
+}
+
+/**
+ * 布尔开关独占一整行的统一样式：标签占满整行、开关靠右，需要时下面跟一行小字说清关掉的代价。
+ *
+ * 开关塞进两列网格里时，长标签只能折两行再省略，右边的开关又贴着隔壁的下拉框，
+ * 读起来像两块内容粘在一起。开关本来就要解释「关了会怎样」，给它整行才放得下这句话。
+ */
+@Composable
+fun H3SwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    hint: String? = null,
+    enabled: Boolean = true
+) {
+    Column(modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled
+            )
+        }
+        if (!hint.isNullOrBlank()) {
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(top = 2.dp, end = 4.dp)
+            )
+        }
     }
 }
 

@@ -175,6 +175,13 @@ object H3LiteGraphAdapter {
         return JSONObject().apply {
             put("class_type", node.optString("type"))
             put("inputs", inputs)
+            // The author's node title is the only thing that tells two same-class nodes apart
+            // (a first-pass scheduler from a second-pass one, the frame multiplier from a plain
+            // integer). Flattening used to drop it, so every such decision fell back to a
+            // hard-coded node id that a re-authored template no longer honours.
+            node.optString("title").takeIf { it.isNotBlank() }?.let {
+                put("_meta", JSONObject().put("title", it))
+            }
             val mode = node.optInt("mode", 0)
             if (mode != 0) put("mode", mode)
         }

@@ -35,7 +35,7 @@ class H3PlanTest {
     fun framesTemplateBindsTheRealNodes() {
         val spec = H3Plan.resolve(frames)!!
         // Steps come from the BasicScheduler that feeds the sampler, not from a look-alike node.
-        assertEquals(4, spec.steps?.steps)
+        assertEquals(8, spec.steps?.steps)
         assertEquals("steps", spec.steps?.input)
         assertEquals(6.0, spec.duration?.seconds ?: 0.0, 0.001)
         assertNotNull("duration must carry its frames expression", spec.duration?.expression)
@@ -48,12 +48,13 @@ class H3PlanTest {
     }
 
     @Test
-    fun bothLoraLoadersAreKeptIncludingThePowerLoader() {
+    fun bothLoraLoadersShipBlankAndThePowerSlotStaysVisible() {
         val spec = H3Plan.resolve(frames)!!
         assertEquals(2, spec.loras.size)
-        assertTrue(spec.loras.any { it.entryKey == null && it.file.contains("4step") })
+        // 模板不再预选文件，但槽要留着，界面才有地方让用户挑。
+        assertTrue("LoRA 槽不该再预选文件", spec.loras.all { it.file.isBlank() })
         val power = spec.loras.single { it.isPowerSlot }
-        assertTrue(power.file.contains("MysticXXX"))
+        assertEquals("lora_1", power.entryKey)
         assertTrue(power.enabled)
         assertEquals(1.0, power.strength, 0.001)
     }
@@ -65,7 +66,7 @@ class H3PlanTest {
         assertEquals("MiniMaxH3ReferenceToVideo", spec.coreClass)
         // The template wires ref_image_0..8; the count is read from the file, never assumed.
         assertEquals((0..8).toList(), spec.refIndices)
-        assertEquals(4, spec.steps?.steps)
+        assertEquals(8, spec.steps?.steps)
         assertEquals(10.0, spec.duration?.seconds ?: 0.0, 0.001)
         assertEquals(0.4, spec.resolution?.megapixels ?: 0.0, 0.001)
     }
@@ -213,26 +214,144 @@ class H3PlanTest {
     }
 
     @Test
-    fun switchingTheBuiltInLoraOffWritesZeroStrength() {
+    fun switchingTheBuiltInLoraOffDropsItFromThePrompt() {
         val spec = H3Plan.resolve(frames)!!
         val plain = spec.loras.first { !it.isPowerSlot }
+        val picked = "H3/picked.safetensors"
 
         val off = H3Plan.build(frames, spec, H3Plan.Request(
             mode = H3Plan.Mode.T2V,
-            loras = listOf(H3Plan.LoraEdit(plain.id, null, plain.strength, false))
+            loras = listOf(H3Plan.LoraEdit(plain.id, picked, plain.strength, false))
         ), emptyList())
         assertTrue(off.errors.toString(), off.ok)
-        val offInputs = JSONObject(off.json).getJSONObject(plain.id).getJSONObject("inputs")
-        assertEquals("off must be written as zero, not left at the workflow value",
-            0.0, offInputs.getDouble("strength_model"), 0.0001)
+        // 关掉＝整颗摘掉：写 0 只是「不生效」，文件名还留在图里，读不读取决于服务器实现。
+        assertFalse("关掉的 LoRA 不该留在图里", JSONObject(off.json).has(plain.nodeId))
 
         val on = H3Plan.build(frames, spec, H3Plan.Request(
             mode = H3Plan.Mode.T2V,
-            loras = listOf(H3Plan.LoraEdit(plain.id, null, plain.strength, true))
+            loras = listOf(H3Plan.LoraEdit(plain.id, picked, plain.strength, true))
         ), emptyList())
         assertTrue(on.errors.toString(), on.ok)
-        val onInputs = JSONObject(on.json).getJSONObject(plain.id).getJSONObject("inputs")
+        val onInputs = JSONObject(on.json).getJSONObject(plain.nodeId).getJSONObject("inputs")
+        assertEquals(picked, onInputs.getString("lora_name"))
         assertEquals(plain.strength, onInputs.getDouble("strength_model"), 0.0001)
+    }
+
+    /**
+     * rgthree 的多槽加载器每个条目自带 `on`，光改 strength 不算关。
+     * 这条以前丢过：开关在界面上拨了，提交出去的图里 `on` 还是 true。
+     */
+    @Test
+    fun switchingAPowerLoraSlotOffWritesTheOnFlag() {
+        val spec = H3Plan.resolve(frames)!!
+        val slot = spec.loras.first { it.isPowerSlot }
+        val key = slot.entryKey!!
+
+        fun entry(enable: Boolean): JSONObject {
+            // 模板不再预选文件，打开这一槽必须同时给个文件，否则等价于空槽。
+            val out = H3Plan.build(frames, spec, H3Plan.Request(
+                mode = H3Plan.Mode.T2V,
+                loras = listOf(H3Plan.LoraEdit(slot.id, "H3/picked.safetensors", 0.6, enable))
+            ), emptyList())
+            assertTrue(out.errors.toString(), out.ok)
+            return JSONObject(out.json).getJSONObject(slot.nodeId)
+                .getJSONObject("inputs").getJSONObject(key)
+        }
+
+        assertFalse("关掉的槽必须把 on 写成 false", entry(false).getBoolean("on"))
+        assertTrue("打开的槽必须把 on 写回 true", entry(true).getBoolean("on"))
+        // 强度是独立的一格：关掉只是不参与，不该把用户填的数字抹掉。
+        assertEquals("关闭不能改掉强度", 0.6, entry(false).getDouble("strength"), 0.0001)
+        assertEquals("开启沿用用户填的强度", 0.6, entry(true).getDouble("strength"), 0.0001)
+    }
+
+    /** 双强度加载器（LoraLoader）关掉时整颗摘掉，文本编码器那一半也不会漏在图上。 */
+    @Test
+    fun switchingADualStrengthLoraOffDropsTheWholeNode() {
+        val doc = JSONObject(frames)
+        val plain = H3Plan.resolve(frames)!!.loras.first { !it.isPowerSlot }
+        val node = H3Plan.nodes(doc).getJSONObject(plain.nodeId)
+        node.put("class_type", "LoraLoader")
+        node.getJSONObject("inputs").put("strength_clip", 0.8)
+        val spec = H3Plan.resolve(doc.toString())!!
+        val slot = spec.loras.first { it.nodeId == plain.nodeId }
+        val picked = "H3/picked.safetensors"
+
+        fun build(enable: Boolean) = H3Plan.build(doc.toString(), spec, H3Plan.Request(
+            mode = H3Plan.Mode.T2V,
+            loras = listOf(H3Plan.LoraEdit(slot.id, picked, 0.7, enable))
+        ), emptyList())
+
+        val off = build(false)
+        assertTrue(off.errors.toString(), off.ok)
+        assertFalse("关掉后 strength_clip 那一半也不该留着", JSONObject(off.json).has(slot.nodeId))
+
+        val on = build(true)
+        assertTrue(on.errors.toString(), on.ok)
+        val ins = JSONObject(on.json).getJSONObject(slot.nodeId).getJSONObject("inputs")
+        assertEquals("开启写入用户强度", 0.7, ins.getDouble("strength_model"), 0.0001)
+        assertEquals("开启不动模板自带的 clip 强度", 0.8, ins.getDouble("strength_clip"), 0.0001)
+    }
+
+    /** 读一份提交图里 VRAM_Debug 三格的实际布尔值（跟着链接找源头）。 */
+    private fun vramCells(json: String): List<Any?> {
+        val n = H3Plan.nodes(JSONObject(json))
+        val id = n.keys().asSequence().first { n.getJSONObject(it).optString("class_type") == "VRAM_Debug" }
+        val ins = n.getJSONObject(id).getJSONObject("inputs")
+        return listOf("empty_cache", "gc_collect", "unload_all_models").map { cell ->
+            val raw = ins.opt(cell)
+            if (raw is org.json.JSONArray) {
+                n.getJSONObject(raw.getString(0)).getJSONObject("inputs").opt("value")
+            } else raw
+        }
+    }
+
+    /**
+     * 「释放显存 / 清理缓存」在界面上是一个开关，落到图上必须是三格一起动。
+     * 这行以前根本没暴露：VRAM_Debug 不在字段表里，它的三格又都是链接，
+     * 通用循环按「值必须是字面量」把整行跳过了。
+     */
+    @Test
+    fun theVramSwitchIsOneSwitchAndMovesAllThreeCellsTogether() {
+        val names = listOf(
+            "itv_h3_mobile_eros_ref.json", "itv_h3_mobile_eros_frames.json",
+            "itv_h3_mobile_r2v_turbo.json", "itv_h3_mobile_guide_turbo.json",
+            "ttv_h3_mobile_frames.json"
+        )
+        for (name in names) {
+            val source = raw(name)
+            val spec = H3Plan.resolve(source)
+            assertNotNull("$name 必须能解析", spec)
+            val vram = spec!!.vram
+            assertNotNull("$name 必须识别出释放显存开关", vram)
+            val key = "${vram!!.nodeId}:empty_cache"
+            val extra = spec.extras.firstOrNull { it.key == key }
+            assertNotNull("$name 的开关必须出现在高级设置里", extra)
+            assertTrue("$name 的开关必须渲染成 Switch", extra!!.isSwitch)
+            assertTrue("$name 的开关必须落在加速板上", extra.accel)
+            assertFalse("$name 的开关不能隐藏", extra.hidden)
+            assertTrue("$name 的默认值必须是开", vram.enabled)
+
+            val mode = spec.modes.first()
+            val refs = if (H3Plan.Mode.R2V in spec.modes) listOf("a.png") else emptyList()
+            fun build(extras: Map<String, Any>) = H3Plan.build(
+                source, spec,
+                H3Plan.Request(mode = mode, references = refs, allowNoReferences = true, extras = extras)
+            )
+
+            val off = build(mapOf(key to false))
+            assertTrue("$name 关闭时必须能构建: " + off.errors, off.ok)
+            assertEquals("$name 关闭后三格必须都是 false", listOf(false, false, false), vramCells(off.json))
+
+            val on = build(mapOf(key to true))
+            assertTrue("$name 打开时必须能构建: " + on.errors, on.ok)
+            assertEquals("$name 打开后三格必须都是 true", listOf(true, true, true), vramCells(on.json))
+
+            // 不传就是不碰：模板自己写的是 true，行为与升级前一致。
+            val untouched = build(emptyMap())
+            assertTrue("$name 不带开关时必须能构建", untouched.ok)
+            assertEquals("$name 不带开关时保持模板自带值", listOf(true, true, true), vramCells(untouched.json))
+        }
     }
 
     @Test
@@ -714,13 +833,32 @@ class H3PlanTest {
         assertTrue("构建必须成功无错误: " + r2vBuild.errors, r2vBuild.ok)
         val r2vDoc = JSONObject(r2vBuild.json)
         val coreInputs = r2vDoc.getJSONObject(r2vSpec.coreId).getJSONObject("inputs")
+        // 这版模板的九个槽全部是参考图（首帧不再占 0 号），三张图按顺序落在 0/1/2；
+        // 早先的 Turbo 模板把 ref_image_0 留给首帧，参考图从 1 起，断言也就从 1 起。
+        assertEquals("参考槽上限应为九个", 9, H3Plan.refLimit(r2vSpec))
+        assertTrue("必须包含ref_image_0", coreInputs.has("ref_images.ref_image_0"))
         assertTrue("必须包含ref_image_1", coreInputs.has("ref_images.ref_image_1"))
         assertTrue("必须包含ref_image_2", coreInputs.has("ref_images.ref_image_2"))
-        assertTrue("必须包含ref_image_3", coreInputs.has("ref_images.ref_image_3"))
-        assertFalse("绝不能包含多余的ref_image_0", coreInputs.has("ref_images.ref_image_0"))
-        assertFalse("绝不能留下未使用的ref_image_4", coreInputs.has("ref_images.ref_image_4"))
-        assertFalse("绝不能留下未使用的ref_image_5", coreInputs.has("ref_images.ref_image_5"))
-        assertFalse("绝不能留下未使用的ref_image_6", coreInputs.has("ref_images.ref_image_6"))
+        assertFalse("绝不能留下未使用的ref_image_3", coreInputs.has("ref_images.ref_image_3"))
+        assertFalse("绝不能留下未使用的ref_image_8", coreInputs.has("ref_images.ref_image_8"))
+
+        // 九张满载时九个槽全连上，且不报任何错。
+        val fullBuild = H3Plan.build(wrappedR2v, r2vSpec, H3Plan.Request(
+            mode = H3Plan.Mode.R2V,
+            references = (1..9).map { "f$it.png" }
+        ))
+        assertTrue("九张参考图必须能全部提交: " + fullBuild.errors, fullBuild.ok)
+        val fullInputs = JSONObject(fullBuild.json).getJSONObject(r2vSpec.coreId).getJSONObject("inputs")
+        (0..8).forEach { i ->
+            assertTrue("满载时必须包含ref_image_$i", fullInputs.has("ref_images.ref_image_$i"))
+        }
+        assertFalse("九槽上限之外不得出现第十槽", fullInputs.has("ref_images.ref_image_9"))
+        // 第十张必须被拦在提交前，而不是悄悄覆盖第九张。
+        val overBuild = H3Plan.build(wrappedR2v, r2vSpec, H3Plan.Request(
+            mode = H3Plan.Mode.R2V,
+            references = (1..10).map { "g$it.png" }
+        ))
+        assertFalse("第十张必须报超出上限", overBuild.ok)
 
         // 验证核心节点所有的输入连接所指向的节点在图中必须全部真实存在
         for (key in coreInputs.keys()) {
@@ -750,9 +888,25 @@ class H3PlanTest {
         ))
         assertTrue("T2V 构建必须成功无错误: " + t2vBuild.errors, t2vBuild.ok)
         val t2vDoc = JSONObject(t2vBuild.json)
-        assertEquals("151:11", t2vDoc.getJSONObject("151:29").getJSONObject("inputs").getJSONArray("conditioning").getString(0))
-        assertEquals("151:11", t2vDoc.getJSONObject("151:32").getJSONObject("inputs").getJSONArray("conditioning").getString(0))
-        val t2vCoreInputs = t2vDoc.getJSONObject("151:11").getJSONObject("inputs")
+        // 引导器按类名找，不按节点号：换一版模板节点号就变了，按号断言会让测试静默失效。
+        fun guidersOf(doc: JSONObject): List<JSONObject> = doc.keys().asSequence()
+            .mapNotNull { doc.optJSONObject(it) }
+            .filter { it.optString("class_type") == "BasicGuider" }
+            .toList()
+        fun guidesOf(doc: JSONObject, frameIdx: Int): Set<String> = doc.keys().asSequence()
+            .filter { id ->
+                val node = doc.optJSONObject(id) ?: return@filter false
+                node.optString("class_type") == "MiniMaxH3AddGuide" &&
+                    node.optJSONObject("inputs")?.optInt("frame_idx", 999) == frameIdx
+            }
+            .toSet()
+        val t2vCoreInputs = t2vDoc.getJSONObject(guideSpec.coreId).getJSONObject("inputs")
+        val t2vGuiders = guidersOf(t2vDoc)
+        assertTrue("这个模板必须有引导器", t2vGuiders.isNotEmpty())
+        t2vGuiders.forEach { guider ->
+            assertEquals("T2V 下引导器必须直连核心（首尾引导全部旁路）", guideSpec.coreId,
+                guider.getJSONObject("inputs").getJSONArray("conditioning").getString(0))
+        }
         assertFalse("T2V 下不能有 ref_image_0", t2vCoreInputs.has("ref_images.ref_image_0"))
         assertFalse("T2V 下不能有 ref_image_1", t2vCoreInputs.has("ref_images.ref_image_1"))
 
@@ -764,10 +918,18 @@ class H3PlanTest {
         ))
         assertTrue("I2V 构建必须成功无错误: " + i2vBuild.errors, i2vBuild.ok)
         val i2vDoc = JSONObject(i2vBuild.json)
-        assertEquals("start_head.png", i2vDoc.getJSONObject("9").getJSONObject("inputs").getString("image"))
-        assertEquals("181", i2vDoc.getJSONObject("151:29").getJSONObject("inputs").getJSONArray("conditioning").getString(0))
-        assertEquals("182", i2vDoc.getJSONObject("151:32").getJSONObject("inputs").getJSONArray("conditioning").getString(0))
-        assertFalse("I2V 下不能有 ref_image_1", i2vDoc.getJSONObject("151:11").getJSONObject("inputs").has("ref_images.ref_image_1"))
+        val headGuides = guidesOf(i2vDoc, 0)
+        assertEquals("首引导应有两条（正向与低显存各一）", 2, headGuides.size)
+        headGuides.forEach { id ->
+            val loader = i2vDoc.getJSONObject(id).getJSONObject("inputs").getJSONArray("image").getString(0)
+            assertEquals("首引导读到的必须是用户选的首帧", "start_head.png",
+                i2vDoc.getJSONObject(loader).getJSONObject("inputs").getString("image"))
+        }
+        val i2vTargets = guidersOf(i2vDoc)
+            .map { it.getJSONObject("inputs").getJSONArray("conditioning").getString(0) }.toSet()
+        assertEquals("I2V 下引导器必须各指到一条首引导（尾引导被旁路）", headGuides, i2vTargets)
+        assertFalse("I2V 下不能有 ref_image_1",
+            i2vDoc.getJSONObject(guideSpec.coreId).getJSONObject("inputs").has("ref_images.ref_image_1"))
 
         // 3. 测试首尾帧模式（FL2V）：同时提供首尾帧图片
         val fl2vBuild = H3Plan.build(wrappedGuide, guideSpec, H3Plan.Request(
@@ -778,9 +940,20 @@ class H3PlanTest {
         ))
         assertTrue("FL2V 构建必须成功无错误: " + fl2vBuild.errors, fl2vBuild.ok)
         val fl2vDoc = JSONObject(fl2vBuild.json)
-        assertEquals("start_head.png", fl2vDoc.getJSONObject("9").getJSONObject("inputs").getString("image"))
-        assertEquals("end_tail.png", fl2vDoc.getJSONObject("190").getJSONObject("inputs").getString("image"))
-        assertEquals("192", fl2vDoc.getJSONObject("151:29").getJSONObject("inputs").getJSONArray("conditioning").getString(0))
-        assertEquals("193", fl2vDoc.getJSONObject("151:32").getJSONObject("inputs").getJSONArray("conditioning").getString(0))
+        val tailGuides = guidesOf(fl2vDoc, -1)
+        assertEquals("尾引导应有两条（正向与低显存各一）", 2, tailGuides.size)
+        headGuides.forEach { id ->
+            val loader = fl2vDoc.getJSONObject(id).getJSONObject("inputs").getJSONArray("image").getString(0)
+            assertEquals("首引导读到的必须是首帧", "start_head.png",
+                fl2vDoc.getJSONObject(loader).getJSONObject("inputs").getString("image"))
+        }
+        tailGuides.forEach { id ->
+            val loader = fl2vDoc.getJSONObject(id).getJSONObject("inputs").getJSONArray("image").getString(0)
+            assertEquals("尾引导读到的必须是尾帧", "end_tail.png",
+                fl2vDoc.getJSONObject(loader).getJSONObject("inputs").getString("image"))
+        }
+        val fl2vTargets = guidersOf(fl2vDoc)
+            .map { it.getJSONObject("inputs").getJSONArray("conditioning").getString(0) }.toSet()
+        assertEquals("FL2V 下引导器必须各指到一条尾引导（首尾链全保留）", tailGuides, fl2vTargets)
     }
 }

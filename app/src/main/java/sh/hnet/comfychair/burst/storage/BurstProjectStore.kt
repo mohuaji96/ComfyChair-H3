@@ -16,6 +16,11 @@ import java.util.UUID
  */
 class BurstProjectStore(private val rootDir: File) {
 
+    companion object {
+        /** 新建项目时预置的空 LoRA 槽数，与 H3 主屏保持一致。 */
+        private const val BLANK_LORA_SLOTS = 2
+    }
+
     constructor(context: Context) : this(File(context.filesDir, "burst_projects"))
 
     init {
@@ -104,6 +109,9 @@ class BurstProjectStore(private val rootDir: File) {
             defaultParams = defaultParams,
             assets = emptyList(),
             publicAssetIds = emptyList(),
+            // 两格空 LoRA 槽：与 H3 主屏一致，给一个能直接填的位置。名字留空的条目在提交
+            // 前就被 mergedLoras 滤掉，不会变成一次空加载。
+            loras = List(BLANK_LORA_SLOTS) { BurstLoRA(modelName = "") },
             segments = emptyList()
         )
         saveProject(project)

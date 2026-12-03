@@ -70,7 +70,7 @@
     "925": {
       "inputs": {
         "scheduler": "beta",
-        "steps": 4,
+        "steps": 8,
         "denoise": 1,
         "model": [
           "973",
@@ -329,7 +329,7 @@
     },
     "967": {
       "inputs": {
-        "lora_name": "H3\\4步加速-全模式可以用，推荐参考图生视频minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
+        "lora_name": "",
         "strength_model": 1,
         "model": [
           "939",
@@ -503,7 +503,7 @@
         },
         "lora_1": {
           "on": true,
-          "lora": "H3\\下面\\MysticXXX_MMH3-V5-ref2va.safetensors",
+          "lora": "",
           "strength": 1
         },
         "➕ Add Lora": "",

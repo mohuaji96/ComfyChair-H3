@@ -1213,10 +1213,18 @@ object ConnectionManager {
             ),
             // Use node-specific extraction for latent upscale models because "model_name"
             // is a generic field used by multiple unrelated nodes (UpscaleModelLoader, KlingOmniPro*, etc.)
-            latentUpscaleModels = nodeTypeRegistry.getOptionsForNodeInput(
+            // Both latent upscalers are asked: the older H3 pair loads through
+            // LatentUpscaleModelLoader, the ErosMax pair through MinimaxH3LatentUpscalerNode2D,
+            // and a template only carries one of them. Merged, so either pair can pick a file.
+            latentUpscaleModels = listOf(
                 "LatentUpscaleModelLoader",
-                TemplateKeyRegistry.getJsonKeyForPlaceholder("latent_upscale_model")
-            ),
+                "MinimaxH3LatentUpscalerNode2D"
+            ).flatMap { cls ->
+                nodeTypeRegistry.getOptionsForNodeInput(
+                    cls,
+                    TemplateKeyRegistry.getJsonKeyForPlaceholder("latent_upscale_model")
+                )
+            }.distinct().sorted(),
             samplers = nodeTypeRegistry.getOptionsForField(
                 TemplateKeyRegistry.getJsonKeyForPlaceholder("sampler_name")
             ),

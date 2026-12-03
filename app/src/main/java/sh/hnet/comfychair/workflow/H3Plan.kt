@@ -112,7 +112,13 @@ object H3Plan {
     )
 
     /** A model file cell (`UNETLoader.unet_name`, `CLIPLoader.clip_name`, `VAELoader.vae_name`). */
-    data class ModelRef(val nodeId: String, val input: String, val value: String) {
+    data class ModelRef(
+        val nodeId: String,
+        val input: String,
+        val value: String,
+        /** The class that declared the cell; the interface asks the server for its option list. */
+        val nodeClass: String = ""
+    ) {
         val key: String get() = "$nodeId:$input"
         val fileName: String get() = value.substringAfterLast('\\').substringAfterLast('/')
     }
@@ -147,12 +153,37 @@ object H3Plan {
         val hidden: Boolean = false,
         @StringRes val labelRes: Int = 0,
         /** The class that declared this cell; the interface asks the server for its option list. */
-        val nodeClass: String = ""
+        val nodeClass: String = "",
+        /** Shown on the acceleration board instead of the plain advanced list. */
+        val accel: Boolean = false,
+        /**
+         * 一行小字，说清这个开关的取舍。开关比数字更需要解释「关掉会怎样」，
+         * 所以带说明的格子单独占一整行，不跟下拉框挤在一起。
+         */
+        @StringRes val hintRes: Int = 0
     ) {
         val key: String get() = "$nodeId:$input"
         /** A two-state cell renders as a switch rather than as text the user has to type. */
         val isSwitch: Boolean get() = value is Boolean
+        /** The value the workflow's author shipped; the reset button returns to it. */
+        val resetValue: String get() = value.toString()
     }
+
+    /** One cell a class exposes, and whether it belongs on the acceleration board. */
+    private data class ExtraField(
+        val input: String,
+        val label: String,
+        @StringRes val labelRes: Int,
+        val combo: Boolean = false,
+        val accel: Boolean = false
+    )
+
+    /**
+     * 释放显存与清理缓存。`VRAM_Debug` 读同一颗布尔进 `empty_cache`、`gc_collect`、
+     * `unload_all_models` 三格，所以界面上只有一个开关，而不是三个各拨各的。
+     * [boolId] 非空表示三格都挂在同一颗专用布尔上，改那颗即可；为空表示只能直接写三格。
+     */
+    data class VramControl(val nodeId: String, val boolId: String?, val enabled: Boolean)
 
     data class Spec(
         val coreId: String,
@@ -176,6 +207,15 @@ object H3Plan {
         val outputNodeId: String?,
         val format: String,
         val extras: List<Extra>,
+        /**
+         * Model cells the workflow exposes beyond the four everyday ones (UNET, CLIP, video VAE,
+         * audio VAE): the latent upscaler is the usual case, and every template names it
+         * differently — `LatentUpscaleModelLoader` on the older pair, `MinimaxH3LatentUpscalerNode2D`
+         * on the ErosMax pair. Read from the class, never from a node id.
+         */
+        val otherModels: List<ModelRef> = emptyList(),
+        /** 释放显存与清理缓存的开关；模板没接 `VRAM_Debug` 时为空，界面也不显示这一行。 */
+        val vram: VramControl? = null,
         val warnings: List<H3Message>
     ) {
         val supportsFrames: Boolean get() = Mode.T2V in modes
@@ -261,6 +301,25 @@ object H3Plan {
         "VHS_LoadVideo" to "video",
         "VHS_LoadVideoPath" to "video"
     )
+
+    /**
+     * Loaders that hold a model file beyond the four everyday cells, and the input that holds it.
+     *
+     * Listed by class so a renamed or re-authored template still reports the cell: the older H3
+     * pair loads the latent upscaler through `LatentUpscaleModelLoader`, the ErosMax pair through
+     * `MinimaxH3LatentUpscalerNode2D`, and both call the cell `model_name`. The input name alone
+     * is not enough to recognise one — `UpscaleModelLoader` and several third-party nodes also
+     * use `model_name` for unrelated lists.
+     */
+    private val OTHER_MODEL_INPUTS = mapOf(
+        "LatentUpscaleModelLoader" to "model_name",
+        "MinimaxH3LatentUpscalerNode2D" to "model_name",
+        "UpscaleModelLoader" to "model_name"
+    )
+
+    /** 显存清理节点，以及它三格共用的那组输入名。 */
+    private const val VRAM_CLASS = "VRAM_Debug"
+    private val VRAM_CELLS = listOf("empty_cache", "gc_collect", "unload_all_models")
 
     // ---------------------------------------------------------------- discovery
 
@@ -474,8 +533,9 @@ object H3Plan {
             out.toList()
         } else emptyList()
         fun modelRef(id: String?, input: String): ModelRef? {
-            val value = id?.let { n.optJSONObject(it)?.optJSONObject("inputs")?.opt(input) } as? String
-            return if (id != null && value != null) ModelRef(id, input, value) else null
+            val node = id?.let { n.optJSONObject(it) }
+            val value = node?.optJSONObject("inputs")?.opt(input) as? String
+            return if (id != null && value != null) ModelRef(id, input, value, node.optString("class_type")) else null
         }
 
         val unet = modelRef(
@@ -489,6 +549,18 @@ object H3Plan {
                 .mapNotNull { upTargets(it, "vae", setOf("VAELoader")).singleOrNull() }
                 .firstOrNull()
         val audioVae = modelRef(audioVaeId, "vae_name")
+        // Extra model cells the workflow exposes. Recognised by class, so a template that swaps
+        // the upscaler for a newer node still lists it without a code change.
+        val ownedModelNodes = setOfNotNull(unet?.nodeId, clip?.nodeId, videoVae?.nodeId, audioVae?.nodeId)
+        val otherModels = mutableListOf<ModelRef>()
+        for (id in n.keys()) {
+            val node = n.optJSONObject(id) ?: continue
+            val cell = OTHER_MODEL_INPUTS[node.optString("class_type")] ?: continue
+            if (id in ownedModelNodes) continue
+            val value = node.optJSONObject("inputs")?.opt(cell) as? String ?: continue
+            if (value.isBlank()) continue
+            otherModels.add(ModelRef(id, cell, value, node.optString("class_type")))
+        }
         val loras = mutableListOf<LoraSlot>()
         chain.forEach { id ->
             val node = n.getJSONObject(id)
@@ -501,12 +573,11 @@ object H3Plan {
                         (ins.opt("strength_clip") as? Number)?.toDouble()))
                 }
                 "Power Lora Loader (rgthree)" -> {
+                    // 模板可以带一条还没选文件的空条目：照样给一个槽，界面才有地方让用户挑。
                     ins.keys().asSequence().filter { Regex("^lora_\\d+$").matches(it) }.sortedBy { it.drop(5).toIntOrNull() ?: 0 }
                         .forEach { key ->
                             val entry = ins.optJSONObject(key) ?: return@forEach
-                            val file = entry.optString("lora")
-                            if (file.isEmpty()) return@forEach
-                            loras.add(LoraSlot(id, key, file,
+                            loras.add(LoraSlot(id, key, entry.optString("lora"),
                                 (entry.opt("strength") as? Number)?.toDouble() ?: 1.0,
                                 entry.optBoolean("on", true)))
                         }
@@ -584,33 +655,76 @@ object H3Plan {
         // Each entry carries both a plain label and a string resource: the plain one is only a
         // fallback for logs, the interface reads the resource so an English screen never shows the
         // Chinese node names this map used to hand straight to the UI.
+        //
+        // `accel` marks the cells that belong on the acceleration board. The two加速路线 share
+        // the board but not the cells: ErosMax drives BlockSparseAttention + ModelAttentionBackend
+        // + MiniMaxH3SigmaShift, the older Turbo pair drives ApplyMiniMaxH3FirstBlockCache +
+        // LowVRAMAttention + ChunkFeedForward. A template only ever has one of the two, so the
+        // board shows 10 cells on ErosMax and 10 on Turbo without either list being padded.
         val extraMap = mapOf(
             "BasicScheduler" to listOf(
-                Triple("scheduler", "采样调度 Scheduler", R.string.h3_field_scheduler),
-                Triple("steps", "采样步数 Steps", R.string.h3_field_steps),
-                Triple("denoise", "降噪强度 Denoise", R.string.h3_field_denoise)
+                ExtraField("scheduler", "采样调度 Scheduler", R.string.h3_field_scheduler, combo = true),
+                ExtraField("steps", "采样步数 Steps", R.string.h3_field_steps),
+                ExtraField("denoise", "降噪强度 Denoise", R.string.h3_field_denoise)
             ),
             "KSamplerSelect" to listOf(
-                Triple("sampler_name", "采样器 Sampler", R.string.h3_field_sampler)
+                ExtraField("sampler_name", "采样器 Sampler", R.string.h3_field_sampler, combo = true)
             ),
             "SamplerCustomAdvanced" to listOf(),
             "ResolutionSelector" to listOf(
-                Triple("multiple", "分辨率对齐倍数", R.string.h3_field_res_multiple)
+                ExtraField("multiple", "分辨率对齐倍数", R.string.h3_field_res_multiple)
             ),
             "VHS_VideoCombine" to listOf(
-                Triple("frame_rate", "输出帧率", R.string.h3_field_frame_rate),
-                Triple("crf", "视频质量 CRF", R.string.h3_field_crf),
-                Triple("format", "视频格式", R.string.h3_field_format)
+                ExtraField("frame_rate", "输出帧率", R.string.h3_field_frame_rate),
+                ExtraField("crf", "视频质量 CRF", R.string.h3_field_crf),
+                ExtraField("format", "视频格式", R.string.h3_field_format, combo = true)
             ),
             "ModelPreviewOverrideKJ" to listOf(
-                Triple("preview_fps", "预览帧率", R.string.h3_field_preview_fps),
-                Triple("preview_frames", "预览帧数", R.string.h3_field_preview_frames)
+                ExtraField("preview_fps", "预览帧率", R.string.h3_field_preview_fps),
+                ExtraField("preview_frames", "预览帧数", R.string.h3_field_preview_frames)
             ),
-            "PrimitiveBoolean" to listOf(Triple("value", "开关状态", R.string.h3_field_switch)),
-            "PrimitiveFloat" to listOf(Triple("value", "浮点数值", R.string.h3_field_float)),
-            "INTConstant" to listOf(Triple("value", "整型常量", R.string.h3_field_int)),
+            "PrimitiveBoolean" to listOf(ExtraField("value", "开关状态", R.string.h3_field_switch)),
+            "PrimitiveFloat" to listOf(ExtraField("value", "浮点数值", R.string.h3_field_float)),
+            "INTConstant" to listOf(
+                ExtraField("value", "整型常量", R.string.h3_field_int, accel = true)
+            ),
             "RTXVideoSuperResolution" to listOf(
-                Triple("resize_type.scale", "RTX超分倍率", R.string.h3_field_rtx_scale)
+                ExtraField("resize_type.scale", "RTX超分倍率", R.string.h3_field_rtx_scale, accel = true),
+                ExtraField("quality", "RTX 超分质量", R.string.h3_field_rtx_quality, combo = true, accel = true)
+            ),
+            // ---- 加速：ErosMax 路线
+            "BlockSparseAttention" to listOf(
+                ExtraField("selection", "稀疏注意力模式", R.string.h3_field_sparse_mode, combo = true, accel = true),
+                ExtraField("selection.keep_percent", "稀疏保留比例", R.string.h3_field_sparse_keep, accel = true),
+                ExtraField("start_percent", "稀疏起点", R.string.h3_field_sparse_start, accel = true),
+                ExtraField("end_percent", "稀疏终点", R.string.h3_field_sparse_end, accel = true)
+            ),
+            "ModelAttentionBackend" to listOf(
+                ExtraField("attention", "注意力后端", R.string.h3_field_attn_backend, combo = true, accel = true)
+            ),
+            "MiniMaxH3SigmaShift" to listOf(
+                ExtraField("shift_video", "Sigma 位移（视频）", R.string.h3_field_shift_video, accel = true),
+                ExtraField("shift_audio", "Sigma 位移（音频）", R.string.h3_field_shift_audio, accel = true)
+            ),
+            // ---- 加速：旧 Turbo 路线
+            "ApplyMiniMaxH3FirstBlockCache" to listOf(
+                ExtraField("mode", "块缓存档位", R.string.h3_field_blockcache_mode, combo = true, accel = true),
+                ExtraField("threshold", "块缓存阈值", R.string.h3_field_blockcache_threshold, accel = true),
+                ExtraField("start_percent", "块缓存起点", R.string.h3_field_blockcache_start, accel = true),
+                ExtraField("end_percent", "块缓存终点", R.string.h3_field_blockcache_end, accel = true),
+                ExtraField("max_consecutive_hits", "块缓存最大连中", R.string.h3_field_blockcache_hits, accel = true)
+            ),
+            "MiniMaxLowVRAMAttention" to listOf(
+                ExtraField("head_chunks", "低显存注意力分块", R.string.h3_field_lowvram_chunks, accel = true)
+            ),
+            "MiniMaxChunkFeedForward" to listOf(
+                ExtraField("chunks", "前馈分块数", R.string.h3_field_ff_chunks, accel = true),
+                ExtraField("seq_threshold", "前馈序列阈值", R.string.h3_field_ff_threshold, accel = true)
+            ),
+            // ---- 编码质量：加速板上放不下，进普通高级设置
+            "LokkenVideoPostProcessing" to listOf(
+                ExtraField("crf", "视频质量 CRF", R.string.h3_field_crf),
+                ExtraField("custom_batch_size", "编码批大小", R.string.h3_field_lokken_batch)
             )
         )
         nodeLoop@ for (id in n.keys()) {
@@ -618,15 +732,26 @@ object H3Plan {
             val cls = node.optString("class_type")
             val fields = extraMap[cls] ?: continue@nodeLoop
             val ins = node.optJSONObject("inputs") ?: continue@nodeLoop
-            val combo = cls in setOf("BasicScheduler", "KSamplerSelect", "VHS_VideoCombine")
-            val nodeTitle = node.optString("_meta_title")
-                .takeIf { it.isNotBlank() }
+            val nodeTitle = node.optString("_meta_title").takeIf { it.isNotBlank() }
+                ?: node.optJSONObject("_meta")?.optString("title").orEmpty().takeIf { it.isNotBlank() }
                 ?: node.optString("title").orEmpty()
-            val isFirstPass = id == "24" || nodeTitle.contains("First", ignoreCase = true) || nodeTitle.contains("一采")
-            val isSecondPass = id == "102" || nodeTitle.contains("Second", ignoreCase = true) || nodeTitle.contains("二采")
-            val isGrain = id == "174" || nodeTitle.contains("grain", ignoreCase = true)
+            // Same-class nodes are told apart by what their author titled them. The shipped
+            // templates' own ids stay as a fallback for files flattened before titles were kept.
+            fun titled(vararg needles: String): Boolean =
+                needles.any { nodeTitle.contains(it, ignoreCase = true) }
+            val isFirstPass = titled("First Pass", "一采") || (nodeTitle.isBlank() && id == "24")
+            val isSecondPass = titled("Second Pass", "二采") || (nodeTitle.isBlank() && id == "102")
+            val isGrain = titled("grain", "颗粒") || (nodeTitle.isBlank() && id == "174")
+            val isSecondMp = cls == "PrimitiveFloat" &&
+                (titled("Megapixels", "像素") || (nodeTitle.isBlank() && id == "23"))
+            val isSecondSkip = cls == "PrimitiveBoolean" &&
+                (titled("skip second", "跳过二采") || (nodeTitle.isBlank() && id == "94"))
 
-            for ((input, defaultLabel, defaultRes) in fields) {
+            for (field in fields) {
+                val input = field.input
+                val defaultLabel = field.label
+                val defaultRes = field.labelRes
+                val combo = field.combo
                 val key = "$id:$input"
                 if (key in taken) continue
                 val raw = ins.opt(input)
@@ -654,23 +779,26 @@ object H3Plan {
                             else -> defaultLabel
                         }
                         isGrain -> { labelRes = R.string.h3_field_grain; "胶片颗粒强度 (0=关闭)" }
-                        id == "23" -> { labelRes = R.string.h3_field_second_mp; "二采目标像素" }
-                        id == "94" -> { labelRes = R.string.h3_field_second_skip; "二采跳过开关" }
-                        id == "173" -> { labelRes = R.string.h3_field_frame_gen; "插帧倍数" }
-                        id == "39" -> { labelRes = R.string.h3_field_rtx_video_scale; "RTX 视频超分倍率" }
+                        isSecondMp -> { labelRes = R.string.h3_field_second_mp; "二采目标像素" }
+                        isSecondSkip -> { labelRes = R.string.h3_field_second_skip; "二采跳过开关" }
+                        cls == "INTConstant" -> { labelRes = R.string.h3_field_frame_gen; "插帧倍数" }
+                        cls == "RTXVideoSuperResolution" && input == "resize_type.scale" ->
+                            { labelRes = R.string.h3_field_rtx_video_scale; "RTX 视频超分倍率" }
                         else -> defaultLabel
                     }
                     val hidden = when {
+                        // 加速板自己的一组，全部显示，只是不在普通高级设置里重复出现
+                        field.accel -> false
                         // 胶片颗粒强度开放给用户手动在高级设置调整
                         isGrain -> false
                         // 步数由基础参数和二采卡片接管，不在高级设置列表重复出现
                         cls == "BasicScheduler" && input == "steps" -> true
                         // 专属于二采卡片的内部控制节点，不在高级设置列表展示
                         cls in setOf("PrimitiveBoolean", "INTConstant", "RTXVideoSuperResolution") -> true
-                        cls == "PrimitiveFloat" && (id == "23" || isSecondPass) -> true
+                        isSecondMp || (cls == "PrimitiveFloat" && isSecondPass) -> true
                         else -> false
                     }
-                    extras.add(Extra(id, input, label, value, combo, hidden, labelRes, cls))
+                    extras.add(Extra(id, input, label, value, combo, hidden, labelRes, cls, field.accel))
                 }
             }
         }
@@ -705,6 +833,59 @@ object H3Plan {
             }
         }
 
+        // ---- 释放显存与清理缓存
+        // 四套二采模板把 empty_cache / gc_collect / unload_all_models 三格都挂在同一颗
+        // PrimitiveBoolean 上，界面只给一个开关；那颗布尔只被这一处引用，改它不会波及别人。
+        // 老模板（ttv_h3_mobile_frames）三格写的是字面量 true，没有布尔节点，同样一个开关，
+        // 提交时把三格一起改。哪一种都只暴露一行，不会出现「关了一半」。
+        val vramControl = run {
+            val id = n.keys().asSequence()
+                .firstOrNull { n.optJSONObject(it)?.optString("class_type") == VRAM_CLASS }
+                ?: return@run null
+            val ins = n.optJSONObject(id)?.optJSONObject("inputs") ?: return@run null
+            var boolId: String? = null
+            var enabled: Boolean? = null
+            var allLinkedToOne = true
+            for (cell in VRAM_CELLS) {
+                val raw = ins.opt(cell)
+                val src = (raw as? JSONArray)?.optString(0)
+                val srcNode = src?.let { n.optJSONObject(it) }
+                if (srcNode != null && srcNode.optString("class_type") == "PrimitiveBoolean") {
+                    if (boolId == null) boolId = src else if (boolId != src) allLinkedToOne = false
+                    if (enabled == null) enabled = srcNode.optJSONObject("inputs")?.opt("value") as? Boolean
+                } else {
+                    allLinkedToOne = false
+                    if (raw is Boolean && enabled == null) enabled = raw
+                }
+            }
+            // 那颗布尔还有别的消费者时，写字面量更安全：不替别人的节点改值。
+            val exclusive = allLinkedToOne && boolId != null && n.keys().asSequence().none { other ->
+                if (other == id) return@none false
+                val oi = n.optJSONObject(other)?.optJSONObject("inputs") ?: return@none false
+                oi.keys().asSequence().any { k -> (oi.opt(k) as? JSONArray)?.optString(0) == boolId }
+            }
+            val control = VramControl(id, boolId.takeIf { exclusive }, enabled ?: true)
+            // 排在第一位：这一行管的是整次提交的资源动作，比单个加速模块更靠前。
+            extras.add(
+                0,
+                Extra(
+                    nodeId = id,
+                    input = VRAM_CELLS.first(),
+                    // 名字顺着模板作者的原标题（`Free VRAM after video processing`），
+                    // 再补上它一并带走的 `unload_all_models`，不然只看名字会以为只是清缓存。
+                    label = "视频处理后释放显存与缓存，并卸载模型",
+                    value = control.enabled,
+                    combo = false,
+                    hidden = false,
+                    labelRes = R.string.h3_field_vram,
+                    nodeClass = VRAM_CLASS,
+                    accel = true,
+                    hintRes = R.string.h3_field_vram_hint
+                )
+            )
+            control
+        }
+
         return Spec(
             coreId = coreId, coreClass = coreClass, modes = modes,
             prompt = promptTarget, resolution = resolution, duration = duration, steps = steps,
@@ -712,7 +893,10 @@ object H3Plan {
             loras = loras, refIndices = refIndices,
             maxRefSlots = maxRefSlots(), audioSlots = audioSlots, videoSlots = videoSlots,
             fps = fps, outputNodeId = outputNodeId,
-            format = format, extras = extras.distinctBy { it.key }, warnings = warnings.distinct(),
+            format = format, extras = extras.distinctBy { it.key },
+            otherModels = otherModels.distinctBy { it.key },
+            vram = vramControl,
+            warnings = warnings.distinct(),
         )
     }
 
@@ -770,6 +954,9 @@ object H3Plan {
     fun build(source: String, spec: Spec, request: Request, aspectOptions: List<String> = emptyList()): Result {
         val (n, _) = apiNodes(source)
             ?: return Result(source, emptyList(), listOf(H3Message(R.string.plan_err_invalid_json)))
+        // 作者的输出节点＝原始图里没人消费的节点。必须先记下来：编辑会删节点，删完之后同一条
+        // 链的末端就变成了「新叶子」，再按叶子倒推就会把该清理的东西当成输出留下。
+        val outputRoots = outputNodes(n)
         val core = n.optJSONObject(spec.coreId) ?: return Result(source, emptyList(), listOf(H3Message(R.string.plan_err_no_core)))
         val ci = core.getJSONObject("inputs")
         val notes = mutableListOf<H3Message>()
@@ -1013,28 +1200,62 @@ object H3Plan {
             n.optJSONObject(spec.prompt.nodeId)?.optJSONObject("inputs")?.put(spec.prompt.input, request.prompt)
 
         // ---- LoRA edits
+        // 关掉或没选文件的整颗摘掉，而不是把强度写 0：写 0 只是「不生效」，节点和文件名还在图里，
+        // 读不读这个文件取决于服务器的实现（ComfyUI 的 nodes.py 对 `strength_model == 0 and
+        // strength_clip == 0` 会早退，但那是它的内部细节，换一台没这个早退的服务器就成了「关了照旧
+        // 加载」）。而且空的 `lora_name` 会被服务器当成「不在可选列表里」直接拒，所以必须在提交前
+        // 摘掉。摘节点 + 把下游接回上游，与服务器版本无关。
+        val removedLoras = mutableListOf<String>()
         request.loras.forEach { edit ->
             val node = n.optJSONObject(edit.id.substringBefore('/')) ?: return@forEach
             val ins = node.optJSONObject("inputs") ?: return@forEach
             if (edit.id.contains('/')) {
                 val key = edit.id.substringAfter('/')
                 val entry = ins.optJSONObject(key) ?: return@forEach
-                edit.file?.let { entry.put("lora", it) }
+                // rgthree 的条目摘不掉（节点本身还要透传），空条目就只能靠 on 关掉。
+                val file = edit.file ?: entry.optString("lora")
+                if (file.isBlank()) {
+                    entry.put("on", false)
+                    return@forEach
+                }
+                if (edit.file != null) {
+                    entry.put("lora", file)
+                    notes.add(H3Message(R.string.plan_note_lora, file))
+                }
                 edit.strength?.let { entry.put("strength", it) }
                 edit.enabled?.let { entry.put("on", it) }
             } else {
-                edit.file?.let { ins.put("lora_name", it); notes.add(H3Message(R.string.plan_note_lora, it)) }
+                // 模板可以带一颗还没选文件的空 LoRA 槽：空就等于不加载，和关掉同一处理。
+                val file = edit.file ?: ins.optString("lora_name")
+                if (edit.enabled == false || file.isBlank()) {
+                    removedLoras += edit.id.substringBefore('/')
+                    return@forEach
+                }
+                if (edit.file != null) {
+                    ins.put("lora_name", file)
+                    notes.add(H3Message(R.string.plan_note_lora, file))
+                }
                 edit.strength?.let {
                     if (ins.has("strength_model")) ins.put("strength_model", it)
                 }
-                edit.enabled?.let { on ->
-                    if (ins.has("strength_model")) ins.put("strength_model", if (on) (edit.strength ?: 1.0) else 0.0)
-                    // LoraLoader patches the text encoder as well; leaving that half alone would
-                    // keep part of the LoRA active while the switch reads off.
-                    if (!on && ins.has("strength_clip")) ins.put("strength_clip", 0.0)
+            }
+        }
+        // 兜底：连编辑都没送来的空槽，也要按「空＝不加载」处理。空的 `lora_name` 会被服务器当成
+        // 「不在可选列表里」直接拒，空的 rgthree 条目则要显式关掉 `on` 才不会去读文件。
+        for (id in n.keys().asSequence().toList()) {
+            val node = n.optJSONObject(id) ?: continue
+            val ins = node.optJSONObject("inputs") ?: continue
+            when (node.optString("class_type")) {
+                "LoraLoaderModelOnly", "LoraLoader" ->
+                    if (ins.optString("lora_name").isBlank()) removedLoras += id
+                "Power Lora Loader (rgthree)" -> ins.keys().asSequence().forEach { key ->
+                    if (!Regex("^lora_\\d+$").matches(key)) return@forEach
+                    val entry = ins.optJSONObject(key) ?: return@forEach
+                    if (entry.optString("lora").isBlank()) entry.put("on", false)
                 }
             }
         }
+        if (removedLoras.isNotEmpty()) bypassNodes(n, removedLoras)
 
         // ---- extra LoRA chain, appended after the workflow's own loaders
         if (request.extraLoras.isNotEmpty()) {
@@ -1049,57 +1270,121 @@ object H3Plan {
             val input = key.substringAfter(':', "")
             val ins = n.optJSONObject(id)?.optJSONObject("inputs")
             if (ins == null || input.isEmpty()) { errors.add(H3Message(R.string.plan_err_extra_missing, key)); return@forEach }
+            // 释放显存三格同源：只改一格会变成「界面关了、显存还在清」。
+            if (spec.vram != null && id == spec.vram.nodeId && input in VRAM_CELLS) {
+                val on = value as? Boolean ?: value.toString().toBooleanStrictOrNull()
+                if (on == null) { errors.add(H3Message(R.string.plan_err_extra_missing, key)); return@forEach }
+                val boolIns = spec.vram.boolId?.let { n.optJSONObject(it)?.optJSONObject("inputs") }
+                if (boolIns != null) boolIns.put("value", on)
+                for (cell in VRAM_CELLS) {
+                    // 挂在那颗布尔上的格子跟着走；写死字面量的格子自己改。
+                    if (boolIns != null && ins.opt(cell) is JSONArray) continue
+                    if (ins.has(cell)) ins.put(cell, on)
+                }
+                return@forEach
+            }
             if (ins.opt(input) is JSONArray) errors.add(H3Message(R.string.plan_err_extra_linked, key))
             else ins.put(input, value)
         }
 
         if (errors.isNotEmpty()) return Result(source, notes, errors)
 
-        // ---- drop what nothing consumes
-        // A keyframe `LoadImage` left over from an unused frame keeps whatever filename the
-        // template author had. ComfyUI only validates and executes nodes an output can reach, so
-        // it is harmless today, but it becomes a hard `/prompt` failure the moment a path re-wires
-        // it. Pruning is cheaper than remembering that trap.
-        spec.outputNodeId?.let { pruneUnreachable(n, it) }
+        // ---- drop what the outputs no longer reach
+        // 编辑会删掉一些槽位：T2V 去掉首帧、尾帧槽位清空，加载器连同它那条预处理链一起作废。
+        // 但下游那些节点（ImageResizeKJv2、MiniMaxH3AddGuide 之类）还指着已经删掉的加载器，
+        // 而 ComfyUI 的 validate_prompt 是**逐节点全量**校验，跟可达性无关 —— 一根断线就够
+        // 整份 prompt 400。所以清理必须真的按「原始输出节点还能不能走到」来删，不能只删读图节点。
+        if (outputRoots.isNotEmpty()) pruneUnreachable(n, outputRoots)
+        else spec.outputNodeId?.let { pruneUnreachable(n, setOf(it)) }
 
         // `/prompt` takes the bare node map; the display wrapper (`nodes`, name) is dropped here.
         return Result(n.toString(2), notes, emptyList())
     }
 
-    /** Nodes that only feed media in; an unused one is a stale filename, never a side effect. */
-    private val IMAGE_SOURCES = setOf(
-        "LoadImage", "LoadImageMask", "LoadImageOutput", "VHS_LoadVideo", "VHS_LoadVideoPath",
-        "VHS_LoadAudioUpload", "LoadAudio"
-    )
+    /** 原始模板里没人消费的节点，也就是作者摆在那里的输出端（存盘、预览、合成）。 */
+    private fun outputNodes(n: JSONObject): Set<String> {
+        val consumed = mutableSetOf<String>()
+        n.keys().forEach { id ->
+            val inputs = n.optJSONObject(id)?.optJSONObject("inputs") ?: return@forEach
+            inputs.keys().forEach { key ->
+                val next = (inputs.opt(key) as? JSONArray)?.optString(0).orEmpty()
+                if (next.isNotEmpty()) consumed += next
+            }
+        }
+        return n.keys().asSequence().filter { it !in consumed }.toSet()
+    }
 
     /**
-     * Drop image sources the generation output cannot reach.
+     * 删掉从输出端走不到的整条死支，而不只是读图节点。
      *
-     * ComfyUI validates and executes only what an output can reach, so an unused keyframe loader
-     * is inert — but it still carries whatever filename the template author had, and re-wiring it
-     * later turns that into a `/prompt` failure. Pruning is narrower than dropping every orphan:
-     * a save/preview branch the user added is left alone, because removing it would silently
-     * change what their workflow produces.
+     * 以前这里只删 `IMAGE_SOURCES`，理由是「输出走不到的节点 ComfyUI 不会校验也不会执行」。前半句
+     * 是错的：`execution.validate_prompt` 逐条遍历 prompt 里的每个节点，一个断线就整份退回 400，
+     * 与可达性无关。于是 T2V 删掉首帧加载器之后，下游 `ImageResizeKJv2.image`、`MiniMaxH3AddGuide.image`
+     * 依然指着那个已经不在图里的 id，提交必挂。整支删掉才是唯一不会留断线的做法。
      */
-    private fun pruneUnreachable(n: JSONObject, outputId: String) {
-        if (!n.has(outputId)) return
-        val reachable = mutableSetOf(outputId)
-        val queue = ArrayDeque<String>().apply { add(outputId) }
+    private fun pruneUnreachable(n: JSONObject, outputIds: Set<String>) {
+        val reachable = mutableSetOf<String>()
+        val queue = ArrayDeque<String>()
+        outputIds.filter { n.has(it) }.forEach { if (reachable.add(it)) queue.add(it) }
+        if (reachable.isEmpty()) return
         while (queue.isNotEmpty()) {
             val inputs = n.optJSONObject(queue.removeFirst())?.optJSONObject("inputs") ?: continue
             inputs.keys().asSequence().forEach { key ->
                 val link = inputs.opt(key) as? JSONArray ?: return@forEach
                 val next = link.optString(0, "")
-                if (next.isNotEmpty() && reachable.add(next) && n.has(next)) queue.add(next)
+                if (next.isNotEmpty() && n.has(next) && reachable.add(next)) queue.add(next)
             }
         }
         // A broken output id would otherwise be treated as "nothing is reachable".
         if (reachable.size < 2) return
         n.keys().asSequence().toList().forEach { id ->
-            if (id in reachable) return@forEach
-            val cls = n.optJSONObject(id)?.optString("class_type").orEmpty()
-            if (cls in IMAGE_SOURCES) n.remove(id)
+            if (id !in reachable) n.remove(id)
         }
+    }
+
+    /**
+     * 摘掉 [ids] 这些节点，并把下游接回它们各自的上游同一槽。
+     *
+     * 拿 LoRA 来说：链式写法很常见（`A → B → 采样器`），只按一层接会把下游接到另一个也要被摘掉的
+     * 节点上，所以这里按 key 递归上溯，跳过同批被摘的节点，直到接上一个留下来的。
+     * 输出槽 0 是 model、槽 1 是 clip（`LoraLoader` 两个都有，`LoraLoaderModelOnly` 只有 model）。
+     */
+    private fun bypassNodes(n: JSONObject, ids: List<String>) {
+        val doomed = ids.toSet()
+
+        /** 顺 [key] 上溯到第一个不摘的节点；中途全是同批要摘的节点就一路往上追。 */
+        fun upstream(nodeId: String, key: String, seen: MutableSet<String>): Pair<String, Int>? {
+            val link = n.optJSONObject(nodeId)?.optJSONObject("inputs")?.opt(key) as? JSONArray ?: return null
+            val src = link.optString(0)
+            if (src.isEmpty() || !n.has(src)) return null
+            val slot = link.optInt(1, 0)
+            if (src !in doomed) return src to slot
+            if (!seen.add(src)) return null
+            return upstream(src, if (slot == 1) "clip" else "model", seen)
+        }
+
+        val modelSlot = ids.associateWith { upstream(it, "model", mutableSetOf()) }
+        val clipSlot = ids.associateWith { upstream(it, "clip", mutableSetOf()) }
+        // 找不到落点的就留着别摘：摘了没人接，下游会指向一个不在图里的 id，比留着更糟。
+        val removable = ids.filter { modelSlot[it] != null || clipSlot[it] != null }.toSet()
+        if (removable.isEmpty()) return
+
+        for (id in removable) {
+            val model = modelSlot[id]
+            val clip = clipSlot[id]
+            for (other in n.keys().asSequence().toList()) {
+                if (other in removable) continue
+                val inputs = n.optJSONObject(other)?.optJSONObject("inputs") ?: continue
+                for (key in inputs.keys().asSequence().toList()) {
+                    val link = inputs.opt(key) as? JSONArray ?: continue
+                    if (link.optString(0) != id) continue
+                    val slot = link.optInt(1, 0)
+                    val target = (if (slot == 1) (clip ?: model) else (model ?: clip)) ?: continue
+                    inputs.put(key, JSONArray().put(target.first).put(target.second))
+                }
+            }
+        }
+        removable.forEach { n.remove(it) }
     }
 
     /**
@@ -1110,7 +1395,9 @@ object H3Plan {
      * @return number of inserted nodes, or null when the model chain tail cannot be located.
      */
     private fun injectExtraLoras(n: JSONObject, spec: Spec, chain: List<LoraAdd>): Int? {
-        val own = (listOfNotNull(spec.unet?.nodeId) + spec.loras.map { it.id.substringBefore('/') }).distinct()
+        // 只认图里还在的：关掉的 LoRA 已经摘掉了，再按 spec 找尾节点会选到一个不存在的 id。
+        val own = (listOfNotNull(spec.unet?.nodeId) + spec.loras.map { it.id.substringBefore('/') })
+            .distinct().filter { n.has(it) }
         if (own.isEmpty()) return null
         // Tail = a loader nothing else in the chain consumes.
         val fedBy = own.associateWith { id ->
@@ -1203,12 +1490,44 @@ object H3Plan {
     }
 
     /**
+     * 把 [filename] 写进真正读这张文件的 LoadImage。
+     *
+     * 图的上游未必直接是 LoadImage：ErosMax 二采模板在 LoadImage 与引导节点之间夹了一颗
+     * `ImageResizeKJv2`（「起始图按最终尺寸裁切」）。往中间那颗写字符串，等于把它的 `image`
+     * 连线换成文件名，服务端在 `B, H, W, C = image.shape` 上抛
+     * `AttributeError: 'str' object has no attribute 'shape'`；被顶掉连线的 LoadImage 也会
+     * 因为不可达被剪掉，整张图查不出断链，提交前检查照样放行。
+     *
+     * 所以顺 IMAGE 连线往上找那颗读文件的节点再写；一路找不到就原样不动，宁可让模板的样例图
+     * 留在原地，也不把名字塞进计算节点。
+     */
+    private fun writeFrame(n: JSONObject, sourceId: String?, filename: String) {
+        var id = sourceId
+        val seen = mutableSetOf<String>()
+        while (id != null && seen.add(id)) {
+            val node = n.optJSONObject(id) ?: return
+            val ins = node.optJSONObject("inputs") ?: return
+            if (node.optString("class_type") == "LoadImage") {
+                ins.put("image", filename)
+                activate(node)
+                return
+            }
+            id = (ins.opt("image") as? JSONArray)?.optString(0)?.takeIf { it.isNotEmpty() }
+        }
+    }
+
+    /**
      * For H3 Turbo Guide workflows (where guides are chained via MiniMaxH3AddGuide rather than
      * first_frame/last_frame sockets on the core node):
-     * - T2V (neither frame): bypass both guides so guiders connect directly to core ["151:11", 0].
-     * - I2V (first only): set node 9's image, bypass tail guide so guiders connect to 181/182.
-     * - FL2V (both): set node 9 and node 190, keep full chain.
-     * - Tail only: set node 190, bypass head guide so 192/193 connect to ["151:11", 0].
+     * - T2V (neither frame): bypass both guides so guiders connect straight to the core's
+     *   conditioning, and drop the reference sockets the guides were fed from.
+     * - I2V (first only): write the picked starting image, bypass the tail guides so the guiders
+     *   read the head guides.
+     * - FL2V (both): write the starting image and the ending image, keep the full chain.
+     * - Tail only: write the ending image, bypass the head guides.
+     *
+     * 每一处写图都走 [writeFrame]：引导节点的上游可能是 `ImageResizeKJv2` 这类处理节点，
+     * 直接往它身上写文件名会把连线换成字符串，服务端随即在 `image.shape` 上崩。
      */
     private fun wireTurboGuides(n: JSONObject, coreId: String, first: String?, last: String?, notes: MutableList<H3Message>) {
         val guideIds = n.keys().asSequence().filter { n.optJSONObject(it)?.optString("class_type") == "MiniMaxH3AddGuide" }.toList()
@@ -1216,10 +1535,12 @@ object H3Plan {
 
         val core = n.optJSONObject(coreId)?.optJSONObject("inputs")
 
-        /** ref_images 那条连线指向的 LoadImage。不写死节点号：换一版模板就失效，且是静默失效。 */
-        fun loaderOf(input: String): String? =
-            (core?.opt(input) as? JSONArray)?.optString(0)
-                ?.takeIf { n.optJSONObject(it)?.optString("class_type") == "LoadImage" }
+        /** ref_images 那条连线指向的节点。不写死节点号：换一版模板就失效，且是静默失效。 */
+        fun refSource(input: String): String? = (core?.opt(input) as? JSONArray)?.optString(0)
+
+        /** 引导节点这张图的上游节点。 */
+        fun guideSource(guideId: String): String? =
+            (n.optJSONObject(guideId)?.optJSONObject("inputs")?.opt("image") as? JSONArray)?.optString(0)
 
         // Identify head guides (frame_idx == 0) and tail guides (frame_idx == -1)
         val headGuides = guideIds.filter { n.optJSONObject(it)?.optJSONObject("inputs")?.optInt("frame_idx", 999) == 0 }
@@ -1243,11 +1564,8 @@ object H3Plan {
             }
             // 2. Head only: first frame provided, no tail frame
             first != null && last == null -> {
-                headGuides.forEach { hId ->
-                    val imgLoader = (n.optJSONObject(hId)?.optJSONObject("inputs")?.opt("image") as? JSONArray)?.optString(0)
-                    imgLoader?.let { n.optJSONObject(it)?.optJSONObject("inputs")?.put("image", first) }
-                }
-                loaderOf("ref_images.ref_image_0")?.let { n.optJSONObject(it)?.optJSONObject("inputs")?.put("image", first) }
+                headGuides.forEach { writeFrame(n, guideSource(it), first) }
+                writeFrame(n, refSource("ref_images.ref_image_0"), first)
 
                 // Bypass tail guides: connect guiders to head guides (181 for 151:29, 182 for 151:32)
                 guiders.forEach { gId ->
@@ -1267,28 +1585,21 @@ object H3Plan {
             }
             // 3. Both frames provided
             first != null && last != null -> {
-                headGuides.forEach { hId ->
-                    val imgLoader = (n.optJSONObject(hId)?.optJSONObject("inputs")?.opt("image") as? JSONArray)?.optString(0)
-                    imgLoader?.let { n.optJSONObject(it)?.optJSONObject("inputs")?.put("image", first) }
-                }
-                loaderOf("ref_images.ref_image_0")?.let { n.optJSONObject(it)?.optJSONObject("inputs")?.put("image", first) }
+                headGuides.forEach { writeFrame(n, guideSource(it), first) }
+                writeFrame(n, refSource("ref_images.ref_image_0"), first)
 
-                tailGuides.forEach { tId ->
-                    val imgLoader = (n.optJSONObject(tId)?.optJSONObject("inputs")?.opt("image") as? JSONArray)?.optString(0)
-                    imgLoader?.let { n.optJSONObject(it)?.optJSONObject("inputs")?.put("image", last) }
-                }
-                loaderOf("ref_images.ref_image_1")?.let { n.optJSONObject(it)?.optJSONObject("inputs")?.put("image", last) }
+                tailGuides.forEach { writeFrame(n, guideSource(it), last) }
+                writeFrame(n, refSource("ref_images.ref_image_1"), last)
                 notes.add(H3Message(R.string.plan_note_turbo_both))
             }
             // 4. Tail only: no first frame, only tail frame
             first == null && last != null -> {
                 tailGuides.forEach { tId ->
-                    val imgLoader = (n.optJSONObject(tId)?.optJSONObject("inputs")?.opt("image") as? JSONArray)?.optString(0)
-                    imgLoader?.let { n.optJSONObject(it)?.optJSONObject("inputs")?.put("image", last) }
+                    writeFrame(n, guideSource(tId), last)
                     // Bypass head guide: connect tail guide directly to core
                     n.optJSONObject(tId)?.optJSONObject("inputs")?.put("positive", JSONArray().put(coreId).put(0))
                 }
-                loaderOf("ref_images.ref_image_1")?.let { n.optJSONObject(it)?.optJSONObject("inputs")?.put("image", last) }
+                writeFrame(n, refSource("ref_images.ref_image_1"), last)
                 core?.remove("ref_images.ref_image_0")
                 notes.add(H3Message(R.string.plan_note_turbo_last_only))
             }

@@ -97,6 +97,7 @@ import sh.hnet.comfychair.ui.components.H3LabeledTextBox
 import sh.hnet.comfychair.ui.components.H3PanelTile
 import sh.hnet.comfychair.ui.components.PromptBox
 import sh.hnet.comfychair.ui.components.H3SettingGroup
+import sh.hnet.comfychair.ui.components.H3SwitchRow
 import sh.hnet.comfychair.ui.components.H3TextBox
 import sh.hnet.comfychair.workflow.H3Plan
 import sh.hnet.comfychair.workflow.H3Resolution
@@ -134,6 +135,9 @@ private data class H3TurboKeys(
     val rtx: String, val frameGen: String
 ) {
     val complete get() = listOf(skip, mp, steps, rtx).all { it.isNotEmpty() }
+    /** Every cell the second-pass card already owns, so the acceleration board can skip them. */
+    val allKeys: Set<String>
+        get() = listOf(skip, mp, steps, denoise, rtx, frameGen).filter { it.isNotEmpty() }.toSet()
     companion object {
         fun from(spec: H3Plan.Spec): H3TurboKeys {
             fun key(label: Int) = spec.extras.filter { it.labelRes == label }.singleOrNull()?.key.orEmpty()
@@ -1203,7 +1207,14 @@ fun BurstProjectEditorScreen(
                         } else emptySet()
                     }
                     val visibleExtras = remember(spec, turboKeysSet) {
-                        spec?.extras?.filter { !it.hidden && it.input !in H3Seed.INPUTS && it.key !in turboKeysSet }.orEmpty()
+                        spec?.extras?.filter {
+                            !it.hidden && !it.accel && it.input !in H3Seed.INPUTS && it.key !in turboKeysSet
+                        }.orEmpty()
+                    }
+                    // 加速板：模板自己决定放几项（ErosMax 走稀疏注意力，旧 Turbo 走块缓存），
+                    // 二采卡片已经占着的格子不再列一遍。
+                    val accelExtras = remember(spec, turboKeysSet) {
+                        spec?.extras?.filter { it.accel && !it.hidden && it.key !in turboKeysSet }.orEmpty()
                     }
                     if (!showAdvanced) {
                         Text(
@@ -1242,6 +1253,103 @@ fun BurstProjectEditorScreen(
                             )
                         }
 
+                        if (spec.otherModels.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            H3SettingGroup(stringResource(R.string.h3_group_other_models)) {
+                                Text(
+                                    stringResource(R.string.h3_other_models_auto),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                spec.otherModels.forEach { ref ->
+                                    val opts = remember(ref.key, models.nodeDefinitionsRevision) {
+                                        ConnectionManager.nodeTypeRegistry
+                                            .getOptionsForNodeInput(ref.nodeClass, ref.input)
+                                            .ifEmpty {
+                                                if (ref.input == "model_name") models.latentUpscaleModels
+                                                else emptyList()
+                                            }
+                                    }
+                                    Text(
+                                        ref.nodeClass,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    ExtraModelField(
+                                        label = stringResource(R.string.h3_field_other_model),
+                                        ref = ref,
+                                        value = { r -> extraText(r.key, r.value) },
+                                        options = opts,
+                                        onValueChange = { key, v -> setExtra(key, v) }
+                                    )
+                                }
+                            }
+                        }
+
+                        if (accelExtras.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            H3SettingGroup(stringResource(R.string.h3_group_accel)) {
+                                // 开关自己一行，其余两列。挤在网格里时长标签会和下拉框抢位置。
+                                accelExtras.filter { it.isSwitch }.forEach { extra ->
+                                    ExtraSwitchRow(extra, extraText(extra.key, extra.value.toString()), { k, v -> setExtra(k, v) })
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                                accelExtras.filterNot { it.isSwitch }.chunked(2).forEach { pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        pair.forEach { extra ->
+                                            val label = if (extra.labelRes != 0) stringResource(extra.labelRes) else extra.label
+                                            val options = remember(extra.key, models.nodeDefinitionsRevision) {
+                                                ConnectionManager.nodeTypeRegistry
+                                                    .getInputDefinition(extra.nodeClass, extra.input)?.options.orEmpty()
+                                            }
+                                            val raw = extraText(extra.key, extra.value.toString())
+                                            if (options.isNotEmpty()) {
+                                                H3LabeledChoice(
+                                                    label = label,
+                                                    selectedValue = raw,
+                                                    options = options,
+                                                    onValueChange = { setExtra(extra.key, it) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            } else {
+                                                H3LabeledTextBox(
+                                                    label = label,
+                                                    value = raw,
+                                                    onValueChange = { text ->
+                                                        setExtra(
+                                                            extra.key,
+                                                            if (isNumericValue(extra.value)) text.filter { c -> c.isDigit() || c == '.' || c == '-' }
+                                                            else text
+                                                        )
+                                                    },
+                                                    keyboardType = if (isNumericValue(extra.value)) KeyboardType.Number else KeyboardType.Text,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                                // 恢复默认＝把这一组在项目里存过的值删掉，提交时回落到模板自带值。
+                                TextButton(
+                                    onClick = {
+                                        markTouched(project.copy(extras = project.extras - accelExtras.map { it.key }.toSet()))
+                                        Toast.makeText(
+                                            context, context.getString(R.string.h3_accel_reset_done), Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                ) {
+                                    Text(stringResource(R.string.h3_accel_reset), fontSize = 12.sp)
+                                }
+                            }
+                        }
+
                         Spacer(Modifier.height(8.dp))
 
                         H3SettingGroup(stringResource(R.string.h3_group_sampling)) {
@@ -1252,7 +1360,11 @@ fun BurstProjectEditorScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            visibleExtras.chunked(2).forEach { pair ->
+                            visibleExtras.filter { it.isSwitch }.forEach { extra ->
+                                ExtraSwitchRow(extra, extraText(extra.key, extra.value.toString()), { k, v -> setExtra(k, v) })
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            visibleExtras.filterNot { it.isSwitch }.chunked(2).forEach { pair ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1265,26 +1377,7 @@ fun BurstProjectEditorScreen(
                                                 .getInputDefinition(extra.nodeClass, extra.input)?.options.orEmpty()
                                         }
                                         val raw = extraText(extra.key, extra.value.toString())
-                                        if (extra.isSwitch) {
-                                            Row(
-                                                modifier = Modifier.weight(1f).height(42.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.weight(1f),
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Switch(
-                                                    checked = raw.toBooleanStrictOrNull()
-                                                        ?: (extra.value as? Boolean ?: false),
-                                                    onCheckedChange = { setExtra(extra.key, it.toString()) }
-                                                )
-                                            }
-                                        } else if (options.isNotEmpty()) {
+                                        if (options.isNotEmpty()) {
                                             H3LabeledChoice(
                                                 label = label,
                                                 selectedValue = raw,
@@ -1552,6 +1645,24 @@ private fun renumber(segments: List<BurstSegment>): List<BurstSegment> =
 
 private fun isNumericValue(value: Any): Boolean =
     value is Number || (value as? String)?.toDoubleOrNull() != null
+
+/**
+ * 项目里存的开关值按字符串走，没存过就回落到模板自带值。
+ * 与主屏同一套整行样式，两边开关不能长成两副样子。
+ */
+@Composable
+private fun ExtraSwitchRow(
+    extra: H3Plan.Extra,
+    raw: String,
+    setExtra: (String, String) -> Unit
+) {
+    H3SwitchRow(
+        label = if (extra.labelRes != 0) stringResource(extra.labelRes) else extra.label,
+        checked = raw.toBooleanStrictOrNull() ?: (extra.value as? Boolean ?: false),
+        onCheckedChange = { setExtra(extra.key, it.toString()) },
+        hint = extra.hintRes.takeIf { it != 0 }?.let { stringResource(it) }
+    )
+}
 
 @Composable
 private fun LoraRow(

@@ -349,11 +349,11 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 
 | | |
 | :--- | :--- |
-| Version | 0.9.8.8382.655-h3 (version code 522) |
+| Version | 0.9.8.8382.656-h3 (version code 523) |
 | Platform | Android 13 (API 33) and newer |
 | Package | `com.comfychair.h3` |
 | Base | [ComfyChair](https://github.com/legal-hkr/comfychair) (GPL-3.0) |
-| Bundled workflows | 4 H3 templates: text, image, first-and-last frame, reference to video, two of them two-pass Turbo |
+| Bundled workflows | 6 H3 templates: text, image, first-and-last frame, reference to video, two two-pass Turbo and two ErosMax two-pass |
 | Tag library | 39 categories, 2625 words; SFW 41 categories, 1518 words |
 | Story library | 4 cast sizes, 4 four-act templates; 1404 NSFW words, 1598 SFW words |
 | Content rating | SFW and NSFW libraries side by side; the NSFW switch controls which one is drawn, and turning it off keeps everything SFW |
@@ -362,8 +362,8 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 
 The last two releases:
 
+- **0.9.8.8382.656 (vc 523)**: two new ErosMax two-pass templates (reference to video, first and last frame); built-in workflows no longer preselect a LoRA file and the two 4-step templates default to 8 steps; a restore action at the bottom of the page brings back the built-in parameters while leaving the prompt and media alone; fixed an ImageResizeKJv2 error when a frame was picked in the frame workflows
 - **0.9.8.8382.655 (vc 522)**: added LoRA trigger words support, automatically prepending to prompt start; trigger multi-select chips and long-press copy; merged H3 import options; expanded built-in reference template to 9 slots
-- **0.9.8.8382.653 (vc 521)**: the photo-real style is renamed to 真人写实 (live-action realism) across the tag library, the story library and the prompt rules; more reference images could be added than the workflow can actually submit, with the limit only reported at submit time
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 

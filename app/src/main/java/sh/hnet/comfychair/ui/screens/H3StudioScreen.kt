@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.widget.Toast
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -101,6 +102,7 @@ import sh.hnet.comfychair.ui.components.H3ParamChip
 import sh.hnet.comfychair.ui.components.H3SamplingPreviewState
 import sh.hnet.comfychair.ui.components.H3SamplingPreviewStrip
 import sh.hnet.comfychair.ui.components.H3SeedField
+import sh.hnet.comfychair.ui.components.H3SwitchRow
 import sh.hnet.comfychair.ComfyUIClient
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.connection.WebSocketMessage
@@ -259,8 +261,9 @@ fun H3StudioContent(
     var pendingRunId by remember { mutableStateOf<String?>(null) }
 
     var message by remember { mutableStateOf("") }
-    var showDeclareHelp by remember { mutableStateOf(false) }
-    var showRelayHelp by remember { mutableStateOf(false) }
+        var showDeclareHelp by remember { mutableStateOf(false) }
+        var showRelayHelp by remember { mutableStateOf(false) }
+        var showRestoreDefaults by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     // 折叠状态是界面状态，不写进草稿、也不进预设。用 rememberSaveable 配
     // H3WorkspaceScreen 的 SaveableStateHolder，切页签或换工作流回来才各记各的。
@@ -1649,8 +1652,12 @@ fun H3StudioContent(
 
             // 4. 模型
             item {
+                // 空槽（模板没预选文件、用户也没选）不算「已启用」。
                 val loraOn = spec.loras.count { slot ->
-                    draft.loras[slot.id]?.enabled ?: slot.enabled
+                    val state = draft.loras[slot.id]
+                    val enabled = state?.enabled ?: slot.enabled
+                    val file = state?.file?.takeIf { it.isNotBlank() } ?: slot.file
+                    enabled && file.isNotBlank()
                 }
                 H3Card(
                     stringResource(R.string.h3_section_models),
@@ -1696,9 +1703,10 @@ fun H3StudioContent(
                                         )
                                     }
                                     Spacer(Modifier.height(4.dp))
-                                    H3ModelChoiceBox(
-                                        label = stringResource(R.string.h3_lora_file),
-                                        selectedValue = state.file,
+                                     H3ModelChoiceBox(
+                                         label = stringResource(R.string.h3_lora_file),
+                                         placeholder = stringResource(R.string.label_not_chosen),
+                                         selectedValue = state.file,
                                         options = models.loras,
                                          onValueChange = {
                                              update(draft.copy(loras = draft.loras + (slot.id to state.copy(file = it))))
@@ -1738,9 +1746,10 @@ fun H3StudioContent(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Box(Modifier.weight(1f)) {
-                                            H3ModelChoiceBox(
-                                                label = stringResource(R.string.h3_extra_lora_n, index + 1),
-                                                selectedValue = entry.name,
+                                             H3ModelChoiceBox(
+                                                 label = stringResource(R.string.h3_extra_lora_n, index + 1),
+                                                 placeholder = stringResource(R.string.label_not_chosen),
+                                                 selectedValue = entry.name,
                                                 options = models.loras,
                                                 onValueChange = { chosen ->
                                                     val list = draft.extraLoras.toMutableList()
@@ -1808,7 +1817,14 @@ fun H3StudioContent(
             // 6. 高级
             item {
                 // 摘要只报能可靠解析到的项：采样器与一采调度有就报，缺一个就只报字段数。
-                val visibleExtras = spec.extras.filter { !it.hidden && it.input !in H3Seed.INPUTS }
+                // 加速板的项自成一组，不在普通高级设置里重复出现，摘要里也只报普通项。
+                // 超分倍率与插帧倍数在二采卡片上已经有专属控件，这里再列一遍就是两份数字打架。
+                val accelExtras = spec.extras.filter {
+                    it.accel && !it.hidden && it.key !in turboKeys.allKeys
+                }
+                val visibleExtras = spec.extras.filter {
+                    !it.hidden && !it.accel && it.input !in H3Seed.INPUTS
+                }
                 val samplerRef = visibleExtras.firstOrNull { it.input == "sampler_name" }
                 val schedulerRef = visibleExtras.firstOrNull { it.labelRes == R.string.h3_field_first_scheduler }
                     ?: visibleExtras.firstOrNull { it.input == "scheduler" }
@@ -1832,6 +1848,56 @@ fun H3StudioContent(
                                 models.clips.ifEmpty { models.textEncoders }, !busy) { update(it) }
                             H3ModelDropdown(stringResource(R.string.h3_video_vae), spec.videoVae, draft, models.vaes, !busy) { update(it) }
                             H3ModelDropdown(stringResource(R.string.h3_audio_vae), spec.audioVae, draft, models.vaes, !busy) { update(it) }
+                        }
+
+                        // B. 其他模型配置：工作流里除 UNET/CLIP/双 VAE 之外的模型格（目前是 latent 放大
+                        // 模型）。按节点类名识别，换一版模板或换成 MinimaxH3LatentUpscalerNode2D 都自动出现。
+                        if (spec.otherModels.isNotEmpty()) {
+                            H3Group(stringResource(R.string.h3_group_other_models)) {
+                                Text(
+                                    stringResource(R.string.h3_other_models_auto),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                spec.otherModels.forEach { ref ->
+                                    val opts = ConnectionManager.nodeTypeRegistry
+                                        .getOptionsForNodeInput(ref.nodeClass, ref.input)
+                                        .ifEmpty { if (ref.input == "model_name") models.latentUpscaleModels else emptyList() }
+                                    Text(
+                                        ref.nodeClass,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    H3ModelDropdown(
+                                        stringResource(R.string.h3_field_other_model), ref, draft, opts, !busy
+                                    ) { update(it) }
+                                }
+                            }
+                        }
+
+                        // C. 加速参数：这块由模板自己决定放几项 —— ErosMax 走稀疏注意力那条线，
+                        // 旧 Turbo 走块缓存那条线，两边都是 10 项，不存在空占位。「恢复默认」是把
+                        // 覆盖值清掉，提交时回落到模板自带的值，不是把数字抄一遍。
+                        if (accelExtras.isNotEmpty()) {
+                            H3Group(stringResource(R.string.h3_group_accel)) {
+                                val accelOptions = remember(models.nodeDefinitionsRevision, accelExtras) {
+                                    accelExtras.associate {
+                                        it.key to (ConnectionManager.nodeTypeRegistry
+                                            .getInputDefinition(it.nodeClass, it.input)?.options.orEmpty())
+                                    }
+                                }
+                                H3AdvancedGrid(accelExtras, accelOptions, draft, !busy, ::update)
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        update(draft.copy(extras = draft.extras - accelExtras.map { it.key }.toSet()))
+                                        Toast.makeText(
+                                            context, context.getString(R.string.h3_accel_reset_done), Toast.LENGTH_SHORT
+                                        ).show()
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                ) { Text(stringResource(R.string.h3_accel_reset), style = MaterialTheme.typography.labelSmall) }
+                            }
                         }
 
                         // C. 采样与优化：字段全部来自 spec.extras，两列排，不再一项一行。
@@ -1966,6 +2032,31 @@ fun H3StudioContent(
                         Text(it.format(context), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error)
                     }
+                }
+            }
+
+            // 7. 恢复内置默认参数：只管当前页签这份工作流的参数，提示词与素材原样留着。
+            // 放在最底下一格：它是收尾动作，塞进高级设置里反而会被当成又一项设置。
+            item {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { showRestoreDefaults = true }
+                    ) {
+                        Text(
+                            stringResource(R.string.h3_restore_workflow_defaults),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.h3_restore_workflow_defaults_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
@@ -2352,6 +2443,25 @@ fun H3StudioContent(
             }
         )
 
+        // 恢复默认会一次改掉一屏参数，点错很难手工撤回，所以先问一句。
+        if (showRestoreDefaults) AlertDialog(
+            onDismissRequest = { showRestoreDefaults = false },
+            title = { Text(stringResource(R.string.h3_restore_workflow_defaults)) },
+            text = { Text(stringResource(R.string.h3_restore_workflow_defaults_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    update(H3DraftDefaults.restoreParams(spec, draft))
+                    showRestoreDefaults = false
+                    message = context.getString(R.string.h3_restore_workflow_defaults_done)
+                }) { Text(stringResource(R.string.button_restore_defaults)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreDefaults = false }) {
+                    Text(stringResource(R.string.button_cancel))
+                }
+            }
+        )
+
         // 采样预览 sits directly on top of the bar: whatever the page is scrolled to, the picture and
         // the 中止 button are within one thumb's reach of each other.
         H3SamplingPreviewStrip(
@@ -2722,9 +2832,9 @@ private fun typedValue(original: Any, text: String, seed: Boolean = false): Any?
 
 // ---------------------------------------------------------------- small parts
 
-private data class H3LoraDraft(val file: String, val strength: Double, val enabled: Boolean)
+internal data class H3LoraDraft(val file: String, val strength: Double, val enabled: Boolean)
 
-private data class H3Draft(
+internal data class H3Draft(
     val prompt: String = "",
     val ratio: String = "16:9",
     val mp: String = "0.5",
@@ -2759,7 +2869,7 @@ private data class H3Draft(
     val continuationFlag: Boolean = false
 )
 
-private data class H3LoraAdd(val name: String = "", val strength: String = "1.0")
+internal data class H3LoraAdd(val name: String = "", val strength: String = "1.0")
 
 /**
  * Turn the failing node's class into the card the user would go and change. The raw class name is
@@ -2792,6 +2902,9 @@ private data class H3TurboKeys(
     val rtx: String, val frameGen: String
 ) {
     val complete get() = listOf(skip, mp, steps, rtx).all { it.isNotEmpty() }
+    /** Every cell the second-pass card already owns, so the acceleration board can skip them. */
+    val allKeys: Set<String>
+        get() = listOf(skip, mp, steps, denoise, rtx, frameGen).filter { it.isNotEmpty() }.toSet()
     companion object {
         fun from(spec: H3Plan.Spec): H3TurboKeys {
             fun key(label: Int) = spec.extras.filter { it.labelRes == label }.singleOrNull()?.key.orEmpty()
@@ -3040,23 +3153,67 @@ private class H3PresetStore(context: android.content.Context) {
     }
 }
 
+/**
+ * 内置工作流的默认参数。
+ *
+ * 两个入口共用这一份口径：「这份工作流还没存过草稿」首次进入，以及「恢复内置默认参数」。
+ * 各写一遍的话，改模板时必然有一边走偏。
+ */
+internal object H3DraftDefaults {
+
+    /** 这份工作流「还没被改过」时的草稿：参数取模板自带值，额外 LoRA 槽补到两条空槽。 */
+    fun of(spec: H3Plan.Spec): H3Draft {
+        // 两格空 LoRA 槽：工作流自带的加载器少于两个时补到两个。空槽在提交前会被滤掉，
+        // 所以补槽只是给一个能填的位置，不是凭空多出两个 LoRA 节点。
+        val slots = (2 - spec.loras.size).coerceIn(0, H3Plan.LoraAdd.MAX_ENTRIES)
+        return H3Draft(
+            prompt = spec.prompt?.value.orEmpty(),
+            ratio = spec.resolution?.aspectRatio?.substringBefore('(')?.trim() ?: "16:9",
+            mp = (spec.resolution?.megapixels ?: 0.5).toString(),
+            seconds = spec.duration?.seconds?.let { fmt(it) } ?: "6",
+            steps = spec.steps?.steps?.toString() ?: "",
+            extraLoras = List(slots) { H3LoraAdd() }
+        )
+    }
+
+    /**
+     * 只把参数恢复成内置默认：比例、像素、时长、步数、对齐倍数、精确尺寸、高级设置（模型与 LoRA
+     * 选择、加速参数、种子都在 extras 里）与额外 LoRA 槽。
+     *
+     * 提示词和素材一概不动 —— 参考图、首尾帧、视频、音频、素材槽的启停、续段声明都留在原样，
+     * 「恢复参数」不该顺手清掉用户挑好的图。
+     */
+    fun restoreParams(spec: H3Plan.Spec, current: H3Draft): H3Draft {
+        val d = of(spec)
+        return current.copy(
+            ratio = d.ratio,
+            mp = d.mp,
+            seconds = d.seconds,
+            steps = d.steps,
+            customW = "",
+            customH = "",
+            mpOutOfRange = false,
+            multiple = d.multiple,
+            unet = d.unet,
+            loras = d.loras,
+            extras = d.extras,
+            extraLoras = d.extraLoras
+        )
+    }
+
+    fun fmt(v: Double): String =
+        if (v == Math.floor(v)) v.toInt().toString() else v.toString()
+}
+
 /** Per workflow + mode draft, so a mode switch restores exactly what the user had. */
 private class H3DraftStore(context: android.content.Context) {
     private val prefs = context.applicationContext.getSharedPreferences("h3_studio_draft", android.content.Context.MODE_PRIVATE)
 
     fun load(workflowId: String, area: H3Plan.Area, spec: H3Plan.Spec): H3Draft {
-        val defaults = H3Draft(
-            prompt = spec.prompt?.value.orEmpty(),
-            ratio = spec.resolution?.aspectRatio?.substringBefore('(')?.trim() ?: "16:9",
-            mp = (spec.resolution?.megapixels ?: 0.5).toString(),
-            seconds = spec.duration?.seconds?.let { fmt(it) } ?: "6",
-            steps = spec.steps?.steps?.toString() ?: ""
-        )
-        val empty = defaults.copy(
-            refs = List(spec.refIndices.size) { "" }
-        )
+        val defaults = H3DraftDefaults.of(spec)
+        val empty = defaults.copy(refs = List(spec.refIndices.size) { "" })
         val raw = prefs.getString("$workflowId|${area.name}", null) ?: return empty
-        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return defaults
+        val o = runCatching { JSONObject(raw) }.getOrNull() ?: return empty
         val refs = mutableListOf<String>()
         o.optJSONArray("refs")?.let { arr -> for (i in 0 until arr.length()) refs.add(arr.optString(i)) }
         if (area == H3Plan.Area.R2V && refs.isEmpty()) {
@@ -3071,7 +3228,7 @@ private class H3DraftStore(context: android.content.Context) {
         }
         val extras = mutableMapOf<String, String>()
         o.optJSONObject("extras")?.let { obj -> obj.keys().forEach { extras[it] = obj.optString(it) } }
-        return H3Draft(
+        val loaded = H3Draft(
             prompt = o.optString("prompt", defaults.prompt),
             ratio = o.optString("ratio", defaults.ratio),
             mp = o.optString("mp", defaults.mp),
@@ -3105,9 +3262,11 @@ private class H3DraftStore(context: android.content.Context) {
             }.orEmpty(),
             continuation = o.optString("continuation", ""),
             continuationInject = o.optBoolean("continuationInject", true),
-            continuationOwner = o.optInt("continuationOwner", H3Continuation.NONE),
-            continuationFlag = o.optBoolean("continuationFlag", false)
-        )
+             continuationOwner = o.optInt("continuationOwner", H3Continuation.NONE),
+             continuationFlag = o.optBoolean("continuationFlag", false)
+          )
+        // 老草稿可能一个额外 LoRA 槽都没存：补到模板该有的条数，别让用户回来时少两格。
+        return if (loaded.extraLoras.isEmpty()) loaded.copy(extraLoras = defaults.extraLoras) else loaded
     }
 
     private fun encode(draft: H3Draft): String {
@@ -3148,9 +3307,6 @@ private class H3DraftStore(context: android.content.Context) {
     /** Synchronous durable save for continuation checkpoints; call from Dispatchers.IO. */
     fun saveDurable(workflowId: String, area: H3Plan.Area, draft: H3Draft): Boolean =
         prefs.edit().putString("$workflowId|${area.name}", encode(draft)).commit()
-
-    private fun fmt(v: Double): String =
-        if (v == Math.floor(v)) v.toInt().toString() else v.toString()
 }
 
 @Composable
@@ -3327,7 +3483,21 @@ private fun H3AdvancedGrid(
     enabled: Boolean,
     onDraft: (H3Draft) -> Unit
 ) {
-    items.chunked(2).forEach { pair ->
+    // 开关单独占一整行，其余照旧两列。开关要带一行说明，网格里塞不下。
+    val fields = items.filterNot { it.isSwitch }
+    items.filter { it.isSwitch }.forEach { extra ->
+        H3SwitchRow(
+            label = if (extra.labelRes != 0) stringResource(extra.labelRes) else extra.label,
+            checked = (draft.extras[extra.key] ?: extra.value.toString()).equals("true", ignoreCase = true),
+            onCheckedChange = {
+                onDraft(draft.copy(extras = draft.extras + (extra.key to it.toString())))
+            },
+            hint = extra.hintRes.takeIf { it != 0 }?.let { stringResource(it) },
+            enabled = enabled
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+    fields.chunked(2).forEach { pair ->
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -3380,24 +3550,6 @@ private fun H3AdvancedCell(
                 onValueChange = write,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth()
-            )
-        }
-        extra.isSwitch -> Row(
-            modifier,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Switch(
-                checked = text.equals("true", ignoreCase = true),
-                onCheckedChange = { write(it.toString()) },
-                enabled = enabled
             )
         }
         else -> H3AdvancedField(
@@ -3624,7 +3776,9 @@ private fun H3ModelChoiceBox(
     options: List<String>,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    /** 空值时显示的文案；不传就照旧显示字段名。 */
+    placeholder: String? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
     val headline = remember(selectedValue) {
@@ -3653,7 +3807,7 @@ private fun H3ModelChoiceBox(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (headline.isNotBlank()) headline else label,
+                text = if (headline.isNotBlank()) headline else (placeholder ?: label),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (headline.isNotBlank()) MaterialTheme.colorScheme.onSurface
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),

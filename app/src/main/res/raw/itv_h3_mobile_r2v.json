@@ -192,7 +192,7 @@
     "975": {
       "class_type": "LoraLoaderModelOnly",
       "inputs": {
-        "lora_name": "H3\\4步加速-全模式可以用，推荐参考图生视频minimax_h3_fl2v_turbo_4step_v1.2_768p_comfyui_bf16.safetensors",
+        "lora_name": "",
         "strength_model": 1,
         "model": [
           "996",
@@ -377,7 +377,7 @@
           "981",
           0
         ],
-        "steps": 4
+        "steps": 8
       }
     },
     "125": {

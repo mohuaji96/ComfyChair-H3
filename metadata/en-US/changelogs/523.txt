@@ -1,0 +1,15 @@
+v0.9.8.8382.656-h3
+Updates:
+- ErosMax two-pass: reference, frames
+- Turbo two-pass: 9 ref slots, acceleration
+- Other model config: extra nodes
+- Acceleration group, one-tap reset
+- Free VRAM/cache after video, on
+- LoRA slots empty in built-in and burst
+- Burst gains both groups
+- 4-step templates now 8 steps
+- Restore built-in defaults, params only
+Fixes:
+- Submit rejected: web-only nodes, dead branches
+- A LoRA off or empty no longer loads
+- No ImageResizeKJv2 error on frame workflows

@@ -362,8 +362,12 @@ fun H3WorkspaceScreen(
                                     }
                                 }
                                 val subtitle = when {
-                                    entry.builtIn -> if (entry.name.contains("Turbo", ignoreCase = true)) stringResource(R.string.h3_builtin_turbo) else stringResource(R.string.h3_builtin)
-                                    else -> stringResource(R.string.h3_user_imported)
+                                    !entry.builtIn -> stringResource(R.string.h3_user_imported)
+                                    entry.name.contains("ErosMax", ignoreCase = true) ->
+                                        stringResource(R.string.h3_builtin_eros)
+                                    entry.name.contains("Turbo", ignoreCase = true) ->
+                                        stringResource(R.string.h3_builtin_turbo)
+                                    else -> stringResource(R.string.h3_builtin)
                                 }
                                 Text(
                                     subtitle,
