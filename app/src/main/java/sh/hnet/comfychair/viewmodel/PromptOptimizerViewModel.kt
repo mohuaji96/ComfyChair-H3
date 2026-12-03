@@ -39,8 +39,10 @@ class PromptOptimizerViewModel : ViewModel() {
         val error: String? = null,
         /** Raw response or transport detail, shown small under the error. */
         val errorDetail: String? = null,
-        /** The model's own one-line report of what it removed, already stripped of its prefix. */
+        /** One-line summary of the change report, for the history list. */
         val note: String = "",
+        /** The full report block, shown in its own box under the result. */
+        val detail: String = "",
         /** The endpoint refused the thinking flag and the call was repeated without it. */
         val thinkingRejected: Boolean = false
     ) {
@@ -320,7 +322,8 @@ class PromptOptimizerViewModel : ViewModel() {
                         running = true,
                         streaming = true,
                         elapsedMs = task.elapsedMs,
-                        result = stripPromptTags(task.partial),
+                        // A report that starts arriving mid-stream must not leak into the body.
+                        result = OptimizeHistoryStore.splitReport(stripPromptTags(task.partial)).body,
                         error = null,
                         errorDetail = null
                     )
@@ -335,6 +338,7 @@ class PromptOptimizerViewModel : ViewModel() {
                             running = false,
                             result = report.text,
                             note = report.note,
+                            detail = report.detail,
                             resultInput = inputForRun,
                             elapsedMs = report.elapsedMs,
                             promptTokens = report.promptTokens,

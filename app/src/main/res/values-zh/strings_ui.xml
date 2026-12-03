@@ -99,6 +99,16 @@
     <string name="opt_result">优化后</string>
     <string name="opt_notes">已调整：</string>
     <string name="opt_result_hint">可以直接改，比如删掉模型自己加的人或道具。</string>
+    <string name="opt_change_title">改动说明</string>
+    <string name="opt_change_empty">本次模型没有提供改动说明。若一直显示这句，先到「设置 › 提示词」确认生效的是内置模板。</string>
+    <string name="opt_change_no_section">当前模板没有改动说明段，模型不会写。内置模板都带这一段，可在「设置 › 提示词」里换用。</string>
+    <string name="opt_change_conflict">冲突</string>
+    <string name="opt_change_merge">合并</string>
+    <string name="opt_change_other">其他</string>
+    <string name="opt_change_more">等 %1$d 处</string>
+    <string name="opt_change_count_both">冲突 %1$d · 合并 %2$d</string>
+    <string name="opt_change_count_conflict">冲突 %1$d 处</string>
+    <string name="opt_change_count_merge">合并 %1$d 处</string>
     <string name="opt_again">再来一次</string>
     <string name="opt_apply">填入提示词</string>
     <string name="hist_title">优化历史</string>

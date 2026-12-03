@@ -99,6 +99,16 @@
     <string name="opt_result">Result</string>
     <string name="opt_notes">Adjusted: </string>
     <string name="opt_result_hint">Edit it freely, for example drop people or props the model added on its own.</string>
+    <string name="opt_change_title">Change report</string>
+    <string name="opt_change_empty">The model sent no change report this time. If this line keeps showing, check in Settings › Prompt that a built-in template is the active one.</string>
+    <string name="opt_change_no_section">The active template has no change report section, so the model is not asked for one. The built-in templates include it — switch to one in Settings › Prompt.</string>
+    <string name="opt_change_conflict">Dropped</string>
+    <string name="opt_change_merge">Merged</string>
+    <string name="opt_change_other">Other</string>
+    <string name="opt_change_more">%1$d more</string>
+    <string name="opt_change_count_both">%1$d dropped · %2$d merged</string>
+    <string name="opt_change_count_conflict">%1$d dropped</string>
+    <string name="opt_change_count_merge">%1$d merged</string>
     <string name="opt_again">Try again</string>
     <string name="opt_apply">Use as prompt</string>
     <string name="hist_title">Optimization history</string>

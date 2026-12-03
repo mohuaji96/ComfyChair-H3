@@ -50,6 +50,7 @@ import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.storage.OptimizeHistoryStore
 import sh.hnet.comfychair.storage.OptimizeRecord
+import sh.hnet.comfychair.storage.PromptTemplateStore
 import sh.hnet.comfychair.viewmodel.PromptOptimizerViewModel
 
 /**
@@ -81,19 +82,29 @@ fun PromptOptimizeSheet(
     var resultDraft by remember { mutableStateOf("") }
     var providerMenu by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
-    var noteDraft by remember { mutableStateOf("") }
+    var changeDraft by remember { mutableStateOf("") }
+    var templateHasReport by remember { mutableStateOf(true) }
     var historyRows by remember { mutableStateOf(emptyList<OptimizeRecord>()) }
 
     // Parsing up to a hundred records off the main thread: the sheet must open instantly.
     LaunchedEffect(Unit) {
         historyRows = withContext(Dispatchers.IO) { OptimizeHistoryStore.all(context) }
+        // A custom template saved before this feature has no report section, and the box must say
+        // so instead of silently looking like the model forgot.
+        templateHasReport = withContext(Dispatchers.IO) {
+            val body = runCatching { PromptTemplateStore.active(context).body }.getOrDefault("")
+            body.contains("CHANGE REPORT") || body.contains("[调整]")
+        }
     }
 
     LaunchedEffect(state.result) {
-        if (state.result.isNotBlank()) {
-            resultDraft = state.result
-            noteDraft = state.note
-        }
+        if (state.result.isNotBlank()) resultDraft = state.result
+    }
+
+    // Streaming keeps rewriting the body, so the detail needs a key of its own: on the final report
+    // the body is already complete and only this value moves. It also covers clearing the run.
+    LaunchedEffect(state.detail) {
+        changeDraft = state.detail
     }
 
     ModalBottomSheet(
@@ -301,14 +312,8 @@ fun PromptOptimizeSheet(
                         .fillMaxWidth()
                         .heightIn(min = 160.dp)
                 )
-                if (noteDraft.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        stringResource(R.string.opt_notes) + noteDraft,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                Spacer(Modifier.height(8.dp))
+                ChangeReportBox(detail = changeDraft, templateHasReport = templateHasReport)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     stringResource(R.string.opt_result_hint),
@@ -352,7 +357,8 @@ fun PromptOptimizeSheet(
             onPick = { record ->
                 input = record.input
                 resultDraft = record.output
-                noteDraft = record.note
+                // Records written before this feature carry no detail; the box says so plainly.
+                changeDraft = record.detail
                 historyOpen = false
             },
             onToggleFavorite = { id ->

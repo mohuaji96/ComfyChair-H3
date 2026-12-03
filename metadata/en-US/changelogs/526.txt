@@ -1,0 +1,10 @@
+v0.9.8.8382.658-h3
+Updates:
+- Change report box under the result, listing dropped conflicts and merges
+- At most 6 rows per kind, the rest fold into "N more"
+- Copy and apply still send only the prompt
+Fixes:
+- Templates asked for the prompt alone and a report at once, so it rarely appeared
+- A report after the prompt tag was dropped whole; split off first now
+- A fenced report was taken for the body, leaving the box empty
+- A merge row reading "none" counted as one; the box needed a reopen

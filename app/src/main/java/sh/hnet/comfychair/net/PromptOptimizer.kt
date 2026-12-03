@@ -26,7 +26,6 @@ object PromptOptimizer {
     private val JSON = "application/json; charset=utf-8".toMediaType()
     /** Enough room for a reasoning model to think and still emit "OK". */
     private const val TEST_MAX_TOKENS = 256
-    private val PROMPT_BLOCK = Regex("<prompt>([\\s\\S]*?)</prompt>", RegexOption.IGNORE_CASE)
     private val VERSION_RE = Regex("/v\\d+(?:beta|alpha|preview)?$", RegexOption.IGNORE_CASE)
 
     sealed class Outcome {
@@ -40,7 +39,15 @@ object PromptOptimizer {
             val promptTokens: Int = 0,
             val completionTokens: Int = 0,
             /** The endpoint refused the thinking flag, so the call was repeated without it. */
-            val thinkingRejected: Boolean = false
+            val thinkingRejected: Boolean = false,
+            /**
+             * The change report the model appended, already cut off the body.
+             *
+             * [PromptAnswer.split] separates it before unwrapping, because unwrapping
+             * `<prompt>…</prompt>` keeps only what sits inside the tags — a report written after
+             * the closing tag would be gone before anyone could read it.
+             */
+            val report: String = ""
         ) : Outcome()
         /**
          * [message] is safe to show and is finished by the screen, so it reads in the active
@@ -448,12 +455,6 @@ object PromptOptimizer {
      * Explains the common "HTTP 200 but no text" case: a reasoning model spent the whole
      * allowance thinking, or the relay returned a shape we can read but that carried no body.
      */
-    private fun lastFencedBlock(text: String): String? {
-        val matches = Regex("```[a-zA-Z]*\\n([\\s\\S]*?)```").findAll(text).toList()
-        if (matches.isEmpty()) return null
-        return matches.last().groupValues[1].trim().takeIf { it.isNotBlank() }
-    }
-
     private fun diagnoseEmpty(raw: String): LocalizedText? = try {
         val json = JSONObject(raw)
         val choice = json.optJSONArray("choices")?.optJSONObject(0)
@@ -609,9 +610,10 @@ object PromptOptimizer {
 
                 val elapsed = System.currentTimeMillis() - started
                 if (!sawEvent) return Outcome.Error(LocalizedText(R.string.poe_stream_unsupported))
-                val cleaned = cleanResult(collected.toString())
+                val split = PromptAnswer.split(collected.toString())
+                val cleaned = split.body
                 if (cleaned.isBlank()) return Outcome.Error(LocalizedText(R.string.poe_empty_result))
-                Outcome.Ok(cleaned, elapsed, promptTokens, completionTokens)
+                Outcome.Ok(cleaned, elapsed, promptTokens, completionTokens, report = split.report)
             }
         } catch (e: java.net.SocketTimeoutException) {
             Outcome.Error(
@@ -678,7 +680,8 @@ object PromptOptimizer {
                         diagnoseEmpty(raw) ?: LocalizedText(R.string.poe_unparsable),
                         raw
                     )
-                val cleaned = cleanResult(text)
+                val split = PromptAnswer.split(text)
+                val cleaned = split.body
                 if (cleaned.isBlank()) {
                     return Outcome.Error(
                         diagnoseEmpty(raw) ?: LocalizedText(R.string.poe_empty_result),
@@ -686,7 +689,10 @@ object PromptOptimizer {
                     )
                 }
                 val usage = runCatching { usageOf(JSONObject(raw)) }.getOrNull()
-                Outcome.Ok(cleaned, elapsed, usage?.first ?: 0, usage?.second ?: 0)
+                Outcome.Ok(
+                    cleaned, elapsed, usage?.first ?: 0, usage?.second ?: 0,
+                    report = split.report
+                )
             }
         } catch (e: java.net.SocketTimeoutException) {
             Outcome.Error(
@@ -701,27 +707,6 @@ object PromptOptimizer {
             DebugLogger.e(TAG, "Request failed: ${e.message}")
             Outcome.Error(LocalizedText(R.string.poe_request_failed, e.message ?: e.javaClass.simpleName))
         }
-    }
-
-    /** Drops the wrappers a chat model likes to add even when told not to. */
-    private fun cleanResult(text: String): String {
-        var value = text.trim()
-        PROMPT_BLOCK.find(value)?.let { return it.groupValues[1].trim() }
-        // A model that ignores the wrapper usually still fences its final draft; the last
-        // fence is the one it settled on, earlier ones are discarded attempts.
-        lastFencedBlock(value)?.let { return it }
-        value = value.removePrefix("```").removeSuffix("```").trim()
-        val fence = Regex("^```[a-zA-Z]*\\n")
-        value = fence.replace(value, "").trim()
-        val prefixes = listOf(
-            "optimized prompt:", "prompt:", "here is the optimized prompt:",
-            "优化后的提示词：", "优化后：", "提示词："
-        )
-        val lower = value.lowercase()
-        prefixes.firstOrNull { lower.startsWith(it) }?.let {
-            value = value.substring(it.length).trim()
-        }
-        return value
     }
 
     /**

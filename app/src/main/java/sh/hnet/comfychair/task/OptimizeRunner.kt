@@ -19,6 +19,7 @@ import sh.hnet.comfychair.model.ApiProvider
 import sh.hnet.comfychair.net.PromptOptimizer
 import sh.hnet.comfychair.storage.ApiProviderStore
 import sh.hnet.comfychair.storage.OptimizeHistoryStore
+import sh.hnet.comfychair.storage.OptimizeReport
 import sh.hnet.comfychair.storage.PromptTemplateStore
 import sh.hnet.comfychair.util.DebugLogger
 
@@ -47,6 +48,7 @@ object OptimizeRunner {
         data class Done(
             val text: String,
             val note: String,
+            val detail: String = "",
             val elapsedMs: Long,
             val promptTokens: Int,
             val completionTokens: Int,
@@ -121,12 +123,18 @@ object OptimizeRunner {
 
             when (outcome) {
                 is PromptOptimizer.Outcome.Ok -> {
-                    val (body, note) = OptimizeHistoryStore.splitNote(outcome.text)
+                    // The report was already cut off the body inside the network layer, before the
+                    // `<prompt>` wrapper handling could drop everything after the closing tag.
+                    val body = outcome.text
+                    val detail = outcome.report
+                    val note = OptimizeReport.parse(detail).summary
                     runCatching {
                         val template = PromptTemplateStore.active(app).name
                         OptimizeHistoryStore.add(
                             app,
-                            OptimizeHistoryStore.newRecord(template, input, body, note)
+                            OptimizeHistoryStore.newRecord(
+                                template, input, body, note, detail
+                            )
                         )
                     }.onFailure { DebugLogger.w(TAG, "history write failed: ${it.message}") }
 
@@ -142,6 +150,7 @@ object OptimizeRunner {
                         Report.Done(
                             text = body,
                             note = note,
+                            detail = detail,
                             elapsedMs = outcome.elapsedMs,
                             promptTokens = outcome.promptTokens,
                             completionTokens = outcome.completionTokens,

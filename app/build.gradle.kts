@@ -13,8 +13,8 @@ plugins {
  * hand. Checking it here turns a typo into a build error instead of a version that has to be
  * skipped afterwards.
  */
-val appVersionCode = 525
-val appVersionName = "0.9.8.8382.657-h3"
+val appVersionCode = 526
+val appVersionName = "0.9.8.8382.658-h3"
 
 // Hoisted out of the android block: verifyReleaseSigning needs the same answer, and a val declared
 // inside android {} is not visible to the task registrations below it.
@@ -93,6 +93,12 @@ android {
     // AGP 9.5 prepares Compose previews for every variant, which needs the app's resources in unit tests
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // The catalogue suites re-draw hundreds of samples each, so one slow class used to hold up
+        // the whole run. Spreading classes over forks brings the total towards the longest suite.
+        unitTests.all {
+            it.maxParallelForks = 6
+            it.maxHeapSize = "1g"
+        }
     }
     buildFeatures {
         compose = true

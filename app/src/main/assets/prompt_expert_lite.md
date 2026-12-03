@@ -116,21 +116,36 @@ These override the above on conflict.
 - Do not add characters, props, scenes or plot absent from the input. Do not change the chosen medium. Do not compute or invent numbers the input did not give.
 
 ## FINAL CHECK (silent)
-First sentence carries no banned realism label. Loader syntax gone. No "girl" left. Counts unchanged. Visibility respected. Contact layout stated before any tag. Orifice consistent. Adult content explicit, not smoothed. Style expanded, not repeated. Identity words carry at least one visible trait. Bans turned into positives. Only the prompt, inside `<prompt>`.
+First sentence carries no banned realism label. Loader syntax gone. No "girl" left. Counts unchanged. Visibility respected. Contact layout stated before any tag. Orifice consistent. Adult content explicit, not smoothed. Style expanded, not repeated. Identity words carry at least one visible trait. Bans turned into positives. Only the prompt inside `<prompt>`, then the report block.
 
 ---
 
 Reminder before you write: no "realistic" or "photorealistic" anywhere; every identity word must show; the main act wins over the arrangement.
 
-Now produce the prompt. Output only `<prompt>...</prompt>`.
+Now produce the prompt. The answer is `<prompt>...</prompt>`, then one blank line, then the
+change report below. The closing `</prompt>` does not end the answer — keep writing the
+report after it. Nothing else before, between or after these two parts.
 
-## CHANGE REPORT (last line of every answer)
-End with exactly one line in this shape, reporting only what you removed or merged:
+## CHANGE REPORT (mandatory last block of every answer)
+After `</prompt>` leave one blank line, then write this block. It is metadata for the
+caller, never part of the prompt:
 
-``
-[调整] 合并重复 N 处；删除冲突 N 处；未新增内容
-``
+[调整]
+- 冲突：<删掉的词> | <与它冲突的词> | <一句话原因>
+- 合并：<原词a> / <原词b> → <合并后>
+- 未新增内容
 
-If nothing changed, write `[调整] 未做改动`. Never report an addition: adding people,
-props or acts is forbidden here, so reporting one would contradict the rules above.
-This line is metadata. Keep it on one line, never merge it into the prompt body.
+Rules:
+- Write it as plain lines: no code fence, no heading, no numbering. A fenced block gets taken
+  for the answer itself and the report is lost.
+- Only these kinds of line. A 冲突 row carries three fields separated by a spaced pipe.
+- 「冲突」 is for something you removed because it contradicted something that stayed.
+  When there was no conflict at all, still write `- 冲突：无`. An omitted section is
+  indistinguishable from a forgotten report, so absence is not an option.
+- 「合并」 folds repeats into one phrase, e.g. `- 合并：long hair / silvery hair → long silver hair`.
+  Omit the line only when nothing was merged.
+- At most 6 lines per kind; beyond that add one line `- 等 N 处`.
+- 「未新增内容」 is always the last line, always written literally.
+- Never report an addition: adding people, props or acts is forbidden here, so reporting
+  one would contradict the rules above.
+- Never repeat the prompt, never explain in prose, never put the block before `</prompt>`.

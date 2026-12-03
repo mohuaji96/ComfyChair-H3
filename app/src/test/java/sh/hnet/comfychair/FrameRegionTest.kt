@@ -24,11 +24,7 @@ class FrameRegionTest {
      */
     private val regions = setOf("head", "face", "chest", "waist", "groin", "groinFront", "legs", "feet")
 
-    private fun library(): TagLibrary {
-        val file = File("src/main/assets/tag_catalog.json")
-        assumeTrue(file.exists())
-        return TagLibraryJson.parse(file.readText(Charsets.UTF_8))
-    }
+    private fun library(): TagLibrary = TestCatalog.tag()
 
     private fun soloEngine(library: TagLibrary): TagComposerEngine {
         val counting = library.constraints.peopleCount

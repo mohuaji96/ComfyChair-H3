@@ -349,7 +349,7 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 
 | | |
 | :--- | :--- |
-| Version | 0.9.8.8382.657-h3 (version code 525) |
+| Version | 0.9.8.8382.658-h3 (version code 526) |
 | Platform | Android 13 (API 33) and newer |
 | Package | `com.comfychair.h3` |
 | Base | [ComfyChair](https://github.com/legal-hkr/comfychair) (GPL-3.0) |
@@ -362,6 +362,7 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 
 The last two releases:
 
+- **0.9.8.8382.658 (vc 526)**: the optimiser result now has its own change-report box under it, listing each dropped conflict and each merge, at most six rows per kind with the rest folded into "N more", while copy and apply still take only the prompt body; when the active template has no report section the box says so instead of looking like the model forgot; the built-in templates used to demand the prompt alone and a mandatory report at the same time, which is why the report often never appeared, and now ask for the report in a fixed shape after the body; a report written early in the stream could slip into the result body and be submitted with it, and is now cut during parsing; a report written after the prompt tag used to be dropped whole, so it is now split off before unwrapping, and a fenced report is no longer taken for the body
 - **0.9.8.8382.657 (vc 525)**: burst tasks now time queueing and generating apart, so a long wait no longer counts as a long segment; the result-actions button moved to the top left of the preview, level with the hide button, and its menu now opens downward; the queue sheet checks with the server while open, so a task cancelled or timed out there stops showing as running and is marked unknown once it drifts; the status lamp popover gained memory and GPU readings (plugin 1.3.8+), with a settings page for which readings to show and how often to refresh; one message bar for every window, lifted to the measured top of each page's input area so it never covers the prompt box or the generate button, at 16sp; the result-actions button moved to the top left of the preview, level with the hide button, with its menu opening downward; the burst queue fallback can be 2 / 6 / 12 / 24 hours or unlimited
 - **0.9.8.8382.656 (vc 523)**: two new ErosMax two-pass templates (reference to video, first and last frame); built-in workflows no longer preselect a LoRA file and the two 4-step templates default to 8 steps; a restore action at the bottom of the page brings back the built-in parameters while leaving the prompt and media alone; fixed an ImageResizeKJv2 error when a frame was picked in the frame workflows
 - **0.9.8.8382.655 (vc 522)**: added LoRA trigger words support, automatically prepending to prompt start; trigger multi-select chips and long-press copy; merged H3 import options; expanded built-in reference template to 9 slots

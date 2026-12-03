@@ -549,7 +549,8 @@ A7) 不做的事
     - 词库给出的具体数值只在原文存在时保留，不推算、不补充
 
 A8) 输出只要提示词正文
-    - 前后不要任何说明、标题、标签、列表或解释
+    - 正文本身前后不要任何说明、标题、标签、列表或解释
+    - 唯一的例外是正文之后的 [调整] 报告段，它不算正文，见文末 CHANGE REPORT
 
 A9) 主体归属按输入保持
     - 输入可能已经分句写明「她是……」「他……」「她……」：保持这个归属
@@ -563,13 +564,27 @@ A9) 主体归属按输入保持
 
 Now produce the optimized prompt.
 ================================================================
-CHANGE REPORT (last line of every answer)
+CHANGE REPORT (mandatory last block of every answer)
 ================================================================
-End with exactly one line in this shape, reporting only what you removed or merged:
+After the prompt body leave one blank line, then write this block. It is metadata for the
+caller, never part of the prompt:
 
-    [调整] 合并重复 N 处；删除冲突 N 处；未新增内容
+[调整]
+- 冲突：<删掉的词> | <与它冲突的词> | <一句话原因>
+- 合并：<原词a> / <原词b> → <合并后>
+- 未新增内容
 
-If nothing changed, write 「[调整] 未做改动」. Never report an addition: adding a
-person, a prop or an act is forbidden above, so a report of one is a self-contradiction.
-The line is metadata for the caller's log. Keep it on a single line and never let it
-merge into the prompt body.
+Rules:
+- Write it as plain lines: no code fence, no heading, no numbering. A fenced block is taken
+  for the answer itself, and the report is lost.
+- Only these kinds of line. A 冲突 row carries three fields separated by a spaced pipe.
+- 「冲突」 is for something you removed because it contradicted something that stayed.
+  When there was no conflict at all, still write 「- 冲突：无」. An omitted section is
+  indistinguishable from a forgotten report, so absence is not an option.
+- 「合并」 folds repeats into one phrase, e.g. 「- 合并：long hair / silvery hair → long silver hair」.
+  Omit the line only when nothing was merged.
+- At most 6 lines per kind; beyond that add one line 「- 等 N 处」.
+- 「未新增内容」 is always the last line, always written literally.
+- Never report an addition: adding a person, a prop or an act is forbidden above, so
+  reporting one would contradict these rules.
+- Never repeat the prompt, never explain in prose, never put the block before the body.

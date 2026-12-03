@@ -19,8 +19,10 @@ data class OptimizeRecord(
     val templateName: String,
     val input: String,
     val output: String,
-    /** The model's own one-line report, already stripped of its [调整] prefix. */
+    /** One-line summary of the change report, for the history list. */
     val note: String,
+    /** The report block as the model wrote it, minus its [调整] marker; empty when it wrote none. */
+    val detail: String = "",
     val favorite: Boolean = false
 ) {
     val inChars: Int get() = input.length
@@ -41,27 +43,12 @@ object OptimizeHistoryStore {
     /** Shown in the UI as "24/100"; the eviction rule below depends on it. */
     const val MAX_RECORDS = 100
 
-    private const val NOTE_PREFIX = "[调整]"
-
     /**
-     * Pulls the model's report line out of the body.
+     * Splits the model's change report off the body; see [OptimizeReport.split].
      *
-     * The line is part of the contract, not of the prompt, so it must never reach the clipboard or
-     * the generate button. A model that forgets it simply yields an empty note.
+     * Kept here because the report belongs to the record, and the parser owns the awkward shapes.
      */
-    fun splitNote(text: String): Pair<String, String> {
-        val withoutNote = StringBuilder()
-        var note = ""
-        text.lineSequence().forEach { line ->
-            val trimmed = line.trim()
-            if (note.isEmpty() && trimmed.startsWith(NOTE_PREFIX)) {
-                note = trimmed.removePrefix(NOTE_PREFIX).trim().trimStart(':', '：').trim()
-            } else {
-                withoutNote.append(line).append('\n')
-            }
-        }
-        return withoutNote.toString().trim() to note
-    }
+    fun splitReport(text: String): ReportSplit = OptimizeReport.split(text)
 
     fun all(context: Context): List<OptimizeRecord> {
         val file = file(context)
@@ -77,6 +64,7 @@ object OptimizeHistoryStore {
                     input = row.optString("input"),
                     output = row.optString("output"),
                     note = row.optString("note"),
+                    detail = row.optString("detail"),
                     favorite = row.optBoolean("favorite")
                 )
             }.filter { it.id.isNotEmpty() }
@@ -113,14 +101,16 @@ object OptimizeHistoryStore {
         templateName: String,
         input: String,
         output: String,
-        note: String
+        note: String,
+        detail: String = ""
     ): OptimizeRecord = OptimizeRecord(
         id = UUID.randomUUID().toString(),
         at = System.currentTimeMillis(),
         templateName = templateName,
         input = input,
         output = output,
-        note = note
+        note = note,
+        detail = detail
     )
 
     private fun write(context: Context, list: List<OptimizeRecord>): List<OptimizeRecord> {
@@ -134,6 +124,7 @@ object OptimizeHistoryStore {
                     .put("input", record.input)
                     .put("output", record.output)
                     .put("note", record.note)
+                    .put("detail", record.detail)
                     .put("favorite", record.favorite)
             )
         }
