@@ -394,7 +394,7 @@ fun BurstWorkspaceModal(
                                          ).show()
                                      } else {
                                          scope.launch {
-                                             BurstTaskCoordinator.setArchived(client, taskStore, taskId, archived)
+                                              BurstTaskCoordinator.setArchived(context, client, taskStore, taskId, archived)
                                                  .exceptionOrNull()?.let { error ->
                                                      Toast.makeText(
                                                          context,

@@ -75,11 +75,19 @@ class ComfyUIClient(
         private const val STALL_CHECK_INTERVAL_MS = 5_000L    // Check every 5 seconds
     }
 
-    // Auth interceptor for adding auth headers and detecting session expiry
-    private val authInterceptor = AuthInterceptor(credentials, hostname)
-
-    // Trust decisions for this endpoint (accepted certificate fingerprint, last working protocol)
+    // Trust decisions for this endpoint (accepted certificate fingerprint, last working protocol,
+    // and whether the user agreed to send credentials unencrypted)
     private val trustStore = context?.let { ServerTrustStore(it) }
+
+    // Auth interceptor for adding auth headers and detecting session expiry. It decides per request
+    // whether these credentials belong on it: same endpoint, and encrypted unless the user said
+    // otherwise for this endpoint.
+    private val authInterceptor = AuthInterceptor(
+        credentials = credentials,
+        expectedHost = hostname,
+        expectedPort = port,
+        cleartextAllowed = { trustStore?.isCleartextCredentialsAllowed(hostname, port) == true }
+    )
 
     // Owns background jobs of this client (transfer stall watchdogs); cancelled in shutdown()
     private val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -212,11 +220,25 @@ class ComfyUIClient(
 
     /**
      * Remember that the user agreed to use HTTP for this endpoint, although HTTPS worked before.
+     * The dialog that asks for this says credentials become readable, so it also allows them.
      */
     fun allowHttp() {
         trustStore?.setProtocol(hostname, port, "http")
+        trustStore?.allowCleartextCredentials(hostname, port)
         workingProtocol = null
     }
+
+    /**
+     * Remember that the user agreed to send this endpoint's credentials over HTTP, after the
+     * server asked for them on an unencrypted connection.
+     */
+    fun allowCleartextCredentials() {
+        trustStore?.allowCleartextCredentials(hostname, port)
+    }
+
+    /** Whether credentials are currently allowed to travel unencrypted to this endpoint. */
+    fun isCleartextCredentialsAllowed(): Boolean =
+        trustStore?.isCleartextCredentialsAllowed(hostname, port) == true
 
     private fun onProtocolWorks(protocol: String) {
         workingProtocol = protocol
@@ -303,13 +325,19 @@ class ComfyUIClient(
                         // since authentication is protocol-independent
                         if (code == 401 || code == 403) {
                             onProtocolWorks(protocol)  // Protocol works, auth doesn't
+                            // Over cleartext the credentials were held back, so a refusal here means
+                            // "this server wants them" rather than "they are wrong". Ask before sending.
+                            val withheldCredentials = protocol == "http" &&
+                                authInterceptor.getCredentials() !is AuthCredentials.None &&
+                                !isCleartextCredentialsAllowed()
                             DebugLogger.w(TAG, "Authentication failed (protocol: $protocol, code: $code)")
                             callback(
                                 false,
-                                context?.getString(R.string.error_auth_unauthorized)
+                                if (withheldCredentials) null else context?.getString(R.string.error_auth_unauthorized)
                                     ?: "Authentication failed. Please check your credentials.",
                                 CertificateIssue.NONE,
-                                ConnectionFailure.AUTHENTICATION
+                                if (withheldCredentials) ConnectionFailure.CLEARTEXT_AUTH
+                                else ConnectionFailure.AUTHENTICATION
                             )
                         } else if (protocol == "https") {
                             // Try HTTP as fallback for other errors

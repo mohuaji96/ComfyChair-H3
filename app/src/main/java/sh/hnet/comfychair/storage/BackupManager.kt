@@ -11,9 +11,13 @@ import java.util.TimeZone
 import org.json.JSONArray
 import org.json.JSONObject
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.burst.model.BurstProject
+import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
+import sh.hnet.comfychair.burst.storage.BurstProjectJson
 import sh.hnet.comfychair.model.Server
 import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.util.Obfuscator
+import sh.hnet.comfychair.util.UuidUtils
 
 /**
  * Result of a restore operation.
@@ -26,8 +30,17 @@ sealed class RestoreResult {
     data class Success(
         val serversChanged: Boolean,
         val skippedWorkflows: List<String> = emptyList(),
-        val skippedPrompts: List<String> = emptyList()
-    ) : RestoreResult()
+        val skippedPrompts: List<String> = emptyList(),
+        /** 连拍项目里有素材没跟着备份过来：这几张图恢复后要重新加。 */
+        val skippedBurstAssets: List<String> = emptyList(),
+        /** 读不动、或指向备份外面文件的项目，整份没有恢复。 */
+        val skippedBurstProjects: List<String> = emptyList()
+    ) : RestoreResult() {
+        /** 有东西没恢复：成功提示就不该出现，改由 [BackupRestore] 说明少了什么。 */
+        val partial: Boolean
+            get() = skippedWorkflows.isNotEmpty() || skippedPrompts.isNotEmpty() ||
+                skippedBurstAssets.isNotEmpty() || skippedBurstProjects.isNotEmpty()
+    }
 
     /** The file was refused before anything was written. */
     data class Failure(val errorMessageResId: Int) : RestoreResult()
@@ -45,6 +58,8 @@ sealed class BackupCheck {
     data object NotBackup : BackupCheck()
     data object UnsupportedVersion : BackupCheck()
     data object NoServers : BackupCheck()
+    /** 文件超过导入上限，没有读进来。 */
+    data object TooLarge : BackupCheck()
 }
 
 /**
@@ -67,6 +82,9 @@ class BackupManager(private val context: Context) {
         // 连拍素材是用户选的图，不是配置。带进备份是为了恢复后还能重新提交，
         // 但一份备份不该被图撑成几百兆，所以整体给一个上限。
         private const val BURST_ASSET_BUDGET_BYTES = 32L * 1024 * 1024
+        // 导入一侧的对称上限：正常的备份装不下更多，多出来的只可能是被人改过的文件。
+        private const val MAX_BURST_ASSETS = 2_000
+        private const val MAX_BURST_ASSET_ENCODED_CHARS = BURST_ASSET_BUDGET_BYTES * 4 / 3 + 16
         private val WORKFLOW_FILENAME = Regex("""^[A-Za-z0-9._ -]+\.json$""")
 
         // SharedPreferences names
@@ -139,6 +157,7 @@ class BackupManager(private val context: Context) {
             BackupCheck.Unreadable, BackupCheck.NotBackup -> return RestoreResult.Failure(R.string.error_backup_invalid_json)
             BackupCheck.UnsupportedVersion -> return RestoreResult.Failure(R.string.error_backup_unsupported_version)
             BackupCheck.NoServers -> return RestoreResult.Failure(R.string.error_backup_no_servers)
+            BackupCheck.TooLarge -> return RestoreResult.Failure(R.string.error_backup_too_large)
         }
 
         return try {
@@ -194,23 +213,37 @@ class BackupManager(private val context: Context) {
 
         val existingServers = serverStorage.getServers()
         val serverIdMapping = mutableMapOf<String, String>() // backupId -> actualId
+        val takenIds = existingServers.map { it.id }.toMutableSet()
         var serversChanged = false
 
         for (i in 0 until serversArray.length()) {
             val serverJson = serversArray.optJSONObject(i) ?: continue
-            val backupServer = Server.fromJson(serverJson) ?: continue
+            val parsed = Server.fromJson(serverJson) ?: continue
+            // A restored entry is about to be used for real connections, so it goes through the same
+            // checks a typed one does: the host has to be a host and the port has to exist.
+            if (!validator.validateHostname(parsed.hostname) || !validator.validatePort(parsed.port)) {
+                DebugLogger.w(TAG, "Skipping a server with an unusable address in the backup")
+                continue
+            }
 
-            // Check if server with same name exists
-            val existingServer = existingServers.find { it.name == backupServer.name }
+            // The endpoint is what makes two entries the same server; a name that happens to match
+            // another address is a different machine and stays separate.
+            val existingServer = existingServers.find {
+                it.hostname.equals(parsed.hostname, ignoreCase = true) && it.port == parsed.port
+            }
             if (existingServer != null) {
                 // Map backup server ID to existing server ID
-                serverIdMapping[backupServer.id] = existingServer.id
-            } else {
-                // Add new server with its original ID
-                serverStorage.addServer(backupServer)
-                serverIdMapping[backupServer.id] = backupServer.id
-                serversChanged = true
+                serverIdMapping[parsed.id] = existingServer.id
+                continue
             }
+            // An id already in use would make two entries indistinguishable for credentials and
+            // caches, so the one from the backup gets a fresh id.
+            val id = if (parsed.id in takenIds) UuidUtils.generateRandomId() else parsed.id
+            takenIds += id
+            val server = parsed.copy(id = id)
+            serverStorage.addServer(server)
+            serverIdMapping[parsed.id] = id
+            serversChanged = true
         }
 
         // Set selected server
@@ -251,15 +284,15 @@ class BackupManager(private val context: Context) {
         }
 
         // 连拍项目与任务记录：换机、重装之后这些东西以前整批消失，项目里的素材也跟着没了。
-        json.optJSONObject("burst")?.let { burst ->
-            restoreBurst(burst)
-        }
+        val burst = json.optJSONObject("burst")?.let { restoreBurst(it) } ?: BurstRestoreReport()
 
-        DebugLogger.i(TAG, "Backup restore completed. Servers changed: $serversChanged, skipped workflows: ${skippedWorkflows.size}, skipped prompts: ${skippedPrompts.size}")
+        DebugLogger.i(TAG, "Backup restore completed. Servers changed: $serversChanged, skipped workflows: ${skippedWorkflows.size}, skipped prompts: ${skippedPrompts.size}, skipped burst assets: ${burst.skippedAssets.size}")
         return RestoreResult.Success(
             serversChanged = serversChanged,
             skippedWorkflows = skippedWorkflows,
-            skippedPrompts = skippedPrompts
+            skippedPrompts = skippedPrompts,
+            skippedBurstAssets = burst.skippedAssets,
+            skippedBurstProjects = burst.skippedProjects
         )
     }
 
@@ -1000,26 +1033,88 @@ class BackupManager(private val context: Context) {
 
     private fun assetsFolder() = File(context.filesDir, "burst_assets")
 
-    private fun restoreBurst(burst: JSONObject) {
-        writeJsonTree("burst_projects", burst.optJSONArray("projects"))
-        writeJsonTree("burst_tasks", burst.optJSONArray("tasks"))
+    /** 恢复连拍部分时没能带过来的东西，交给恢复结果如实说明。 */
+    private data class BurstRestoreReport(
+        val skippedAssets: List<String> = emptyList(),
+        val skippedProjects: List<String> = emptyList()
+    )
+
+    /**
+     * 恢复连拍项目、任务记录与素材。
+     *
+     * 项目与记录先按模型读一遍再写：备份里的 JSON 是外部文件，里面的素材路径可能指向本机
+     * 任何可读文件。读成模型之后，只保留真正落在 `burst_assets` 里的素材，其余引用一并去掉，
+     * 这样恢复出来的项目重新提交时只会用到自己带来的图。
+     */
+    private fun restoreBurst(burst: JSONObject): BurstRestoreReport {
         val folder = assetsFolder()
         if (!folder.exists()) folder.mkdirs()
+
+        // 素材先落盘：项目要不要保留一项素材，取决于它有没有真的写进来。
+        val skippedAssets = mutableListOf<String>()
         val assets = burst.optJSONArray("assets") ?: JSONArray()
+        var accepted = 0
         for (i in 0 until assets.length()) {
             val row = assets.optJSONObject(i) ?: continue
             val name = row.optString("name")
             // 只收一层文件名：备份里的路径是它自己的说法，不是这台机器的位置。
             if (name.isBlank() || name.contains('/') || name.contains('\\') || name.contains("..")) continue
-            val bytes = runCatching {
-                Base64.decode(row.optString("data"), Base64.NO_WRAP)
-            }.getOrNull() ?: continue
-            if (bytes.isEmpty()) continue
-            runCatching { File(folder, name).writeBytes(bytes) }
+            if (accepted >= MAX_BURST_ASSETS) {
+                skippedAssets.add(name)
+                continue
+            }
+            val data = row.optString("data")
+            // 单张上限与导出预算同档：更大的只可能是被人改过的备份。
+            if (data.isEmpty() || data.length > MAX_BURST_ASSET_ENCODED_CHARS) {
+                skippedAssets.add(name)
+                continue
+            }
+            val bytes = runCatching { Base64.decode(data, Base64.NO_WRAP) }.getOrNull()
+            if (bytes == null || bytes.isEmpty() || bytes.size > BURST_ASSET_BUDGET_BYTES) {
+                skippedAssets.add(name)
+                continue
+            }
+            if (!writeAtomically(File(folder, name), bytes)) {
+                skippedAssets.add(name)
+                continue
+            }
+            accepted++
         }
+        val kept = folder.listFiles()?.filter { it.isFile }?.map { it.name }?.toSet() ?: emptySet()
+
+        val skippedProjects = mutableListOf<String>()
+        writeBurstTree("burst_projects", burst.optJSONArray("projects"), skippedProjects) { text ->
+            val project = runCatching { BurstProjectJson.parseProject(text) }.getOrNull() ?: return@writeBurstTree null
+            BurstProjectJson.serializeProject(BurstRestoreRules.scrubOwnedAssets(project, folder, kept))
+        }
+        writeBurstTree("burst_tasks", burst.optJSONArray("tasks"), skippedProjects) { text ->
+            val snapshot = runCatching { BurstProjectJson.parseSnapshot(text) }.getOrNull() ?: return@writeBurstTree null
+            // A task that was running on the other phone is not running here: nothing local can
+            // follow it, and leaving it "running" would keep the background watch alive forever.
+            val restored = BurstRestoreRules.normalizeImportedTask(snapshot)
+            BurstProjectJson.serializeSnapshot(
+                restored.copy(snapshot = restored.snapshot?.let {
+                    BurstRestoreRules.scrubOwnedAssets(it, folder, kept)
+                })
+            )
+        }
+
+        return BurstRestoreReport(
+            skippedAssets = skippedAssets.distinct(),
+            skippedProjects = skippedProjects.distinct()
+        )
     }
 
-    private fun writeJsonTree(folder: String, rows: JSONArray?) {
+    /**
+     * 一个项目里只留本机确实有的素材，其余引用（公共素材、分段自带图、手动尾帧、封面）一并去掉。
+     * [transform] 返回 null 表示这一份读不动，不写。
+     */
+    private fun writeBurstTree(
+        folder: String,
+        rows: JSONArray?,
+        skipped: MutableList<String>,
+        transform: (String) -> String?
+    ) {
         if (rows == null) return
         val root = File(context.filesDir, folder)
         for (i in 0 until rows.length()) {
@@ -1028,11 +1123,35 @@ class BackupManager(private val context: Context) {
             val text = row.optString("text")
             if (path.isBlank() || text.isBlank()) continue
             if (path.contains("..") || path.startsWith("/") || path.startsWith("\\")) continue
-            val target = File(root, path)
-            runCatching {
-                target.parentFile?.mkdirs()
-                target.writeText(text, Charsets.UTF_8)
+            if (!path.endsWith(".json")) continue
+            val rewritten = transform(text) ?: run {
+                skipped.add(File(path).name)
+                continue
             }
+            if (!writeAtomically(File(root, path), rewritten.toByteArray(Charsets.UTF_8))) {
+                skipped.add(File(path).name)
+            }
+        }
+    }
+
+    /**
+     * 先写同目录的临时文件再改名。恢复中途没电或存储写满时，磁盘上留下的是上一份完整文件，
+     * 而不是写了一半的 JSON。
+     */
+    private fun writeAtomically(target: File, bytes: ByteArray): Boolean {
+        val dir = target.parentFile ?: return false
+        if (!dir.exists() && !dir.mkdirs()) return false
+        val temp = File(dir, "${target.name}.import.tmp")
+        return try {
+            temp.writeBytes(bytes)
+            if (!temp.renameTo(target)) {
+                temp.delete()
+                false
+            } else true
+        } catch (e: Exception) {
+            DebugLogger.w(TAG, "Could not write ${target.name}: ${Obfuscator.error(e)}")
+            temp.delete()
+            false
         }
     }
 

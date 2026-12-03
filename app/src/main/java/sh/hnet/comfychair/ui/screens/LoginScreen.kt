@@ -79,6 +79,7 @@ import sh.hnet.comfychair.storage.ServerStorage
 import sh.hnet.comfychair.ui.components.AppLogo
 import sh.hnet.comfychair.ui.components.CertificateTrustDialog
 import sh.hnet.comfychair.ui.components.ConnectionSplitButton
+import sh.hnet.comfychair.ui.components.CleartextAuthDialog
 import sh.hnet.comfychair.ui.components.InsecureFallbackDialog
 import sh.hnet.comfychair.ui.components.ServerDialog
 import sh.hnet.comfychair.ui.components.dialogs.ConfirmDialog
@@ -146,6 +147,7 @@ fun LoginScreen() {
     // Trust decisions waiting for the user: an untrusted or changed certificate, or HTTP for a server that used HTTPS
     var pendingCertificateTrust by remember { mutableStateOf<Pair<Server, PendingCertificate>?>(null) }
     var pendingHttpFallbackServer by remember { mutableStateOf<Server?>(null) }
+    var pendingCleartextAuthServer by remember { mutableStateOf<Server?>(null) }
 
     // Browser auth state:
     // - pendingBrowserAuthServer: the server whose cookies are being captured
@@ -222,6 +224,11 @@ fun LoginScreen() {
                 connectionState = ConnectionState.IDLE
             } else if (!success && failureType == ConnectionFailure.INSECURE_FALLBACK) {
                 pendingHttpFallbackServer = server
+                connectionState = ConnectionState.IDLE
+            } else if (!success && failureType == ConnectionFailure.CLEARTEXT_AUTH) {
+                // An unencrypted server asked for the credentials this app already holds; they stay
+                // here until the user says they may travel unencrypted.
+                pendingCleartextAuthServer = server
                 connectionState = ConnectionState.IDLE
             } else if (success) {
                 connectionState = ConnectionState.CONNECTED
@@ -494,9 +501,23 @@ fun LoginScreen() {
             onConnectOverHttp = {
                 pendingHttpFallbackServer = null
                 ServerTrustStore(context).setProtocol(server.hostname, server.port, "http")
+                // This dialog already says credentials become readable, so agreeing to it also
+                // agrees to sending them unencrypted.
+                ServerTrustStore(context).allowCleartextCredentials(server.hostname, server.port)
                 attemptConnection(server)
             },
             onCancel = { pendingHttpFallbackServer = null }
+        )
+    }
+
+    pendingCleartextAuthServer?.let { server ->
+        CleartextAuthDialog(
+            onSendOverHttp = {
+                pendingCleartextAuthServer = null
+                ServerTrustStore(context).allowCleartextCredentials(server.hostname, server.port)
+                attemptConnection(server)
+            },
+            onCancel = { pendingCleartextAuthServer = null }
         )
     }
 

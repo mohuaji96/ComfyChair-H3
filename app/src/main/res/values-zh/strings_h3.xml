@@ -698,6 +698,8 @@
     <string name="h3_burst_err_control_gone">任务已在服务器上不存在</string>
     <string name="h3_burst_note_needs_review">有一段的结果未确认，需要人工核对</string>
     <string name="h3_burst_note_missing_chain">服务器上没有这条连拍记录，可能没有提交成功</string>
+    <string name="h3_burst_err_other_server">这条任务提交在另一台服务器上，要操作它请先切回那台服务器</string>
+    <string name="h3_burst_err_orphan_assets">这条链里有 %1$d 张参考图已经不在项目里，重新加图后再提交</string>
     <string name="h3_burst_status_submitting">正在提交</string>
     <string name="h3_burst_status_unknown">结果未确认</string>
     <string name="h3_burst_status_stopped">已停止</string>

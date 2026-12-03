@@ -3,6 +3,7 @@ package sh.hnet.comfychair.storage
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.R
@@ -22,14 +23,43 @@ import sh.hnet.comfychair.util.Obfuscator
 object BackupRestore {
     private const val TAG = "BackupRestore"
 
-    /** A backup file read from the device: its text and its name as the file picker shows it. */
-    data class BackupFile(val json: String, val displayName: String?)
+    /**
+     * 一份备份最多读进来多大。
+     *
+     * 导出时连拍素材封顶 32 MiB，转成 Base64 也就 43 MiB 上下，加上项目、工作流和设置，
+     * 正常备份远小于这个数。超过的只会是被换过内容的文件，读进来也只是把内存和解析时间
+     * 白送给它。
+     */
+    private const val MAX_BACKUP_BYTES = 192L * 1024 * 1024
+
+    /**
+     * A backup file read from the device: its text and its name as the file picker shows it.
+     * [refusal] is set when the file was not read at all, and says why in a string resource.
+     */
+    data class BackupFile(val json: String, val displayName: String?, val refusal: Int? = null)
 
     /** Reads a picked file; null when it can't be opened. */
     suspend fun read(context: Context, uri: Uri): BackupFile? = withContext(Dispatchers.IO) {
         try {
-            val json = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            json?.let { BackupFile(it, displayName(context, uri)) }
+            val name = displayName(context, uri)
+            val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                val out = ByteArrayOutputStream()
+                val buffer = ByteArray(64 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    // 按实际读到的字节数算，不看文件元数据：它可以撒谎。
+                    if (total > MAX_BACKUP_BYTES) {
+                        DebugLogger.w(TAG, "Backup file is larger than the import ceiling")
+                        return@withContext BackupFile("", name, R.string.error_backup_too_large)
+                    }
+                    out.write(buffer, 0, read)
+                }
+                out.toByteArray()
+            } ?: return@withContext null
+            BackupFile(bytes.toString(Charsets.UTF_8), name)
         } catch (e: Exception) {
             DebugLogger.e(TAG, "Failed to read backup file: ${Obfuscator.error(e)}")
             null
@@ -81,13 +111,19 @@ object BackupRestore {
     }
 
     private fun reportSkipped(context: Context, result: RestoreResult.Success) {
-        if (result.skippedWorkflows.isEmpty() && result.skippedPrompts.isEmpty()) return
+        if (!result.partial) return
         val details = buildList {
             if (result.skippedWorkflows.isNotEmpty()) {
                 add(context.getString(R.string.label_backup_skipped_workflows, result.skippedWorkflows.joinToString(", ")))
             }
             if (result.skippedPrompts.isNotEmpty()) {
                 add(context.getString(R.string.label_backup_skipped_prompts, result.skippedPrompts.joinToString(", ")))
+            }
+            if (result.skippedBurstAssets.isNotEmpty()) {
+                add(context.getString(R.string.label_backup_skipped_burst_assets, result.skippedBurstAssets.joinToString(", ")))
+            }
+            if (result.skippedBurstProjects.isNotEmpty()) {
+                add(context.getString(R.string.label_backup_skipped_burst_projects, result.skippedBurstProjects.joinToString(", ")))
             }
         }
         AppErrors.report(AppError(context.getString(R.string.error_backup_restore_partial), details = details))

@@ -130,3 +130,23 @@ fun InsecureFallbackDialog(
         destructive = true
     )
 }
+
+/**
+ * Asks before a server's credentials are sent over an unencrypted connection, after that server
+ * answered HTTP with a request for them.
+ */
+@Composable
+fun CleartextAuthDialog(
+    onSendOverHttp: () -> Unit,
+    onCancel: () -> Unit
+) {
+    ConfirmDialog(
+        title = stringResource(R.string.title_cleartext_auth),
+        text = stringResource(R.string.msg_cleartext_auth),
+        confirmLabel = stringResource(R.string.button_send_over_http),
+        onConfirm = onSendOverHttp,
+        onDismiss = onCancel,
+        icon = Icons.Rounded.NoEncryption,
+        destructive = true
+    )
+}

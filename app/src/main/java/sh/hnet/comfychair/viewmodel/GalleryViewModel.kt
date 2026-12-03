@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.core.content.FileProvider
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -27,6 +26,7 @@ import sh.hnet.comfychair.cache.MediaCacheKey
 import sh.hnet.comfychair.repository.GalleryRepository
 import sh.hnet.comfychair.storage.SequenceStore
 import sh.hnet.comfychair.util.DebugLogger
+import sh.hnet.comfychair.util.ShareFiles
 import java.io.File
 
 /**
@@ -456,16 +456,12 @@ class GalleryViewModel : ViewModel() {
             if (bitmap == null) return@withContext null
 
             try {
-                val shareFile = File(context.cacheDir, "share_image_$index.png")
+                val shareFile = ShareFiles.file(context, "share_image_$index.png")
                 shareFile.outputStream().use { outputStream ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, outputStream)
                 }
 
-                FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    shareFile
-                )
+                ShareFiles.uri(context, shareFile)
             } catch (e: Exception) {
                 null
             }
@@ -475,7 +471,7 @@ class GalleryViewModel : ViewModel() {
     private suspend fun getVideoShareUri(context: Context, item: GalleryItem, index: Int): Uri? {
         return withContext(Dispatchers.IO) {
             val key = MediaCacheKey(item.promptId, item.filename)
-            val shareFile = File(context.cacheDir, "share_video_$index.mp4")
+            val shareFile = ShareFiles.file(context, "share_video_$index.mp4")
             val sourceFile = item.localPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
                 ?: MediaCache.localFile(context, key, isVideo = true)
 
@@ -508,11 +504,7 @@ class GalleryViewModel : ViewModel() {
             }
 
             try {
-                FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    shareFile
-                )
+                ShareFiles.uri(context, shareFile)
             } catch (e: Exception) {
                 shareFile.delete()
                 null

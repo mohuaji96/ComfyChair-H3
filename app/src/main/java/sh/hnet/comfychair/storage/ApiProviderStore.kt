@@ -1,6 +1,7 @@
 package sh.hnet.comfychair.storage
 
 import android.content.Context
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import sh.hnet.comfychair.model.ApiProvider
@@ -19,6 +20,8 @@ object ApiProviderStore {
     private const val PREFS = "PromptProviders"
     private const val KEY_LIST = "providers"
     private const val KEY_CURRENT = "current"
+    // Address each provider's key was entered for. Not secret, so it stays in the plain file.
+    private const val KEY_BINDING_PREFIX = "key_endpoint_"
 
     const val ASSET_TEMPLATE = "prompt_expert.md"
     const val ASSET_TEMPLATE_LITE = "prompt_expert_lite.md"
@@ -104,19 +107,86 @@ object ApiProviderStore {
         }
     }
 
-    fun apiKey(context: Context, providerId: String): String? =
-        creds(context).getApiKey(providerId)?.takeIf { it.isNotBlank() }
+    /**
+     * The key a provider may use, or null when it has none or it belongs to another address.
+     *
+     * A key is saved together with the address it was entered for ([setApiKey]); a provider whose
+     * address has since changed - by an edit or by a restored backup that kept the same provider
+     * id - keeps the stored key but does not send it. The key stays in the encrypted store, so
+     * pointing the provider back at its old address works again.
+     */
+    fun apiKey(context: Context, provider: ApiProvider): String? {
+        val key = creds(context).getApiKey(provider.id)?.takeIf { it.isNotBlank() } ?: return null
+        val endpoint = endpointOf(provider)
+        val bound = binding(context, provider.id)
+        if (bound == null) {
+            // Saved before keys were bound to an address: it was entered for this provider as it
+            // stands now. Record that, so the next address change stops it from travelling.
+            if (endpoint.isNotEmpty()) bind(context, provider.id, endpoint)
+            return key
+        }
+        if (bound != endpoint) {
+            DebugLogger.w(TAG, "Key of ${provider.id} belongs to another address; not used")
+            return null
+        }
+        return key
+    }
 
     fun setApiKey(context: Context, providerId: String, key: String) {
         creds(context).setApiKey(providerId, key.trim())
+        val provider = load(context).firstOrNull { it.id == providerId }
+        if (provider != null) {
+            val endpoint = endpointOf(provider)
+            if (endpoint.isNotEmpty()) bind(context, providerId, endpoint)
+        }
     }
 
     fun removeApiKey(context: Context, providerId: String) {
         creds(context).clearApiKey(providerId)
+        prefs(context).edit().remove(KEY_BINDING_PREFIX + providerId).apply()
     }
 
-    fun hasApiKey(context: Context, providerId: String): Boolean =
-        creds(context).hasApiKey(providerId)
+    /** Whether [provider] has a key it may actually use; a key bound to an old address counts as none. */
+    fun hasApiKey(context: Context, provider: ApiProvider): Boolean = apiKey(context, provider) != null
+
+    /** Endpoint two providers must share for a key to be interchangeable: scheme, host, port and path. */
+    fun endpointOf(provider: ApiProvider): String = endpointKey(provider.baseUrl, provider.apiPath)
+
+    /**
+     * [baseUrl] reduced to what identifies a service: scheme, host, port, path without a trailing
+     * slash. A bare host means https, as everywhere else a provider URL is read. The port is the
+     * one in effect, so `https://api.example.com` and `https://api.example.com:443` are the same.
+     */
+    fun endpointKey(baseUrl: String, apiPath: String = ""): String {
+        var raw = baseUrl.trim()
+        if (raw.isEmpty()) return ""
+        if (!raw.startsWith("http://", true) && !raw.startsWith("https://", true)) raw = "https://$raw"
+        val url = raw.toHttpUrlOrNull() ?: return raw.lowercase()
+        val path = url.encodedPath.trimEnd('/')
+        val custom = apiPath.trim().trimStart('/')
+        return buildString {
+            append(url.scheme.lowercase())
+            append("://")
+            append(url.host.lowercase())
+            append(':')
+            append(url.port)
+            append(path)
+            if (custom.isNotEmpty()) {
+                if (path.isNotEmpty() || !custom.startsWith("/")) append('/')
+                append(custom)
+            }
+        }
+    }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun binding(context: Context, providerId: String): String? =
+        prefs(context).getString(KEY_BINDING_PREFIX + providerId, null)
+
+    private fun bind(context: Context, providerId: String, endpoint: String) {
+        prefs(context).edit().putString(KEY_BINDING_PREFIX + providerId, endpoint).apply()
+    }
 
     /**
      * Returns the stored providers, creating a first one seeded with the bundled template

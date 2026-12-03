@@ -296,7 +296,12 @@ fun BurstProjectEditorScreen(
         val updated = project.copy(
             assets = project.assets.map {
                 if (it.id == assetId) {
-                    it.copy(localUri = imported.localUri, fileName = imported.fileName, serverFileName = null)
+                    it.copy(
+                        localUri = imported.localUri,
+                        fileName = imported.fileName,
+                        // 换了一张图，之前那些「已经传过了」的名字全都对不上这张新图。
+                        serverFileNames = emptyMap()
+                    )
                 } else it
             }
         )

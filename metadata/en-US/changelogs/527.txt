@@ -1,0 +1,12 @@
+v0.9.8.8382.659-h3
+Fixes:
+- Restoring a backup now names the chain images it could not bring back instead of reporting success
+- Backup files over 192 MB are refused with a "file too large" message
+- A restore cut short by a flat battery or a full disk no longer leaves a half-written record behind
+- Sharing an image or video exposes two folders instead of the whole cache and internal storage
+- A prompt provider's API key is only sent to the address it was saved for
+- The app asks before sending credentials over an unencrypted connection
+- Chain images remember their uploaded file name per server, so switching servers no longer renders with a stale name
+- A chain can only be controlled or deleted on the server it was submitted to, so switching servers no longer looks like the task was lost
+- Manual tail frames and covers in a copied project now follow the copy's own images
+- The progress notification withdraws itself after a minute without a connection instead of staying in the status bar

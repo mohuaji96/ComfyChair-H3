@@ -319,10 +319,14 @@ private fun RestorePage(onBack: () -> Unit, onRestored: () -> Unit) {
         busy = true
         scope.launch {
             val file = BackupRestore.read(context, uri)
-            step = when (val check = file?.let { BackupRestore.check(context, it.json) }) {
-                null -> RestoreStep.Refused(unnamed, null)
-                is BackupCheck.Valid -> RestoreStep.Ready(file, check)
-                else -> RestoreStep.Refused(file.displayName ?: unnamed, check)
+            step = when {
+                file == null -> RestoreStep.Refused(unnamed, null)
+                // 太大没有读进来：说清楚原因，不要当成「文件坏了」。
+                file.refusal != null -> RestoreStep.Refused(file.displayName ?: unnamed, BackupCheck.TooLarge)
+                else -> when (val check = BackupRestore.check(context, file.json)) {
+                    is BackupCheck.Valid -> RestoreStep.Ready(file, check)
+                    else -> RestoreStep.Refused(file.displayName ?: unnamed, check)
+                }
             }
             busy = false
         }
@@ -396,6 +400,7 @@ private fun RestorePage(onBack: () -> Unit, onRestored: () -> Unit) {
                         BackupCheck.NotBackup -> R.string.error_backup_not_backup_title to R.string.error_backup_not_backup_body
                         BackupCheck.UnsupportedVersion -> R.string.error_backup_unsupported_title to R.string.error_backup_unsupported_body
                         BackupCheck.NoServers, is BackupCheck.Valid -> R.string.error_backup_no_servers_title to R.string.error_backup_no_servers_body
+                        BackupCheck.TooLarge -> R.string.error_backup_too_large_title to R.string.error_backup_too_large_body
                     }
                     RestoreErrorCard(stringResource(title), stringResource(body, shown.fileName))
                 }

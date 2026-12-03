@@ -14,6 +14,7 @@ import androidx.media3.datasource.TransferListener
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
+import sh.hnet.comfychair.util.ShareFiles
 
 /**
  * Playback of generated videos straight from RAM.
@@ -73,6 +74,8 @@ object InMemoryVideo {
      * playback/metadata temp files written by versions before in-memory playback.
      */
     fun deleteShareFiles(context: Context) {
+        // 分享文件现在都在 cache/share/ 里，整个目录就是上一次分享的残留。
+        ShareFiles.clear(context)
         context.cacheDir.listFiles()?.forEach { file ->
             val name = file.name
             if (name.startsWith(SHARE_FILE_PREFIX) || name.startsWith("playback_") || name.startsWith("temp_meta_")) {

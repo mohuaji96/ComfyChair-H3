@@ -61,9 +61,24 @@ data class BurstAsset(
     val id: String = UUID.randomUUID().toString(),
     val localUri: String,
     val fileName: String,
-    val serverFileName: String? = null,
+    /**
+     * 已经传到服务器上的文件名，按服务器 ID 分开记。
+     *
+     * 换一台服务器就是另一套文件系统，同一个名字在那边根本不存在；只记一个名字的话，
+     * 换过去就会拿着旧名字去渲染，出来的片子缺一张图还看不出来。
+     */
+    val serverFileNames: Map<String, String> = emptyMap(),
     val addedAt: Long = System.currentTimeMillis()
-)
+) {
+    /** 这张图在 [serverId] 那台服务器上的文件名，没传过就是 null。 */
+    fun serverFileNameOn(serverId: String?): String? =
+        serverId?.takeIf { it.isNotBlank() }?.let { serverFileNames[it] }
+
+    /** 记下这张图在 [serverId] 上的文件名；服务器说不清时不记，免得下次照着一句空话跳过上传。 */
+    fun withServerFileName(serverId: String?, name: String?): BurstAsset =
+        if (serverId.isNullOrBlank() || name.isNullOrBlank()) this
+        else copy(serverFileNames = serverFileNames + (serverId to name))
+}
 
 /**
  * 参考图槽位映射：slotIndex 对应工作流 Picture 1..N。
@@ -169,7 +184,15 @@ data class BurstTaskSnapshot(
     val queuedSec: Int = 0,
     val runningSec: Int = 0,
     /** 停下来的原因代号，目前只有 queue_timeout：排队等到上限，一段都没生成。 */
-    val errorCode: String? = null
+    val errorCode: String? = null,
+    /**
+     * 这条链交给哪台服务器跑的。
+     *
+     * 链是存在某一台服务器上的，控制、轮询、归档、删除都只能问那一台。换服务器之后若照旧
+     * 拿本地记录去问，得到的回答是「没有这条链」，而界面会把它显示成任务丢了。空串是升级
+     * 前的老记录，那时没有这个概念，按「不确定」处理，不做拦截。
+     */
+    val serverId: String = ""
 ) {
     val taskId: String get() = id
     val projectName: String get() = name

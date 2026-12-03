@@ -1,0 +1,55 @@
+package sh.hnet.comfychair.storage
+
+import java.io.File
+import sh.hnet.comfychair.burst.model.BurstProject
+import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
+
+/**
+ * 备份导入时对连拍数据的处置规则。
+ *
+ * 备份文件来自外部，里面的素材路径与任务状态都是「另一台手机的说法」。这两条判定要能单独
+ * 验证，所以与读写文件的代码分开放在这里。
+ */
+internal object BurstRestoreRules {
+
+    /**
+     * 一个项目里只留本机确实有的素材，其余引用（公共素材、分段自带图、手动尾帧、封面）一并去掉。
+     *
+     * [folder] 是本机素材目录，[kept] 是这次真正写进来的文件名。素材的路径必须既是这个目录里的
+     * 一层文件名、又确实在 [kept] 里，否则整项不留 —— 备份里的路径可以指向本机任何可读文件。
+     */
+    fun scrubOwnedAssets(project: BurstProject, folder: File, kept: Set<String>): BurstProject {
+        val assets = project.assets.filter { asset ->
+            try {
+                val file = File(asset.localUri).canonicalFile
+                file.name in kept && file.parentFile?.canonicalPath == folder.canonicalPath
+            } catch (e: Exception) {
+                false
+            }
+        }
+        val ids = assets.map { it.id }.toSet()
+        return project.copy(
+            assets = assets,
+            publicAssetIds = project.publicAssetIds.filter { it in ids },
+            segments = project.segments.map { segment ->
+                segment.copy(
+                    ownAssetIds = segment.ownAssetIds.filter { it in ids },
+                    referencedAssetIds = segment.referencedAssetIds.filter { it in ids }.toSet(),
+                    // 手动尾帧存的是素材 ID，不是路径。
+                    manualVideoUri = segment.manualVideoUri?.takeIf { it in ids }
+                )
+            },
+            slots = project.slots.map { slot -> slot.copy(assetId = slot.assetId?.takeIf { it in ids }) },
+            coverAssetId = project.coverAssetId?.takeIf { it in ids }
+        )
+    }
+
+    /**
+     * 换一台手机之后，另一台在跑的任务在本地没有任何东西可以接着跑；留着「进行中」会让后台
+     * 监视永远不退出，所以统一记成「不清楚」，交给界面等用户决定。
+     */
+    fun normalizeImportedTask(snapshot: BurstTaskSnapshot): BurstTaskSnapshot =
+        if (snapshot.status in BurstTaskSnapshot.LIVE_STATUSES) {
+            snapshot.copy(status = "unknown", lastSyncAt = 0L, spot = null, errorCode = null)
+        } else snapshot
+}

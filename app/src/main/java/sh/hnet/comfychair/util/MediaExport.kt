@@ -8,7 +8,6 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import androidx.core.content.FileProvider
 import java.io.File
 import java.io.OutputStream
 import java.util.UUID
@@ -93,9 +92,9 @@ object MediaExport {
     /** Write a share file and return a URI other apps can read, or null on failure. */
     suspend fun shareFile(context: Context, kind: Kind, write: (OutputStream) -> Unit): Uri? = withContext(Dispatchers.IO) {
         try {
-            val file = File(context.cacheDir, "$SHARE_FILE_PREFIX${UUID.randomUUID()}.${kind.extension}")
+            val file = ShareFiles.file(context, "$SHARE_FILE_PREFIX${UUID.randomUUID()}.${kind.extension}")
             file.outputStream().use(write)
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            ShareFiles.uri(context, file)
         } catch (e: Exception) {
             DebugLogger.e("MediaExport", "Writing share file failed: ${Obfuscator.error(e)}")
             null

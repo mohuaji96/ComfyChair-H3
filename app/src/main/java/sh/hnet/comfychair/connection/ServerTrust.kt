@@ -68,10 +68,22 @@ class ServerTrustStore(context: Context) {
         prefs.edit().putString(KEY_PROTOCOL_PREFIX + endpointKey(host, port), protocol).apply()
     }
 
+    /**
+     * Whether the user agreed to send credentials over an unencrypted connection to this endpoint.
+     * Off by default; only an explicit "connect over HTTP" decision turns it on.
+     */
+    fun isCleartextCredentialsAllowed(host: String, port: Int): Boolean =
+        prefs.getBoolean(KEY_CLEARTEXT_PREFIX + endpointKey(host, port), false)
+
+    fun allowCleartextCredentials(host: String, port: Int) {
+        prefs.edit().putBoolean(KEY_CLEARTEXT_PREFIX + endpointKey(host, port), true).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "ServerTrustPrefs"
         private const val KEY_PIN_PREFIX = "pin_"
         private const val KEY_PROTOCOL_PREFIX = "protocol_"
+        private const val KEY_CLEARTEXT_PREFIX = "cleartext_creds_"
 
         private fun endpointKey(host: String, port: Int) = "${host.lowercase()}:$port"
 

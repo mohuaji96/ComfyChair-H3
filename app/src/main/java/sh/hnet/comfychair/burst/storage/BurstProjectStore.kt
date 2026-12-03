@@ -124,13 +124,13 @@ class BurstProjectStore(private val rootDir: File) {
      * 素材本身不动，只把"已经传过了"这件事写进项目：一份项目里十几张图，每次提交
      * 重传一遍既慢又容易在中途失败，而失败的那部分现在会直接拦住整条提交。
      */
-    fun rememberServerNames(projectId: String, names: Map<String, String>) = synchronized(lock) {
-        if (names.isEmpty()) return@synchronized
+    fun rememberServerNames(projectId: String, serverId: String?, names: Map<String, String>) = synchronized(lock) {
+        if (names.isEmpty() || serverId.isNullOrBlank()) return@synchronized
         val project = loadProject(projectId) ?: return@synchronized
         val updated = project.assets.map { asset ->
-            val serverName = names[asset.id]
-            if (serverName.isNullOrBlank() || asset.serverFileName == serverName) asset
-            else asset.copy(serverFileName = serverName)
+            val serverName = names[asset.id] ?: return@map asset
+            if (asset.serverFileNameOn(serverId) == serverName) asset
+            else asset.withServerFileName(serverId, serverName)
         }
         if (updated == project.assets) return@synchronized
         saveProject(project.copy(assets = updated))
@@ -217,6 +217,8 @@ class BurstProjectStore(private val rootDir: File) {
                 id = UUID.randomUUID().toString(),
                 ownAssetIds = seg.ownAssetIds.mapNotNull { assetIdMap[it] },
                 referencedAssetIds = seg.referencedAssetIds.mapNotNull { assetIdMap[it] }.toSet(),
+                // 手动尾帧存的是素材 ID：跟着旧项目走的话，副本这一段永远找不到自己那张图。
+                manualVideoUri = seg.manualVideoUri?.let { assetIdMap[it] },
                 loras = seg.loras.map { it.copy(id = UUID.randomUUID().toString()) }
             )
         }
@@ -228,6 +230,8 @@ class BurstProjectStore(private val rootDir: File) {
             updatedAt = now,
             assets = newAssets,
             publicAssetIds = newPublicIds,
+            // 封面同理：指向旧项目的素材 ID 就是个指向别人的号。
+            coverAssetId = original.coverAssetId?.let { assetIdMap[it] },
             slots = emptyList(),
             loras = original.loras.map { it.copy(id = UUID.randomUUID().toString()) },
             segments = newSegments
@@ -306,7 +310,8 @@ class BurstProjectStore(private val rootDir: File) {
                 asset.copy(
                     localUri = newLocalUri,
                     fileName = newFileName,
-                    serverFileName = null,
+                    // 换了一张图，之前那些「已经传过了」的名字全都对不上这张新图。
+                    serverFileNames = emptyMap(),
                     addedAt = System.currentTimeMillis()
                 )
             } else asset

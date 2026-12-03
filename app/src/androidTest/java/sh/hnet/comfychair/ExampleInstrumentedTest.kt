@@ -19,6 +19,8 @@ class ExampleInstrumentedTest {
     fun useAppContext() {
         // Context of the app under test.
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("sh.hnet.comfychair", appContext.packageName)
+        // 断言写的是 applicationId，不是 namespace：两者在 572 底座合并后已经不同，
+        // 旧断言永远不可能成立，这条测试从来没真正跑过。
+        assertEquals(BuildConfig.APPLICATION_ID, appContext.packageName)
     }
 }

@@ -56,7 +56,7 @@ fun ApiProviderListScreen(
     val currentId by viewModel.currentId.collectAsStateWithLifecycle()
     // hasKey touches encrypted storage; recompute only when the list itself changes.
     val keys = remember(providers) {
-        providers.associate { it.id to ApiProviderStore.hasApiKey(context, it.id) }
+        providers.associate { it.id to ApiProviderStore.hasApiKey(context, it) }
     }
     var menuFor by remember { mutableStateOf<String?>(null) }
 

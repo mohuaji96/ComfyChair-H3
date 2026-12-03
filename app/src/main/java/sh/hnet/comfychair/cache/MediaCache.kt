@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +26,7 @@ import java.io.FileInputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.PriorityBlockingQueue
 import kotlin.coroutines.resume
+import sh.hnet.comfychair.util.ShareFiles
 
 /**
  * Stable cache key for media items.
@@ -1250,15 +1250,11 @@ object MediaCache {
 
             return withContext(Dispatchers.IO) {
                 try {
-                    // Create temp file for playback
-                    val tempFile = File(context.cacheDir, "playback_${keyStr.hashCode()}.mp4")
+                    // Create temp file for playback, in the one folder the provider exposes
+                    val tempFile = ShareFiles.file(context, "playback_${keyStr.hashCode()}.mp4")
                     tempFile.writeBytes(bytes)
 
-                    val uri = FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        tempFile
-                    )
+                    val uri = ShareFiles.uri(context, tempFile)
 
                     // Cache the URI for future use
                     videoUriCache[keyStr] = uri
@@ -1275,11 +1271,8 @@ object MediaCache {
                     // webm and showed a spinner over a file that was sitting right there.
                     val file = localFile(context, key, true)
                     if (file != null && file.exists()) {
-                        FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            file
-                        )
+                        // 缓存在 gallery_cache 里，这个目录在 provider 的声明范围内，不需要复制
+                        ShareFiles.uri(context, file)
                     } else null
                 } catch (_: Exception) {
                     null

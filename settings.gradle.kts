@@ -22,7 +22,15 @@ dependencyResolutionManagement {
     repositories {
         maven { url = uri("https://maven.aliyun.com/repository/google") }
         maven { url = uri("https://maven.aliyun.com/repository/public") }
-        google()
+        // 与 pluginManagement 里同一套范围：Google 的仓库只用来答 androidx / android / google
+        // 这些组，别的组不该在这里被查一遍——查询本身就是一次可以被改写的请求。
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
         mavenCentral()
         maven { url = uri("https://jitpack.io") }
     }

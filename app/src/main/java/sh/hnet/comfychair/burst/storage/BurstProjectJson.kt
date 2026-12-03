@@ -29,8 +29,12 @@ object BurstProjectJson {
                 assetsArr.put(JSONObject().apply {
                     put("id", asset.id)
                     put("localUri", asset.localUri)
-                    put("fileName", asset.fileName)
-                    asset.serverFileName?.let { put("serverFileName", it) }
+                     put("fileName", asset.fileName)
+                    if (asset.serverFileNames.isNotEmpty()) {
+                        put("serverFileNames", JSONObject().apply {
+                            asset.serverFileNames.forEach { (server, name) -> put(server, name) }
+                        })
+                    }
                     put("addedAt", asset.addedAt)
                 })
             }
@@ -127,7 +131,13 @@ object BurstProjectJson {
                         id = item.optString("id"),
                         localUri = item.optString("localUri"),
                         fileName = item.optString("fileName"),
-                        serverFileName = item.optString("serverFileName").takeIf { it.isNotBlank() },
+                        // 老项目只存过一个名字、没记是哪台服务器的，分不清就不认：代价是升上来
+                        // 之后重新传一次图，比拿错名字去渲染强。
+                        serverFileNames = item.optJSONObject("serverFileNames")?.let { map ->
+                            map.keys().asSequence()
+                                .mapNotNull { server -> map.optString(server).takeIf { it.isNotBlank() }?.let { server to it } }
+                                .toMap()
+                        } ?: emptyMap(),
                         addedAt = item.optLong("addedAt", System.currentTimeMillis())
                     )
                 )
@@ -308,6 +318,7 @@ object BurstProjectJson {
             put("currentSegment", snapshot.currentSegment)
             put("progress", snapshot.progress)
             put("status", snapshot.status)
+            if (snapshot.serverId.isNotBlank()) put("serverId", snapshot.serverId)
             snapshot.errorMessage?.let { put("errorMessage", it) }
             put("rawChainPayload", snapshot.rawChainPayload)
             snapshot.currentPromptId?.let { put("currentPromptId", it) }
@@ -347,6 +358,8 @@ object BurstProjectJson {
             currentStep = if (obj.has("currentStep")) obj.optInt("currentStep") else null,
             totalSteps = if (obj.has("totalSteps")) obj.optInt("totalSteps") else null,
             archived = obj.optBoolean("archived", false),
+            // 老记录没有这一项：空串表示「不确定是哪台服务器」，不做归属拦截。
+            serverId = obj.optString("serverId"),
             segments = project?.segments ?: emptyList(),
             snapshot = project
         )

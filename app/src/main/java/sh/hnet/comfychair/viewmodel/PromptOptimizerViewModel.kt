@@ -144,7 +144,7 @@ class PromptOptimizerViewModel : ViewModel() {
             index++
         }
         val copy = source.copy(id = ApiProviderStore.newId(), name = name)
-        ApiProviderStore.apiKey(ctx, id)?.let { key ->
+        ApiProviderStore.apiKey(ctx, source)?.let { key ->
             if (key.isNotBlank()) ApiProviderStore.setApiKey(ctx, copy.id, key)
         }
         val list = providers.value.toMutableList()
@@ -238,7 +238,8 @@ class PromptOptimizerViewModel : ViewModel() {
     private fun refreshKeyFlag() {
         val ctx = appContext ?: return
         val id = currentId.value ?: return
-        keyPresent.value = ApiProviderStore.hasApiKey(ctx, id)
+        val provider = providers.value.firstOrNull { it.id == id }
+        keyPresent.value = provider != null && ApiProviderStore.hasApiKey(ctx, provider)
     }
 
     /**
@@ -277,7 +278,7 @@ class PromptOptimizerViewModel : ViewModel() {
             return
         }
 
-        val key = ApiProviderStore.apiKey(ctx, provider.id).orEmpty()
+        val key = ApiProviderStore.apiKey(ctx, provider).orEmpty()
         inputForRun = input
         englishForRun = provider.english
         optimize.value = OptimizeUiState(
@@ -372,7 +373,7 @@ class PromptOptimizerViewModel : ViewModel() {
             return
         }
         val key = draftKey?.takeIf { it.isNotBlank() }
-            ?: ApiProviderStore.apiKey(ctx, provider.id).orEmpty()
+            ?: ApiProviderStore.apiKey(ctx, provider).orEmpty()
 
         test.value = TestUiState(running = true)
         viewModelScope.launch {

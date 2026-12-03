@@ -747,13 +747,18 @@ class SettingsViewModel : ViewModel() {
                 _events.emit(SettingsEvent.ShowToast(R.string.error_backup_restore))
                 return@launch
             }
+            file.refusal?.let { reason ->
+                DebugLogger.w(TAG, "Backup file refused before parsing")
+                _events.emit(SettingsEvent.ShowToast(reason))
+                return@launch
+            }
 
             when (val result = BackupRestore.restore(context, file.json)) {
                 is RestoreResult.Success -> {
                     // Reload AppSettings into ViewModel state, preserving debug logging if it was enabled
                     reloadAppSettings(context, preserveDebugLogging = wasDebugLoggingEnabled)
                     // A partial restore was reported with the skipped items
-                    if (result.skippedWorkflows.isEmpty() && result.skippedPrompts.isEmpty()) {
+                    if (!result.partial) {
                         _events.emit(SettingsEvent.ShowToast(R.string.msg_backup_restore_success))
                     }
                     _events.emit(SettingsEvent.SavedStateChanged)

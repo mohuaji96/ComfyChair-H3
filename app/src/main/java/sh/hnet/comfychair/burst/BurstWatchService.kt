@@ -45,6 +45,8 @@ class BurstWatchService : Service() {
         private const val CHANNEL_ID = "h3_burst_watch"
         private const val NOTIFICATION_ID = 4207
         private const val TICK_MS = 5_000L
+        /** 一分钟都连不上就算了：链在服务器那边继续跑，回来再说。 */
+        private const val SILENT_TICKS_BEFORE_STOP = 12
 
         private val LIVE = setOf("running", "queued", "submitting", "pausing", "stopping")
 
@@ -90,6 +92,16 @@ class BurstWatchService : Service() {
         return START_STICKY
     }
 
+    /**
+     * The system gives a foreground service a limited run when it cannot be kept; when that runs
+     * out it calls this. Nothing here can be resumed by staying alive, and leaving the
+     * notification behind would claim a chain is still being watched when it is not.
+     */
+    override fun onTimeout(startId: Int) {
+        stopSelf(startId)
+        super.onTimeout(startId)
+    }
+
     override fun onDestroy() {
         job?.cancel()
         scope.cancel()
@@ -98,24 +110,35 @@ class BurstWatchService : Service() {
 
     private suspend fun watch() {
         val store = BurstTaskStore(this)
+        // 连续多少轮读不到东西就收摊。只是短暂断网不必立刻撤掉通知，但一条链跑到手机
+        // 再也连不上服务器之后，这个服务不该永远留在状态栏里说「正在读」。
+        var silentTicks = 0
         while (currentCoroutineContext().isActive) {
             if (!AppSettings.isRelayNotifyEnabled(this)) {
                 stopSelf()
                 return
             }
-            val tasks = store.listSnapshots()
-            val live = tasks.filter { it.status in LIVE }
+            val live = store.listSnapshots().filter { it.status in LIVE }
             if (live.isEmpty()) {
                 stopSelf()
                 return
             }
             val client = ConnectionManager.clientOrNull
-            if (client != null) {
+            if (client == null) {
+                silentTicks++
+                if (silentTicks >= SILENT_TICKS_BEFORE_STOP) {
+                    stopSelf()
+                    return
+                }
+            } else {
+                silentTicks = 0
                 live.forEach { task ->
+                    // 一轮只发起一次请求：同一条链上面已经取消，任务不会因为没连上而重复问。
                     runCatching { BurstTaskCoordinator.syncTaskStatus(this, client, store, task.id) }
                 }
             }
-            val text = describe(BurstTaskStore(this).listSnapshots())
+            // 一轮只读一次盘：这一份读数既是同步结果，也是通知上的文字。
+            val text = describe(store.listSnapshots())
             if (text != shownText) {
                 shownText = text
                 runCatching { notify(text) }

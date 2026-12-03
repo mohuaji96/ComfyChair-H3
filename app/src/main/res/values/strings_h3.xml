@@ -698,6 +698,8 @@
     <string name="h3_burst_err_control_gone">This task no longer exists on the server</string>
     <string name="h3_burst_note_needs_review">One segment finished without a confirmed result; check it on the server</string>
     <string name="h3_burst_note_missing_chain">The server has no record of this chain; it may not have been submitted</string>
+    <string name="h3_burst_err_other_server">This task was submitted to another server. Switch back to that server to control it</string>
+    <string name="h3_burst_err_orphan_assets">%1$d reference images no longer exist in this project. Add them again before submitting</string>
     <string name="h3_burst_status_submitting">Sending</string>
     <string name="h3_burst_status_unknown">Unconfirmed</string>
     <string name="h3_burst_status_stopped">Stopped</string>

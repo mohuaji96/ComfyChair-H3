@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     FileProvider paths configuration
-    Defines which directories can be shared via FileProvider
+    Only the folders below can be handed to another app. The share folder holds the files written
+    for one share action; the gallery cache is read in place, so a large video is not copied twice.
+    The internal files folder is not exposed any more: media shown from there is copied over first.
 -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Cache directory for temporary share files -->
-    <cache-path name="shared_images" path="." />
-    <!-- Files directory for saved videos and images -->
-    <files-path name="internal_files" path="." />
+    <cache-path name="shared_files" path="share/" />
+    <cache-path name="playback_cache" path="gallery_cache/" />
 </paths>

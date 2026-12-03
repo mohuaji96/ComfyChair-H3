@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.core.content.FileProvider
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +25,7 @@ import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.util.GenerationOutput
 import sh.hnet.comfychair.util.GenerationOutputs
 import sh.hnet.comfychair.util.Obfuscator
+import sh.hnet.comfychair.util.ShareFiles
 import sh.hnet.comfychair.util.VideoUtils
 
 /**
@@ -510,14 +510,13 @@ object MediaStateHolder {
                     if (!videoBytes.containsKey(key)) return@withContext null
                     InMemoryVideo.uriFor("state_${key.filename(serverId)}") { videoBytes[key] }
                 } else {
-                    // Disk-first: return URI to the stored file directly
+                    // Disk-first: the stored file lives in the app's internal storage, which the
+                    // provider no longer exposes, so one copy is written for this share.
                     val file = File(context.filesDir, key.filename(serverId))
                     if (file.exists()) {
-                        FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            file
-                        )
+                        val shared = ShareFiles.file(context, file.name)
+                        file.copyTo(shared, overwrite = true)
+                        ShareFiles.uri(context, shared)
                     } else null
                 }
             } catch (_: Exception) {

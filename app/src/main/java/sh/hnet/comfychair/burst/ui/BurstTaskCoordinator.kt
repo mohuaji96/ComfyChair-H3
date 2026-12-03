@@ -13,6 +13,7 @@ import sh.hnet.comfychair.burst.model.BurstChainPlan
 import sh.hnet.comfychair.burst.model.BurstProject
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.burst.storage.BurstProjectStore
+import sh.hnet.comfychair.burst.storage.BurstTaskOwnership
 import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.workflow.H3Plan
@@ -32,9 +33,19 @@ import java.util.UUID
  */
 object BurstTaskCoordinator {
 
-    suspend fun uploadAssetIfNeeded(context: Context, client: ComfyUIClient, asset: BurstAsset): String? =
+    /**
+     * 这张图在 [serverId] 那台服务器上的文件名；没传过就传一次。
+     *
+     * 名字按服务器分开记：换一台服务器就是另一套文件系统，拿上一台的名字过去只会让那边找不到图。
+     */
+    suspend fun uploadAssetIfNeeded(
+        context: Context,
+        client: ComfyUIClient,
+        asset: BurstAsset,
+        serverId: String? = null
+    ): String? =
         withContext(Dispatchers.IO) {
-            if (!asset.serverFileName.isNullOrBlank()) return@withContext asset.serverFileName
+            asset.serverFileNameOn(serverId)?.let { return@withContext it }
             val file = File(asset.localUri)
             if (!file.exists() || file.length() == 0L) return@withContext null
             val bytes = file.readBytes()
@@ -86,7 +97,20 @@ object BurstTaskCoordinator {
                 it.manualVideoUri?.let { uri -> add(uri) }
             }
         }
+        // 这一趟交给哪台服务器：素材名与任务记录都按它分开算。
+        val serverId = ConnectionManager.currentServerId
+
         val limit = H3Plan.refLimit(spec)
+
+        // 名单里点得到、素材列表里已经没有了（删图、或别处改过项目）：这一段的参考位会整位
+        // 往前挪，画出来的片子跟用户看到的不是同一份。宁可说清楚，也不静默少一张图。
+        val known = project.assets.map { it.id }.toSet()
+        val orphans = usedIds - known
+        if (orphans.isNotEmpty()) {
+            return@withContext Result.failure(
+                Exception(context.getString(R.string.h3_burst_err_orphan_assets, orphans.size))
+            )
+        }
 
         // 1.5 装不下就先说，别等上传完十张图再让服务器砍队尾。
         // 名字用素材自己的文件名，用户才知道是哪张图被挤出去了。
@@ -117,7 +141,7 @@ object BurstTaskCoordinator {
         val assetMap = mutableMapOf<String, String>()
         val failed = mutableListOf<String>()
         project.assets.filter { it.id in usedIds }.forEach { asset ->
-            val serverName = uploadAssetIfNeeded(context, client, asset)
+            val serverName = uploadAssetIfNeeded(context, client, asset, serverId)
             if (serverName != null) assetMap[asset.id] = serverName
             else failed.add(asset.fileName.ifBlank { asset.id })
         }
@@ -129,7 +153,7 @@ object BurstTaskCoordinator {
         }
         // 传上去的名字记进项目：下次提交不必重传同一批图。写盘失败不影响这次提交。
         projectStore?.let { store ->
-            runCatching { store.rememberServerNames(project.id, assetMap) }
+            runCatching { store.rememberServerNames(project.id, serverId, assetMap) }
         }
 
         // 2. 逐段渲染整图
@@ -237,6 +261,7 @@ object BurstTaskCoordinator {
             currentSegment = 1,
             segments = project.segments,
             projectId = project.id,
+            serverId = serverId.orEmpty(),
             snapshot = project
         )
         taskStore.saveSnapshot(pending)
@@ -292,20 +317,20 @@ object BurstTaskCoordinator {
         taskId: String,
         action: String
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        refuseOtherServer(context, taskStore, taskId)?.let { return@withContext it }
         // Stop means stop now: on a plugin that can cut a running prompt, do not spend another
         // segment's minutes before the queue actually ends.
         val stopNow = action == "stop"
         when (val answer = H3RelayClient.control(client, taskId, action, cancelCurrent = stopNow)) {
             is H3RelayClient.Answer.Ok -> {
                 val summary = answer.value
-                taskStore.getSnapshot(taskId)?.let { current ->
-                    val updated = current.copy(
+                taskStore.updateSnapshot(taskId) { current ->
+                    current.copy(
                         status = statusOf(summary),
                         progress = if (summary.of > 0) ((summary.done * 100) / summary.of).coerceIn(0, 100) else current.progress,
                         currentSegment = summary.current,
                         errorMessage = summary.error
                     )
-                    taskStore.saveSnapshot(updated)
                 }
                 Result.success(Unit)
             }
@@ -334,38 +359,39 @@ object BurstTaskCoordinator {
         summary: H3RelayClient.Summary,
         recordResults: Boolean = true
     ): BurstTaskSnapshot? = withContext(Dispatchers.IO) {
-        val current = taskStore.getSnapshot(summary.chainId) ?: return@withContext null
-                val calcProgress = if (summary.of > 0) {
-                    ((summary.done * 100) / summary.of).coerceIn(0, 100)
-                } else 0
-                // 「需人工确认」不是失败，也不该显示成还在跑：服务端说不清那一段的结局，
-                // 手机就把这条记录标成待核对，重试按钮对它开放。
-                //
-                // 请求过停止/暂停、但服务端还没落地的那几秒，不能照抄 state：那时 state 仍是
-                // running，界面就毫无变化，按下去像没按。停止有三种在途状态（停了但要等本段、
-                // 掐断但队列没确认、正在掐），都算「正在停止」。
-                val status = statusOf(summary)
-                val updated = current.copy(
-                    status = status,
-                    progress = if (summary.state == "done") 100 else calcProgress,
-                    currentSegment = summary.current,
-                    totalSegments = if (summary.of > 0) summary.of else current.totalSegments,
-                    currentPromptId = summary.promptId ?: current.currentPromptId,
-                    errorMessage = summary.error
-                        ?: if (summary.needsReview) context.getString(R.string.h3_burst_note_needs_review) else null,
-                    // 这一次读数就是「刚才还对得上号」的证据：列表按它判断快照旧不旧。
-                    lastSyncAt = System.currentTimeMillis(),
-                    spot = summary.spot,
-                    queuedSec = summary.queuedSec,
-                    runningSec = summary.runningSec,
-                    errorCode = summary.errorCode
-                )
-                taskStore.saveSnapshot(updated)
+        // 读数与写回在同一个锁里完成：轮询、抽屉、前台服务三处同时在读同一条链，各写各的
+        // 会互相盖掉，进度条就会来回跳。
+        val updated = taskStore.updateSnapshot(summary.chainId) { current ->
+            val calcProgress = if (summary.of > 0) {
+                ((summary.done * 100) / summary.of).coerceIn(0, 100)
+            } else 0
+            // 「需人工确认」不是失败，也不该显示成还在跑：服务端说不清那一段的结局，
+            // 手机就把这条记录标成待核对，重试按钮对它开放。
+            //
+            // 请求过停止/暂停、但服务端还没落地的那几秒，不能照抄 state：那时 state 仍是
+            // running，界面就毫无变化，按下去像没按。停止有三种在途状态（停了但要等本段、
+            // 掐断但队列没确认、正在掐），都算「正在停止」。
+            current.copy(
+                status = statusOf(summary),
+                progress = if (summary.state == "done") 100 else calcProgress,
+                currentSegment = summary.current,
+                totalSegments = if (summary.of > 0) summary.of else current.totalSegments,
+                currentPromptId = summary.promptId ?: current.currentPromptId,
+                errorMessage = summary.error
+                    ?: if (summary.needsReview) context.getString(R.string.h3_burst_note_needs_review) else null,
+                // 这一次读数就是「刚才还对得上号」的证据：列表按它判断快照旧不旧。
+                lastSyncAt = System.currentTimeMillis(),
+                spot = summary.spot,
+                queuedSec = summary.queuedSec,
+                runningSec = summary.runningSec,
+                errorCode = summary.errorCode
+            )
+        } ?: return@withContext null
 
-                if (recordResults && (summary.state == "done" || summary.done > 0)) {
-                    runCatching { recordSequence(context, client, summary.chainId, current.name) }
-                }
-                updated
+        if (recordResults && (summary.state == "done" || summary.done > 0)) {
+            runCatching { recordSequence(context, client, summary.chainId, updated.name) }
+        }
+        updated
     }
 
     /**
@@ -382,6 +408,7 @@ object BurstTaskCoordinator {
         index: Int,
         mode: String? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        refuseOtherServer(context, taskStore, taskId)?.let { return@withContext it }
         when (val answer = H3RelayClient.retrySegment(client, taskId, index, mode)) {
             is H3RelayClient.Answer.Ok -> {
                 applyChainSummary(context, client, taskStore, answer.value)
@@ -396,17 +423,17 @@ object BurstTaskCoordinator {
     }
 
     suspend fun setArchived(
+        context: Context,
         client: ComfyUIClient,
         taskStore: BurstTaskStore,
         taskId: String,
         archived: Boolean
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        refuseOtherServer(context, taskStore, taskId)?.let { return@withContext it }
         when (val answer = H3RelayClient.archive(client, taskId, archived)) {
             is H3RelayClient.Answer.Ok -> {
                 // 归档状态存在服务端，但列表读的是本地快照：不写回本地，按了归档界面没变化。
-                taskStore.getSnapshot(taskId)?.let { current ->
-                    taskStore.saveSnapshot(current.copy(archived = archived))
-                }
+                taskStore.updateSnapshot(taskId) { it.copy(archived = archived) }
                 Result.success(Unit)
             }
             is H3RelayClient.Answer.Rejected -> Result.failure(
@@ -430,6 +457,10 @@ object BurstTaskCoordinator {
         taskId: String,
         withOutputs: Boolean
     ): Result<Int> = withContext(Dispatchers.IO) {
+        // 别的服务器上的链不能在这里删：本地记录删了，那边还留着一条谁也看不见的。
+        refuseOtherServer(context, taskStore, taskId)?.let {
+            return@withContext Result.failure(it.exceptionOrNull()!!)
+        }
         when (val answer = H3RelayClient.deleteChain(client, taskId, withOutputs)) {
             is H3RelayClient.Answer.Ok -> {
                 SequenceStore.forgetChain(context, taskId)
@@ -447,6 +478,22 @@ object BurstTaskCoordinator {
             )
             is H3RelayClient.Answer.Unreachable -> Result.failure(Exception(answer.message))
         }
+    }
+
+    /**
+     * 这条链在别的服务器上时，返回一句说明；属于当前服务器、或谁都说不太清时返回 null。
+     *
+     * 不说住的话，换服务器之后按「停止」得到的是「服务器上找不到这条链」，看起来像任务丢了。
+     */
+    private fun refuseOtherServer(
+        context: Context,
+        taskStore: BurstTaskStore,
+        taskId: String
+    ): Result<Unit>? {
+        val snapshot = taskStore.getSnapshot(taskId) ?: return null
+        val serverId = ConnectionManager.currentServerId
+        if (BurstTaskOwnership.belongsToServer(snapshot, serverId)) return null
+        return Result.failure(Exception(context.getString(R.string.h3_burst_err_other_server)))
     }
 
     /**
@@ -526,6 +573,9 @@ object BurstTaskCoordinator {
         taskStore: BurstTaskStore,
         taskId: String
     ): Result<BurstTaskSnapshot?> = withContext(Dispatchers.IO) {
+        refuseOtherServer(context, taskStore, taskId)?.let {
+            return@withContext Result.failure(it.exceptionOrNull()!!)
+        }
         val current = taskStore.getSnapshot(taskId) ?: return@withContext Result.success(null)
         when (val answer = H3RelayClient.chain(client, taskId)) {
             is H3RelayClient.Answer.Ok -> {
@@ -542,14 +592,18 @@ object BurstTaskCoordinator {
             )
             // 服务器上找不到这条链：提交可能根本没落地。留着「提交中」会永远转下去，
             // 所以标成待核对，让用户可以重试。
+            //
+            // 「暂停中」「停止中」也一样：服务端既然没有这条链，那个请求就不会再落地，
+            // 留着它会让后台监视一直认为还有活要跟，状态栏里的那条通知永远撤不掉。
             is H3RelayClient.Answer.Gone -> {
-                if (current.status == "submitting" || current.status == "running" || current.status == "queued") {
-                    val updated = current.copy(
-                        status = "unknown",
-                        errorMessage = context.getString(R.string.h3_burst_note_missing_chain)
-                    )
-                    taskStore.saveSnapshot(updated)
-                    Result.success(updated)
+                if (current.status in BurstTaskSnapshot.LIVE_STATUSES) {
+                    val updated = taskStore.updateSnapshot(taskId) {
+                        it.copy(
+                            status = "unknown",
+                            errorMessage = context.getString(R.string.h3_burst_note_missing_chain)
+                        )
+                    }
+                    Result.success(updated ?: current)
                 } else {
                     Result.success(current)
                 }
