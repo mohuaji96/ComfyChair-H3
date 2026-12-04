@@ -13,8 +13,8 @@ plugins {
  * hand. Checking it here turns a typo into a build error instead of a version that has to be
  * skipped afterwards.
  */
-val appVersionCode = 530
-val appVersionName = "0.9.8.8382.662-h3"
+val appVersionCode = 531
+val appVersionName = "0.9.8.8382.663-h3"
 
 // Hoisted out of the android block: verifyReleaseSigning needs the same answer, and a val declared
 // inside android {} is not visible to the task registrations below it.

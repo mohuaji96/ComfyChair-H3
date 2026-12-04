@@ -44,7 +44,7 @@ class P2FixTest {
             "race.kind" to "人类",
             "camera.shot" to "全身照"
         )
-        val companions = Regex("另一位是").findAll(text).count()
+        val companions = Regex("另一位女性是").findAll(text).count()
         assertEquals("四人档只写了 $companions 位女伴：$text", 3, companions)
     }
 }

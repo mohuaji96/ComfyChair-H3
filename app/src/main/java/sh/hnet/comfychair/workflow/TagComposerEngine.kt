@@ -985,6 +985,9 @@ class TagComposerEngine(
             val lead = library.constraints.raceLead[kind].orEmpty()
             buildString {
                 append(lead)
+                // 「一位」要贴着人，不能挂在句首：句首紧跟的是妆容，写成「一位低位腮红」
+                // 会让量词和名词之间隔着五六个短语，模型按「一位低位腮红」理解。
+                append(WOMAN_ARTICLE)
                 append(age)
                 // 没有前置（自定义种族没写 raceLead）或前置以「，」收尾时，年龄要带「的」；
                 // 已经以「的」收尾就别再叠一个。
@@ -996,6 +999,7 @@ class TagComposerEngine(
             }
         } else {
             buildString {
+                append(WOMAN_ARTICLE)
                 if (age.isNotEmpty()) append(age).append("的")
                 append(ethnicity)
                 append(lookTail)
@@ -1003,7 +1007,9 @@ class TagComposerEngine(
                 append(nounTail)
             }
         }
-        return listOf(makeup, faceDetailLook, core).filter { it.isNotEmpty() }.joinToString("，").ifEmpty { null }
+        // 身份在前、妆容在后：量词「一位」贴着人，后面再铺碎片，读起来才是
+        // 「她是一位…女天使，低位腮红，苍白肤色」。
+        return listOf(core, makeup, faceDetailLook).filter { it.isNotEmpty() }.joinToString("，").ifEmpty { null }
     }
 
     /** 年龄词里已经带了「熟女」，气质再写一遍就成了「四十岁熟女的熟女护士」。 */
@@ -1085,7 +1091,8 @@ class TagComposerEngine(
                 lookOut.endsWith("女") || nounOut in GENDERLESS
             ) "" else "女"
             buildString {
-                append("另一位是")
+                // 「另一位是一位…」两个「位」挨着太别扭，中间垫一个「女性」隔开。
+                append("另一位女性是").append(WOMAN_ARTICLE)
                 if (age.isNotEmpty()) append(age).append("的")
                 append(lookOut)
                 append(female)
@@ -1313,21 +1320,17 @@ class TagComposerEngine(
                         dressed.isEmpty() -> "穿${innerDressed.joinToString("，")}"
                         else -> "内搭${innerDressed.joinToString("，")}"
                     }
-                    val groups = listOfNotNull(
-                        "穿${dressed.joinToString("，")}".takeIf { dressed.isNotEmpty() },
-                        innerPhrase
-                    ) + stateClothes + wearGroups(worn)
-                    if (groups.isNotEmpty()) append(groups.joinToString("，"))
-                    bare.forEachIndexed { index, text ->
-                        if (groups.isNotEmpty() || index > 0) append("，")
-                        append(text)
-                    }
+                    // 穿 / 状态 / 戴 / 拿 四类各自断句，类别内部仍用逗号。全用逗号时
+                    // 「衣服半透明」排在马丁靴后面像第五件衣服，「戴着」前面那个逗号
+                    // 也容易被当成戴着马丁靴。
+                    append(wearSegments(dressed, innerPhrase, stateClothes, bare, worn).joinToString("；"))
                 }
             }
             if (sentence.isNotEmpty()) blocks += listOf(sentence)
         } else {
-            // 没有男性时不拆「她是…」那句，但衣物同样要按穿/状态/戴/拿分组，
-            // 否则配饰和道具会裸列成「花环，金框墨镜，素圈戒指，跳蛋」，衣物细节则会变成「穿露出一边乳房」。
+            // 没有男性时同样要起一句「她是一位…」：整段原本没有主语，碎片会被摊到画面里
+            // 所有人身上。衣物按穿/状态/戴/拿分段，否则配饰和道具会裸列成
+            // 「花环，金框墨镜，素圈戒指，跳蛋」，衣物细节则会变成「穿露出一边乳房」。
             val body = listOfNotNull(personLine) + heroItems.filter { it.first in HER_BODY }
                 .map { (_, value) -> BARE_WORD[value] ?: value }
             val wearItems = heroItems.filter { it.first !in HER_BODY }
@@ -1345,10 +1348,11 @@ class TagComposerEngine(
             val bare = wearItems.map { it.second }.filter { it in BARE_WORD }
                 .map { BARE_WORD.getValue(it) }
             val parts = listOfNotNull(
-                body.joinToString("，").takeIf { body.isNotEmpty() },
-                "穿${clothes.joinToString("，")}".takeIf { clothes.isNotEmpty() }
-            ) + stateClothes + wearGroups(worn) + bare
-            if (parts.isNotEmpty()) blocks += listOf(parts.joinToString("，"))
+                body.joinToString("，").takeIf { body.isNotEmpty() }?.let { "她是$it" },
+                wearSegments(clothes, null, stateClothes, bare, worn)
+                    .joinToString("；").takeIf { it.isNotEmpty() }
+            )
+            if (parts.isNotEmpty()) blocks += listOf(parts.joinToString("；"))
         }
 
         val act = mutableListOf<String>()
@@ -1489,7 +1493,7 @@ class TagComposerEngine(
         val pos = library.constraints.pos
         val prefixes = listOf(
             "wear" to "戴着", "tie" to "系着", "attach" to "贴着",
-            "placed" to "旁边摆着", "hold" to "拿着"
+            "placed" to "旁边摆着", "hold" to HOLD_PREFIX
         )
         val buckets = LinkedHashMap<String, MutableList<String>>()
         items.forEach { (categoryId, text) ->
@@ -1503,6 +1507,32 @@ class TagComposerEngine(
             val words = buckets.getValue(prefix).joinToString("，")
             if (prefix.isEmpty()) words else prefix + words
         }
+    }
+
+    /**
+     * 穿着段按 穿 / 状态 / 戴 / 拿 四类分开，段间用分号，段内仍用逗号。
+     *
+     * 全用逗号时「衣服半透明」排在马丁靴后面像第五件衣物，「戴着」前面那个逗号也容易
+     * 被读成戴着马丁靴。状态短语自带谓词，只能自己成段。
+     */
+    private fun wearSegments(
+        dressed: List<String>,
+        innerPhrase: String?,
+        stateClothes: List<String>,
+        bare: List<String>,
+        worn: List<Pair<String, String>>
+    ): List<String> {
+        val groups = wearGroups(worn)
+        val clothing = listOfNotNull(
+            "穿${dressed.joinToString("，")}".takeIf { dressed.isNotEmpty() },
+            innerPhrase
+        ).joinToString("，")
+        // 无内裤 / 无内衣 这类否定式也是穿脱状态，跟状态短语同一段。
+        val state = (stateClothes + bare).joinToString("，")
+        // 配饰（戴 / 系 / 贴 / 摆在旁边）合成一段，只能「拿」的道具另起一段。
+        val accessory = groups.filterNot { it.startsWith(HOLD_PREFIX) }.joinToString("，")
+        val props = groups.filter { it.startsWith(HOLD_PREFIX) }.joinToString("，")
+        return listOf(clothing, state, accessory, props).filter { it.isNotEmpty() }
     }
 
     /**
@@ -2896,6 +2926,12 @@ class TagComposerEngine(
     }
 
     companion object {
+        /** 女性人物句的量词，贴在身份名词前，不挂句首。 */
+        private const val WOMAN_ARTICLE = "一位"
+
+        /** 道具只能「拿」：穿着段里靠这个前缀把道具单独分出来。 */
+        private const val HOLD_PREFIX = "拿着"
+
         private const val OUTFIT_STATE = "outfitState"
         private const val PEOPLE = "people"
         private const val POSE = "pose"

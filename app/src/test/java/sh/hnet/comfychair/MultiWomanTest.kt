@@ -50,7 +50,7 @@ class MultiWomanTest {
         return TagComposerEngine(library)
     }
 
-    private fun count(text: String) = Regex("另一位是").findAll(text).count()
+    private fun count(text: String) = Regex("另一位女性是").findAll(text).count()
 
     @Test
     fun twoWomenGetTwoDescriptions() {
@@ -92,10 +92,24 @@ class MultiWomanTest {
         )
         val e = engine()
         val text = e.compose(picks)
-        val companion = text.lines().first { it.contains("另一位是") }
+        val companion = text.lines().first { it.contains("另一位女性是") }
         assertTrue("第二位不该还是妖精，实际是 $companion", !companion.contains("妖精"))
         assertTrue("第二位不该还是清纯，实际是 $companion", !companion.contains("清纯"))
         assertTrue("第二位不该还是二十八岁，实际是 $companion", !companion.contains("二十八岁"))
+    }
+
+    /** 第二位也是「一位」，中间垫一个「女性」把两个「位」隔开。 */
+    @Test
+    fun theCompanionCarriesTheSameArticle() {
+        val picks = mutableMapOf(
+            "people.count" to TagPick("两个女孩", locked = true),
+            "race.kind" to TagPick("人类", locked = true),
+            "person.look" to TagPick("清纯", locked = true),
+            "person.age" to TagPick("二十八岁", locked = true)
+        )
+        val companion = engine().compose(picks).lines().first { it.contains("另一位女性是") }
+        assertTrue("第二位要说「另一位女性是一位」，实际是 $companion", companion.startsWith("另一位女性是一位"))
+        assertTrue("不该出现连着的两个「位」，实际是 $companion", !companion.contains("另一位是一位"))
     }
 
     @Test

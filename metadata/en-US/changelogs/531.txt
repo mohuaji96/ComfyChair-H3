@@ -1,0 +1,8 @@
+v0.9.8.8382.663-h3
+Updates:
+- The woman's sentence opens with "she is a": the article sits against her noun, with makeup and appearance details after it
+- Solo, two-person and group scenes all start the same way
+- A second woman is written "another woman is a", so the two counters no longer run together
+- Clothing splits into four segments, worn, state, accessories and held items, separated by semicolons
+Fixes:
+- A solo scene described the woman without a subject, so her fragments could spread onto everyone in frame

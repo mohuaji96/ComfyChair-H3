@@ -73,13 +73,13 @@ class PersonClauseTest {
     @Test
     fun fantasyInsertsThePersonWordsBeforeTheRaceName() {
         val text = prompt("妖精")
-        assertTrue("实际是 $text", text.contains("娇小身躯，透明脉络薄翼，散发微光的二十八岁韩国清纯女妖精"))
+        assertTrue("实际是 $text", text.contains("娇小身躯，透明脉络薄翼，散发微光的一位二十八岁韩国清纯女妖精"))
     }
 
     @Test
     fun aRaceWhoseLeadEndsOnACommaTakesThePossessive() {
         val text = prompt("美人鱼")
-        assertTrue("实际是 $text", text.contains("鱼尾，二十八岁的韩国清纯女美人鱼"))
+        assertTrue("实际是 $text", text.contains("鱼尾，一位二十八岁的韩国清纯女美人鱼"))
     }
 
     @Test
@@ -126,9 +126,14 @@ class PersonClauseTest {
         assertTrue("实际是 $text", text.contains("绝世美女般的龙女"))
     }
 
-    /** 妆容并进形象以后仍在人物句最前面。 */
+    /**
+     * 身份在前、妆容在后。
+     *
+     * 量词「一位」要贴着身份名词，妆容排到前面就成了「一位烟熏妆」，量词与名词之间
+     * 隔着五六个短语，模型会按「一位烟熏妆」理解。
+     */
     @Test
-    fun makeupLeadsTheSentence() {
+    fun theNounLeadsAndMakeupFollows() {
         val picks = mutableMapOf(
             "people.count" to TagPick("单人女孩", locked = true),
             "race.kind" to TagPick("人类", locked = true),
@@ -136,7 +141,15 @@ class PersonClauseTest {
             "person.face" to TagPick("烟熏妆", locked = true)
         )
         val text = engine().compose(picks)
-        assertTrue("妆容要排在人物句最前，实际是 $text", text.contains("烟熏妆，二十八岁的女孩"))
-        assertEquals(true, text.lines().any { it.trimStart().startsWith("烟熏妆") })
+        assertTrue("身份要排在妆容前，实际是 $text", text.contains("一位二十八岁的女孩，烟熏妆"))
+        assertTrue("整句要以「她是」起头，实际是 $text", text.lines().any { it.trimStart().startsWith("她是一位") })
+        assertFalse("量词悬空成了「一位烟熏妆」，实际是 $text", text.contains("一位烟熏妆"))
+    }
+
+    /** 单人场景也要有主语和量词，不能只剩一串碎片。 */
+    @Test
+    fun theArticleSitsOnTheNounNotTheSentenceHead() {
+        val text = prompt("人类")
+        assertTrue("实际是 $text", text.contains("她是一位二十八岁的韩国清纯女孩"))
     }
 }
