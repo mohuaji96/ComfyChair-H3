@@ -134,7 +134,7 @@
     <string name="h3_got_it">Got it</string>
     <string name="h3_declare_title">Auto last-frame note</string>
     <string name="h3_declare_what">What it writes</string>
-    <string name="h3_declare_line">Adds one line at the top of the prompt saying picture %1$d is the final frame of the previous segment.</string>
+    <string name="h3_declare_line">Adds one line saying picture %1$d is the final frame of the previous segment.</string>
     <string name="h3_declare_next">You only describe the next step</string>
     <string name="h3_declare_no_desc">No need to describe the frame again, or repeat the look and clothing; that line already covers it.</string>
     <string name="h3_declare_dup">Will it duplicate?</string>
@@ -549,9 +549,22 @@
     <string name="h3_burst_aspect_ratio">Aspect Ratio</string>
     <string name="h3_burst_resolution">Resolution</string>
     <string name="h3_burst_transition_label">Transition Mode</string>
-    <string name="h3_burst_transition_auto_tail">Auto tail-frame (uses last workflow reference slot)</string>
+    <string name="h3_burst_transition_auto_tail">Auto tail-frame</string>
+    <string name="h3_burst_transition_auto_tail_note">Carries the previous segment\'s last frame over as this one\'s first, in the workflow\'s last reference slot</string>
     <string name="h3_burst_transition_none">No tail-frame transition</string>
+    <string name="h3_burst_transition_none_note">Segments stand on their own; no picture is carried over</string>
     <string name="h3_burst_transition_manual_video">Manually upload previous video</string>
+    <string name="h3_burst_transition_manual_video_note">Pick the previous clip yourself and take its last frame as the tail</string>
+    <string name="h3_burst_declare_short">Write tail-frame line</string>
+    <string name="h3_burst_declare_already">This prompt already states the tail frame, nothing to add</string>
+    <string name="h3_burst_declare_first">The first segment has no previous one</string>
+    <string name="h3_burst_declare_tail_only">Tail frame only, no other reference, treated as text-to-video</string>
+    <string name="h3_burst_declare_not_auto">Only written for automatic tail frames</string>
+    <string name="h3_declare_help_lead">When on, submitting this segment adds the lines below to the prompt. English prompts get the English lines, Chinese prompts the Chinese ones.</string>
+    <string name="h3_declare_help_en">Added to an English prompt:</string>
+    <string name="h3_declare_help_meaning">It says the last frame of the previous segment is the exact first frame of this clip\'s opening shot, keeping the initial composition, camera perspective, subject placement, pose, lighting and scene state.</string>
+    <string name="h3_declare_help_zh">Added to a Chinese prompt:</string>
+    <string name="h3_declare_help_where">Where it goes: inside the subject-definitions section, before the summary, when the prompt has one; otherwise at the very top. It is skipped when the prompt already states the tail frame, on the first segment, and when the tail frame is the only picture.</string>    <string name="h3_burst_declare_title">Write the tail-frame line</string>
     <string name="h3_burst_ref_assets_label">Referenced Assets (Optional)</string>
     <string name="h3_burst_ref_assets_help">Each segment can use no assets or reuse shared assets.</string>
     <string name="h3_burst_no_assets_in_project">Asset library is empty. Please add reference images first.</string>

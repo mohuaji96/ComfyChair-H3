@@ -4,7 +4,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -69,7 +71,11 @@ fun H3SettingGroup(
 /**
  * 只读值 + 下拉菜单的字段，与主屏模型下拉同一副样子（42dp 高、圆角 10、描边一档）。
  *
- * 值显示只取文件名，路径藏在选项里，免得一行被长路径撑爆。
+ * 值显示只取文件名，路径藏在选项里，免得一行被长路径撑爆。名字再长也不截断：文案不折行、
+ * 整句铺在框里，横向拖一下就能看全名，单击仍然打开菜单——截断加省略号是「知道有字看不见」，
+ * 长文件名里差几个字符往往就是另一个文件。
+ *
+ * [notes] 是选项的辅助说明（键为选项值）：菜单里在主标题下面用一行小字解释它是什么，收起时不占地方。
  */
 @Composable
 fun H3ChoiceField(
@@ -78,7 +84,10 @@ fun H3ChoiceField(
     options: List<String>,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    /** 空值时显示的文案；不传就照旧显示字段名。 */
+    placeholder: String? = null,
+    notes: Map<String, String> = emptyMap()
 ) {
     var expanded by remember { mutableStateOf(false) }
     val headline = remember(selectedValue) {
@@ -90,6 +99,7 @@ fun H3ChoiceField(
         targetValue = if (expanded) 180f else 0f,
         label = "arrowRotation"
     )
+    val scroll = rememberScrollState()
 
     Box(
         modifier = modifier.onSizeChanged { rowWidth = with(density) { it.width.toDp() } }
@@ -106,13 +116,16 @@ fun H3ChoiceField(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (headline.isNotBlank()) headline else label,
+                text = if (headline.isNotBlank()) headline else (placeholder ?: label),
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (headline.isNotBlank()) MaterialTheme.colorScheme.onSurface
                 else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(scroll)
             )
             Icon(
                 Icons.Rounded.ArrowDropDown,
@@ -130,7 +143,8 @@ fun H3ChoiceField(
                 expanded = false
                 onValueChange(it)
             },
-            width = rowWidth
+            width = rowWidth,
+            notes = notes
         )
     }
 }
@@ -213,7 +227,8 @@ fun H3LabeledChoice(
     options: List<String>,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    notes: Map<String, String> = emptyMap()
 ) {
     H3LabeledField(label, modifier) {
         H3ChoiceField(
@@ -222,6 +237,7 @@ fun H3LabeledChoice(
             options = options,
             onValueChange = onValueChange,
             enabled = enabled,
+            notes = notes,
             modifier = Modifier.fillMaxWidth()
         )
     }

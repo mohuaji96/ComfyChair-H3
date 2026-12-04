@@ -81,6 +81,7 @@ import kotlinx.coroutines.launch
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.task.OptimizeRunner
 import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
+import sh.hnet.comfychair.ui.components.DialogStatusBarIcons
 import sh.hnet.comfychair.ui.components.PromptOptimizeSheet
 import sh.hnet.comfychair.ui.components.config.CommonGenerationState
 import sh.hnet.comfychair.ui.components.shared.PromptPresetDropdown
@@ -412,6 +413,7 @@ private fun PromptEditor(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        DialogStatusBarIcons()
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface

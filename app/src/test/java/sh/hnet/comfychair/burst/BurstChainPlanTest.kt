@@ -3,6 +3,7 @@ package sh.hnet.comfychair.burst
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.hnet.comfychair.burst.model.BurstChainPlan
@@ -272,5 +273,45 @@ class BurstChainPlanTest {
             doc.optJSONObject(id)?.getJSONObject("inputs")?.optString("image") == BurstChainPlan.TAIL_PLACEHOLDER
         }
         assertEquals("占位符只能出现一次", 1, tailLoaders)
+    }
+
+    @Test
+    fun theDeclarationNamesTheSlotTheTailFrameLandsIn() {
+        val seg = segment(usePublic = true, own = emptyList())
+        val names = BurstChainPlan.referenceNames(seg, 1, listOf("p1.png", "p2.png"), emptyList(), 9)
+        // 两张公共图在前，尾帧落在第 3 格：声明的图号必须跟实际槽位一致，差一格就指错了画面。
+        assertEquals(listOf("p1.png", "p2.png", BurstChainPlan.TAIL_PLACEHOLDER), names)
+        assertEquals(3, BurstChainPlan.declarationPicture(seg, 1, names))
+        // 自己带一张图的段：图 1 是它，尾帧排第 2。
+        val ownOnly = segment(usePublic = false, own = listOf("own.png"))
+        val ownNames = BurstChainPlan.referenceNames(ownOnly, 2, emptyList(), listOf("own.png"), 9)
+        assertEquals(2, BurstChainPlan.declarationPicture(ownOnly, 2, ownNames))
+    }
+
+    @Test
+    fun theFirstSegmentNeverClaimsAPreviousFrame() {
+        val seg = segment()
+        val names = BurstChainPlan.referenceNames(seg, 0, listOf("p1.png"), emptyList(), 9)
+        assertNull(BurstChainPlan.declarationPicture(seg, 0, names))
+    }
+
+    @Test
+    fun aTailOnlySegmentIsTreatedAsTextToVideo() {
+        // 没有任何素材图时尾帧就是第 1 张，这一段等于文生视频：指着唯一的图说「上一段结尾」只会被当参考图重画。
+        val seg = segment(usePublic = false, own = emptyList())
+        val names = BurstChainPlan.referenceNames(seg, 1, emptyList(), emptyList(), 9)
+        assertEquals(listOf(BurstChainPlan.TAIL_PLACEHOLDER), names)
+        assertNull(BurstChainPlan.declarationPicture(seg, 1, names))
+    }
+
+    @Test
+    fun onlyAutoTailClaimsAFrameAndOnlyWhenItIsThere() {
+        val noTail = segment(mode = ContinuationMode.NO_TAIL, own = listOf("own.png"))
+        assertNull(BurstChainPlan.declarationPicture(noTail, 2, listOf("own.png")))
+        // 手动抽帧那条路暂不代写：抽出来的帧与提示词里的「模板」不对应，用户要自己说清是哪一张。
+        val manual = segment(mode = ContinuationMode.MANUAL_VIDEO, own = listOf("own.png"))
+        assertNull(BurstChainPlan.declarationPicture(manual, 2, listOf("own.png", "tail.png")))
+        val auto = segment(mode = ContinuationMode.AUTO_TAIL, own = listOf("own.png"))
+        assertEquals(2, BurstChainPlan.declarationPicture(auto, 2, listOf("own.png", BurstChainPlan.TAIL_PLACEHOLDER)))
     }
 }

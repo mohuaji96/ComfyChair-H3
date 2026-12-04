@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.ui.components.DialogStatusBarIcons
 import sh.hnet.comfychair.ui.components.shared.rememberMenuScrollModifier
 
 /*
@@ -579,6 +580,7 @@ fun FullScreenFormDialog(
         onDismissRequest = { if (!busy) close() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        DialogStatusBarIcons()
         FormPage(
             title = title,
             navigationIcon = Icons.Rounded.Close,

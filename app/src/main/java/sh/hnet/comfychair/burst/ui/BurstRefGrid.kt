@@ -156,13 +156,30 @@ private fun BurstRefTile(cell: BurstRefCell, selected: Boolean, onClick: () -> U
             modifier = Modifier.align(Alignment.TopStart)
         ) {
             Text(
-                text = if (cell.isTail) stringResource(R.string.h3_burst_tail_badge) else "P${cell.number}",
+                text = "P${cell.number}",
                 color = if (cell.locked) MaterialTheme.colorScheme.onSecondaryContainer
                 else MaterialTheme.colorScheme.onPrimary,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
             )
+        }
+        // 尾帧格子的编号照旧按顺序挂在左上角，另外在右下角标一个「尾」：编号连成 P1..PN，
+        // 一眼就知道提示词里的 <Picture N> 指的是那张；「尾」是它的身份，不该顶掉编号。
+        if (cell.isTail) {
+            Surface(
+                color = MaterialTheme.colorScheme.primary,
+                shape = RoundedCornerShape(topStart = 8.dp, bottomEnd = 12.dp),
+                modifier = Modifier.align(Alignment.BottomEnd)
+            ) {
+                Text(
+                    text = stringResource(R.string.h3_burst_tail_badge),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                )
+            }
         }
     }
 }

@@ -3,12 +3,15 @@
 package sh.hnet.comfychair.ui.components.shared
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Check
@@ -100,11 +103,14 @@ fun ChoiceRow(
                 .fillMaxWidth()
                 .semantics { contentDescription = "$role, $selectedValue" }
         ) {
+            // 名字整句铺开、折行交给横向拖动：模型文件名差几个字符就是另一个文件，截成省略号等于看不出区别。
             Text(
                 text = headline.ifEmpty { role },
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (headline.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
+                softWrap = false,
+                overflow = TextOverflow.Clip,
+                color = if (headline.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                modifier = Modifier.horizontalScroll(rememberScrollState())
             )
         }
         ChoiceMenu(
@@ -127,6 +133,8 @@ fun ChoiceRow(
  * open at a time) and the chosen option's folder is open when the menu opens.
  *
  * @param width The menu's width (its anchor's), wider than the menu's own limit for long names
+ * @param notes What each option means, keyed by the option's value: shown under its name in small light type, wrapped
+ * as needed. The field itself keeps showing only the short name, so a long explanation costs nothing until the menu opens.
  */
 @Composable
 fun ChoiceMenu(
@@ -135,7 +143,8 @@ fun ChoiceMenu(
     options: List<String>,
     selectedValue: String,
     onSelect: (String) -> Unit,
-    width: Dp? = null
+    width: Dp? = null,
+    notes: Map<String, String> = emptyMap()
 ) {
     // The items carry the width (the group has no side padding of its own); the menu fits around them
     val sized = if (width != null) Modifier.width(width) else Modifier
@@ -173,8 +182,22 @@ fun ChoiceMenu(
                     }
                     is ModelTreeNode.Leaf -> {
                         val selected = node.fullPath.replace('\\', '/') == selectedValue.replace('\\', '/')
+                        val note = notes[node.fullPath]
                         DropdownMenuItem(
-                            text = { Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            text = {
+                                if (note.isNullOrBlank()) {
+                                    Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                } else {
+                                    Column {
+                                        Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            note,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            },
                             shape = MenuDefaults.itemShape(index, rows.size).shape,
                             leadingIcon = {
                                 if (selected) Icon(Icons.Rounded.Check, contentDescription = null, modifier = indent)

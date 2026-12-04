@@ -58,6 +58,8 @@ object BurstProjectJson {
             project.extras.forEach { (k, v) -> extrasObj.put(k, v) }
             put("extras", extrasObj)
 
+            put("declarationAuto", project.declarationAuto)
+
             val projectLorasArr = JSONArray()
             project.loras.forEach { lora ->
                 projectLorasArr.put(JSONObject().apply {
@@ -79,6 +81,7 @@ object BurstProjectJson {
                     put("aspect", seg.aspect)
                     put("resolution", seg.resolution)
                     put("continuationMode", seg.continuationMode.wire)
+            put("declarationAuto", seg.declarationAuto)
                     seg.manualVideoUri?.let { put("manualVideoUri", it) }
 
                     put("usePublicAssets", seg.usePublicAssets)
@@ -192,6 +195,8 @@ object BurstProjectJson {
             }
         }
 
+        // 上一版把开关放在整条链上。老项目没有段级字段，就把链上那个值带过来当初始值，之后只认段级。
+        val legacyDeclarationAuto = root.optBoolean("declarationAuto", false)
         val segments = mutableListOf<BurstSegment>()
         val segsArr = root.optJSONArray("segments")
         if (segsArr != null) {
@@ -230,6 +235,11 @@ object BurstProjectJson {
                         aspect = item.optString("aspect", defaultParams.aspect),
                         resolution = item.optString("resolution", defaultParams.resolution),
                         continuationMode = ContinuationMode.fromWire(item.optString("continuationMode")),
+                    declarationAuto = if (item.has("declarationAuto")) {
+                        item.optBoolean("declarationAuto")
+                    } else {
+                        legacyDeclarationAuto
+                    },
                         manualVideoUri = item.optString("manualVideoUri").takeIf { it.isNotBlank() },
                         referencedAssetIds = refAssets,
                         usePublicAssets = item.optBoolean("usePublicAssets", true),
@@ -263,6 +273,7 @@ object BurstProjectJson {
             publicAssetIds = publicAssetIds,
             extras = extras,
             loras = projectLoras,
+            declarationAuto = root.optBoolean("declarationAuto", true),
             slots = slots,
             segments = segments,
             coverAssetId = coverAssetId,

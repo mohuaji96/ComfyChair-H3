@@ -24,6 +24,13 @@ data class BurstProject(
     val extras: Map<String, String> = emptyMap(),
     // 项目级追加 LoRA，排在分段自己的 LoRA 前面。
     val loras: List<BurstLoRA> = emptyList(),
+    /**
+     * 提交时替各段代写尾帧声明，默认开。
+     *
+     * 写成提交时装配、不写进分段正文：素材增删会让尾帧的图号变化，写死进正文就得追着改号；
+     * 而正文是用户自己写的东西，软件不该往里面留字。
+     */
+    val declarationAuto: Boolean = true,
     // 旧项目的槽位表；新项目只用 publicAssetIds，保留字段只为读得动老数据。
     val slots: List<BurstSlot> = emptyList(),
     val segments: List<BurstSegment> = emptyList(),
@@ -101,6 +108,11 @@ data class BurstSegment(
     val durationSeconds: Int = 10,
     val continuationMode: ContinuationMode = ContinuationMode.AUTO_TAIL,
     val manualVideoUri: String? = null,
+    /**
+     * 提交时替这一段代写尾帧声明。默认关：各段的稿子情况不一样，默认开着会在用户已经写好
+     * 声明、而软件又没认出来的稿子上多写一句，两个声明互相打架比少一句更糟。
+     */
+    val declarationAuto: Boolean = false,
     // 是否跟随公共素材。关掉后只用本段自己加的图；改任意一格会自动关掉。
     val usePublicAssets: Boolean = true,
     // 本段自己加的图，排在公共素材之后、尾帧之前。

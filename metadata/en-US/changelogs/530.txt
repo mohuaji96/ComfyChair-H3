@@ -1,0 +1,21 @@
+v0.9.8.8382.662-h3
+Updates:
+- The written last-frame declaration is now per segment, its switch sits in the transition row, off by default
+- Whether a segment gets it follows its prompt and transition, with the switch greyed out and the reason shown when nothing is written
+- The switch's question mark says which line is added, what it means, where it goes, and when nothing is written
+- The H3 workbench question mark says the same
+- The declaration says the tail frame is the exact first frame of the opening shot, and lists the composition, camera, placement, pose, lighting and scene state to keep
+- It points at "[Shot 1]" when the body uses it, and names the opening shot in words otherwise
+- It lands at the end of the subject definitions, or at the very top when there is none
+- Reference cells keep the P number at the top left, the tail cell moves its mark to the bottom right
+- A segment's duration, transition and declaration fit two rows: labels and the switch on the first, inputs on the second, labels sitting right above their fields
+- The burst workspace header shares the page background, its task manager button a filled light blue
+- Open choices carry a line of explanation under the name, one line when collapsed
+- The transition modes are "Auto tail-frame", "No tail-frame transition" and "Manually upload previous video", their detail moved into the explanation
+- Long names in a choice can be dragged sideways to read in full
+Fixes:
+- Full-screen windows kept white status bar icons on a light screen; they now follow the background and stay white in dark mode
+- A structured prompt got an extra "[video continuation]" marker on its summary's first line
+- On a Chinese interface an empty prompt got the English declaration
+- Switching the declaration off left its two lines in an English prompt
+- Long names were cut to an ellipsis when collapsed, so files looked alike

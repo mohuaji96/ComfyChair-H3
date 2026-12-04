@@ -1,5 +1,6 @@
 package sh.hnet.comfychair.burst.model
 
+import sh.hnet.comfychair.workflow.H3Continuation
 import sh.hnet.comfychair.workflow.H3Plan
 
 /**
@@ -63,6 +64,41 @@ object BurstChainPlan {
     ): List<String> = referencePlan(segment, index, publicNames, ownNames, limit, manualTailName).names
 
     /**
+     * 这一段该写哪张图的尾帧声明；不该写就返回 null。
+     *
+     * 三条同时成立才写：自动尾帧、不是首段、除尾帧外还有别的素材图。首段没有上一段；而只挂
+     * 一张尾帧的段等于文生视频，指着它说「这是上一段结尾」只会让模型把唯一那张图当参考图重画。
+     */
+    fun declarationPicture(segment: BurstSegment, index: Int, names: List<String>): Int? =
+        // 只管图号落在第几格，不管开关：开关单独由 declarationState 回答。
+        if (segment.continuationMode != ContinuationMode.AUTO_TAIL || index <= 0) null
+        else tailPicture(names)
+
+    /** 尾帧落在第几个参考位（1 起算）；没有尾帧就是 null。 */
+    fun tailPicture(names: List<String>): Int? =
+        names.indexOf(TAIL_PLACEHOLDER).takeIf { it >= 1 }?.plus(1)
+
+    /**
+     * 这一段会不会代写尾帧声明，以及不写的原因。
+     *
+     * 单独列出来，是因为同一个判断有三处要用：界面上决定开关能不能点、点开关时再确认一次、
+     * 提交时最后确认一次。三处各写一遍迟早会走岔，一处改了就只改到一处。
+     */
+    fun declarationState(
+        segment: BurstSegment,
+        index: Int,
+        names: List<String>
+    ): DeclarationState {
+        if (segment.continuationMode != ContinuationMode.AUTO_TAIL) return DeclarationState.NOT_AUTO
+        if (index <= 0) return DeclarationState.FIRST
+        if (tailPicture(names) == null) return DeclarationState.TAIL_ONLY
+        // 关着就不打扰：用户主动关掉的段，不必再解释为什么没写。
+        if (!segment.declarationAuto) return DeclarationState.OFF
+        if (H3Continuation.declaredPicture(segment.prompt) != null) return DeclarationState.ALREADY
+        return DeclarationState.WRITES
+    }
+
+    /**
      * 项目级 LoRA 在前、本段在后，同一个文件重复时以本段权重为准。
      *
      * 走的是追加链，不动工作流自己那几个 LoRA 加载器，所以换工作流也不会打架。
@@ -106,4 +142,25 @@ object BurstChainPlan {
         }
         return out
     }
+}
+
+/** 尾帧声明这一段会怎么处理。 */
+enum class DeclarationState {
+    /** 会写。 */
+    WRITES,
+
+    /** 用户把开关关了。 */
+    OFF,
+
+    /** 正文里已经写了尾帧说明，不再插第二句。 */
+    ALREADY,
+
+    /** 第一段没有上一段，无从接起。 */
+    FIRST,
+
+    /** 只挂了尾帧、没有别的素材图，这一段等于文生视频。 */
+    TAIL_ONLY,
+
+    /** 衔接方式不是自动尾帧。 */
+    NOT_AUTO
 }

@@ -224,6 +224,39 @@ class BurstProjectStoreTest {
     }
 
     @Test
+    fun `declaration switch lives on the segment and defaults to off`() {
+        val project = store.createBlankProject("尾帧声明开关")
+        val (p1, seg) = store.addSegment(project)
+        // 开关从整条链挪到每段：新段默认关，提示词多是整段粘进来的，默认写反而添乱。
+        assertFalse(seg.declarationAuto)
+
+        val on = store.updateSegment(p1, seg.copy(declarationAuto = true))
+        assertEquals(true, BurstProjectJson.parseProject(BurstProjectJson.serializeProject(on)).segments[0].declarationAuto)
+        assertEquals(false, BurstProjectJson.parseProject(BurstProjectJson.serializeProject(on)).segments[0].copy(declarationAuto = false).declarationAuto)
+    }
+
+    @Test
+    fun `a project saved with the old chain wide switch carries it onto its segments`() {
+        // 上一版把开关放在整条链上。老项目读进来时把那个值发给每段，之后只认段级。
+        val legacy = """
+            {
+              "id": "p", "name": "老项目", "workflowId": "wf",
+              "declarationAuto": false,
+              "segments": [
+                {"id": "s1", "name": "一", "prompt": "p", "continuationMode": "auto_tail"},
+                {"id": "s2", "name": "二", "prompt": "q", "continuationMode": "auto_tail", "declarationAuto": true}
+              ]
+            }
+        """.trimIndent()
+        val project = BurstProjectJson.parseProject(legacy)
+        assertFalse(project.segments[0].declarationAuto)
+        assertTrue(project.segments[1].declarationAuto)
+
+        val noSwitch = """{"id":"p","name":"更老的项目","workflowId":"wf","segments":[{"id":"s1","prompt":"p"}]}"""
+        assertFalse(BurstProjectJson.parseProject(noSwitch).segments[0].declarationAuto)
+    }
+
+    @Test
     fun `task snapshot is decoupled from project draft modifications`() {
         val project = store.createBlankProject("快照解耦测试")
         val (p1, seg1) = store.addSegment(project)

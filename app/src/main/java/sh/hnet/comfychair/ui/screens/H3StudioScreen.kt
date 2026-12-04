@@ -67,13 +67,7 @@ import sh.hnet.comfychair.R
 import sh.hnet.comfychair.ui.theme.LocalAppElevations
 import sh.hnet.comfychair.ui.theme.LocalSemanticColors
 import sh.hnet.comfychair.ui.components.shared.ModelDropdown
-import sh.hnet.comfychair.ui.components.shared.ChoiceMenu
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +87,7 @@ import sh.hnet.comfychair.storage.MetadataStore
 import sh.hnet.comfychair.workflow.ProgressStage
 import sh.hnet.comfychair.ui.components.GenerationButton
 import sh.hnet.comfychair.ui.components.H3ChipGrid
+import sh.hnet.comfychair.ui.components.H3ChoiceField
 import sh.hnet.comfychair.ui.components.PromptBox
 import sh.hnet.comfychair.ui.components.H3CommonParam
 import sh.hnet.comfychair.ui.components.H3CommonParamsGrid
@@ -157,6 +152,10 @@ private const val H3_REF_VIDEO_MAX_BYTES = 100 * 1024 * 1024
  * proven by following links ([H3Plan.Spec]). The mode decision is applied only to the submission
  * copy, so switching T2V / I2V / FL2V keeps the images uploaded for the other modes.
  */
+/** 界面当前是不是中文；稿子还空着时，尾帧声明靠它决定写哪一句。 */
+private fun interfaceChinese(): Boolean =
+    java.util.Locale.getDefault().language.startsWith("zh")
+
 @Composable
 fun H3StudioContent(
     workflowId: String,
@@ -456,7 +455,9 @@ fun H3StudioContent(
     fun setContinuationInject(on: Boolean) {
         val picture = filledRefs.size + 1
         if (on) {
-            val applied = H3Continuation.apply(draft.prompt, picture, true)
+            val applied = H3Continuation.apply(
+                draft.prompt, picture, true, interfaceChinese()
+            )
             if (!applied.wrote) {
                 update(draft.copy(continuationInject = true))
                 val claim = H3Continuation.declaredPicture(draft.prompt)
@@ -565,7 +566,7 @@ fun H3StudioContent(
                 } else if (ok && uploaded != null) {
                     val picture = filledRefs.size + 1
                     val applied = H3Continuation.apply(
-                        draft.prompt, picture, draft.continuationInject
+                        draft.prompt, picture, draft.continuationInject, interfaceChinese()
                     )
                     // A skipped write keeps whatever we already owned for this picture; a write
                     // of our own takes ownership, and a prompt that was already the user's stays
@@ -1703,7 +1704,7 @@ fun H3StudioContent(
                                         )
                                     }
                                     Spacer(Modifier.height(4.dp))
-                                     H3ModelChoiceBox(
+                                     H3ChoiceField(
                                          label = stringResource(R.string.h3_lora_file),
                                          placeholder = stringResource(R.string.label_not_chosen),
                                          selectedValue = state.file,
@@ -1746,7 +1747,7 @@ fun H3StudioContent(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Box(Modifier.weight(1f)) {
-                                             H3ModelChoiceBox(
+                                             H3ChoiceField(
                                                  label = stringResource(R.string.h3_extra_lora_n, index + 1),
                                                  placeholder = stringResource(R.string.label_not_chosen),
                                                  selectedValue = entry.name,
@@ -2424,6 +2425,22 @@ fun H3StudioContent(
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(stringResource(R.string.h3_declare_line, tailPicture))
                     }
+                    // 原句先摆出来：用户要能一眼看到到底往稿子里加了哪几个字，而不是只读一句概括。
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.h3_declare_help_en),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(H3Continuation.declaration(tailPicture))
+                    }
+                    Text(stringResource(R.string.h3_declare_help_meaning))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.h3_declare_help_zh),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(H3Continuation.freeformLine(tailPicture, true))
+                    }
+                    Text(stringResource(R.string.h3_declare_help_where),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(stringResource(R.string.h3_declare_next),
                             style = MaterialTheme.typography.labelMedium,
@@ -3522,7 +3539,7 @@ private fun H3AdvancedCell(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(3.dp))
-            H3ModelChoiceBox(
+            H3ChoiceField(
                 label = label,
                 selectedValue = text,
                 options = options,
@@ -3747,73 +3764,6 @@ private fun H3NumberDialog(
     )
 }
 
-/** One model file cell: shows the current file and lets the user pick from the server list. */
-@Composable
-private fun H3ModelChoiceBox(
-    label: String,
-    selectedValue: String,
-    options: List<String>,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    /** 空值时显示的文案；不传就照旧显示字段名。 */
-    placeholder: String? = null
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val headline = remember(selectedValue) {
-        selectedValue.substringAfterLast('\\').substringAfterLast('/')
-    }
-    val density = LocalDensity.current
-    var rowWidth by remember { mutableStateOf<Dp?>(null) }
-    val arrowRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        label = "arrowRotation"
-    )
-
-    Box(
-        modifier = modifier
-            .onSizeChanged { rowWidth = with(density) { it.width.toDp() } }
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(42.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
-                .clickable(enabled = enabled) { expanded = true }
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (headline.isNotBlank()) headline else (placeholder ?: label),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (headline.isNotBlank()) MaterialTheme.colorScheme.onSurface
-                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Icon(
-                Icons.Rounded.ArrowDropDown,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.rotate(arrowRotation)
-            )
-        }
-        ChoiceMenu(
-            expanded = expanded,
-            onDismiss = { expanded = false },
-            options = options,
-            selectedValue = selectedValue,
-            onSelect = {
-                expanded = false
-                onValueChange(it)
-            },
-            width = rowWidth
-        )
-    }
-}
 
 @Composable
 private fun H3ModelDropdown(
@@ -3829,7 +3779,7 @@ private fun H3ModelDropdown(
         return
     }
     val current = draft.extras[ref.key] ?: ref.value
-    H3ModelChoiceBox(
+    H3ChoiceField(
         label = label,
         selectedValue = current,
         options = options,

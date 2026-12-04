@@ -10,12 +10,14 @@ import sh.hnet.comfychair.R
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.burst.model.BurstAsset
 import sh.hnet.comfychair.burst.model.BurstChainPlan
+import sh.hnet.comfychair.burst.model.DeclarationState
 import sh.hnet.comfychair.burst.model.BurstProject
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.burst.storage.BurstProjectStore
 import sh.hnet.comfychair.burst.storage.BurstTaskOwnership
 import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import sh.hnet.comfychair.storage.AppSettings
+import sh.hnet.comfychair.workflow.H3Continuation
 import sh.hnet.comfychair.workflow.H3Plan
 import sh.hnet.comfychair.workflow.H3RelayClient
 import sh.hnet.comfychair.WorkflowManager
@@ -195,10 +197,27 @@ object BurstTaskCoordinator {
             val mergedLoras = BurstChainPlan.mergedLoras(project, seg)
             val loraNames = mergedLoras.map { it.name }.filter { it.isNotBlank() }
             val triggers = loraNames.map { LoraTriggerStore.of(context, it) }
-            val assembledPrompt = LoraTriggerAssembly.prepend(
+            val triggered = LoraTriggerAssembly.prepend(
                 seg.prompt,
                 LoraTriggerAssembly.wordsFor(seg.prompt, triggers)
             )
+            // 尾帧声明在提交时装配，不写回分段正文：素材增删会改尾帧图号，正文里写死就得追着改。
+            // 这里走主屏同一个入口，落点由稿件形态决定：有人物定义区就插在它末尾、总述之前，
+            // 普通正文才顶到最前面；正文里已有尾帧说明时它自己会跳过，不会插第二句。
+            val tailPicture = BurstChainPlan.tailPicture(distinct)
+            val assembledPrompt = if (
+                tailPicture != null &&
+                BurstChainPlan.declarationState(seg, idx, distinct) == DeclarationState.WRITES
+            ) {
+                H3Continuation.apply(
+                    triggered,
+                    tailPicture,
+                    enabled = true,
+                    interfaceChinese = java.util.Locale.getDefault().language.startsWith("zh")
+                ).prompt
+            } else {
+                triggered
+            }
             val request = H3Plan.Request(
                 mode = mode,
                 allowNoReferences = true,

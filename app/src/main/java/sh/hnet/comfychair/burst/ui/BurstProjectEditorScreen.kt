@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.ViewTimeline
 import androidx.compose.material3.AlertDialog
@@ -57,6 +59,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -68,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -82,10 +86,12 @@ import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.burst.model.BurstAsset
+import sh.hnet.comfychair.burst.model.BurstChainPlan
 import sh.hnet.comfychair.burst.model.BurstLoRA
 import sh.hnet.comfychair.burst.model.BurstProject
 import sh.hnet.comfychair.burst.model.BurstSegment
 import sh.hnet.comfychair.burst.model.ContinuationMode
+import sh.hnet.comfychair.burst.model.DeclarationState
 import sh.hnet.comfychair.burst.storage.BurstProjectStore
 import sh.hnet.comfychair.ui.components.H3ChoiceField
 import sh.hnet.comfychair.ui.components.LoraTriggerField
@@ -99,6 +105,7 @@ import sh.hnet.comfychair.ui.components.PromptBox
 import sh.hnet.comfychair.ui.components.H3SettingGroup
 import sh.hnet.comfychair.ui.components.H3SwitchRow
 import sh.hnet.comfychair.ui.components.H3TextBox
+import sh.hnet.comfychair.workflow.H3Continuation
 import sh.hnet.comfychair.workflow.H3Plan
 import sh.hnet.comfychair.workflow.H3Resolution
 import sh.hnet.comfychair.WorkflowManager
@@ -572,7 +579,12 @@ fun BurstProjectEditorScreen(
                         )
                     }
                 },
-                navigationIcon = {
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onBackground
+                ),                navigationIcon = {
                     IconButton(onClick = { onSaveAndExit(project) }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -771,7 +783,9 @@ fun BurstProjectEditorScreen(
                         }
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(6.dp))
+
+                    Spacer(Modifier.height(2.dp))
 
                     if (project.segments.isEmpty()) {
                         EmptyHint(
@@ -2009,6 +2023,7 @@ private fun SegmentCard(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showDeclareHelp by remember { mutableStateOf(false) }
     val isAutoTail = index > 0 && segment.continuationMode == ContinuationMode.AUTO_TAIL
     val manualTailAsset = if (index > 0 && segment.continuationMode == ContinuationMode.MANUAL_VIDEO) {
         segment.manualVideoUri?.let { assetOf(it) }
@@ -2117,7 +2132,7 @@ private fun SegmentCard(
                         fullscreenTitle = stringResource(R.string.h3_burst_segment_prompt_label)
                     )
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
 
                     if (index == 0) {
                         BurstDurationBox(
@@ -2127,33 +2142,110 @@ private fun SegmentCard(
                             onCommit = { onUpdate(segment.copy(durationSeconds = it)) }
                         )
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            BurstDurationBox(
-                                seconds = segment.durationSeconds,
-                                label = stringResource(R.string.h3_burst_duration_short),
-                                modifier = Modifier.width(92.dp),
-                                onCommit = { onUpdate(segment.copy(durationSeconds = it)) }
-                            )
-
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             val transitionOptions = listOf(
                                 stringResource(R.string.h3_burst_transition_auto_tail),
                                 stringResource(R.string.h3_burst_transition_none),
                                 stringResource(R.string.h3_burst_transition_manual_video)
+                            )
+                            // 选项名只管短，展开时才用一行小字说清各自接的是什么。
+                            val transitionNotes = mapOf(
+                                transitionOptions[0] to stringResource(R.string.h3_burst_transition_auto_tail_note),
+                                transitionOptions[1] to stringResource(R.string.h3_burst_transition_none_note),
+                                transitionOptions[2] to stringResource(R.string.h3_burst_transition_manual_video_note)
                             )
                             val transitionLabel = when (segment.continuationMode) {
                                 ContinuationMode.AUTO_TAIL -> transitionOptions[0]
                                 ContinuationMode.NO_TAIL -> transitionOptions[1]
                                 ContinuationMode.MANUAL_VIDEO -> transitionOptions[2]
                             }
-                            Box(modifier = Modifier.weight(1f)) {
-                                H3LabeledChoice(
+                            // 开关跟着「衔接方式」走：这一段到底会不会代写，就在选衔接方式的同一行给答案。
+                            val namesWithTail = visible.map { assetOf(it)?.fileName.orEmpty() } +
+                                BurstChainPlan.TAIL_PLACEHOLDER
+                            val declareState = BurstChainPlan.declarationState(segment, index, namesWithTail)
+                            val switchUsable = declareState == DeclarationState.OFF ||
+                                declareState == DeclarationState.WRITES
+                            // 标签一行、控件一行，两行之间只留 2dp。
+                            // 开关本身带 Material 的 48dp 最小触控尺寸，直接放进标签行会把行高撑到 48dp、
+                            // 标签被压在正中，看着就跟下面的框隔了老远；这里把它的布局高度收到 22dp
+                            // （开关视觉约 22dp 高，正好装得下），标签才贴得住下面的输入框。
+                            val declareLabelWidth = 76.dp
+                            val labelRowHeight = 22.dp
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.h3_burst_duration_short),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(92.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.h3_burst_transition_label),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = stringResource(R.string.h3_burst_declare_short),
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
+                                    maxLines = 2,
+                                    color = if (switchUsable) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.outline,
+                                    modifier = Modifier.width(declareLabelWidth)
+                                )
+                                Box(
+                                    modifier = Modifier.height(labelRowHeight),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Switch(
+                                        checked = segment.declarationAuto,
+                                        onCheckedChange = { want ->
+                                            // 打开前再核一遍：稿子可能刚粘进来，界面还没跟上。
+                                            val now = BurstChainPlan.declarationState(segment, index, namesWithTail)
+                                            if (!want || now != DeclarationState.ALREADY) {
+                                                onUpdate(segment.copy(declarationAuto = want))
+                                            }
+                                        },
+                                        enabled = switchUsable,
+                                        modifier = Modifier
+                                            .scale(0.68f)
+                                            .wrapContentSize(align = Alignment.Center, unbounded = true)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showDeclareHelp = true },
+                                    modifier = Modifier.size(22.dp)
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.HelpOutline,
+                                        contentDescription = stringResource(R.string.h3_burst_declare_title),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(2.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                BurstDurationBox(
+                                    seconds = segment.durationSeconds,
+                                    label = stringResource(R.string.h3_burst_duration_short),
+                                    modifier = Modifier.width(92.dp),
+                                    showLabel = false,
+                                    onCommit = { onUpdate(segment.copy(durationSeconds = it)) }
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                H3ChoiceField(
                                     label = stringResource(R.string.h3_burst_transition_label),
                                     selectedValue = transitionLabel,
                                     options = transitionOptions,
+                                    notes = transitionNotes,
                                     onValueChange = { picked ->
                                         when (picked) {
                                             transitionOptions[0] -> onUpdate(segment.copy(continuationMode = ContinuationMode.AUTO_TAIL))
@@ -2161,10 +2253,75 @@ private fun SegmentCard(
                                             else -> onUpdate(segment.copy(continuationMode = ContinuationMode.MANUAL_VIDEO))
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.weight(1f)
                                 )
                             }
+                            // 只在开关点不动时说一句为什么；能点的时候不占地方。
+                            // 说明跟在「衔接方式」那一列底下（缩进 92+8），不横跨整行。
+                            val reason = when (declareState) {
+                                DeclarationState.ALREADY -> stringResource(R.string.h3_burst_declare_already)
+                                DeclarationState.FIRST -> stringResource(R.string.h3_burst_declare_first)
+                                DeclarationState.TAIL_ONLY -> stringResource(R.string.h3_burst_declare_tail_only)
+                                DeclarationState.NOT_AUTO -> stringResource(R.string.h3_burst_declare_not_auto)
+                                else -> null
+                            }
+                            if (reason != null) {
+                                Spacer(Modifier.height(2.dp))
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    Spacer(Modifier.width(100.dp))
+                                    Text(
+                                        text = reason,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
+                    }
+
+                    // 问号就是这个开关的说明书：先摆原句，再说中文意思和落点，省得用户自己去猜写了什么。
+                    if (showDeclareHelp) {
+                        val helpTail = visible.size + 1
+                        AlertDialog(
+                            onDismissRequest = { showDeclareHelp = false },
+                            title = { Text(stringResource(R.string.h3_burst_declare_title)) },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        stringResource(R.string.h3_declare_help_lead),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        stringResource(R.string.h3_declare_help_en),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(H3Continuation.declaration(helpTail), style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        stringResource(R.string.h3_declare_help_meaning),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        stringResource(R.string.h3_declare_help_zh),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(H3Continuation.freeformLine(helpTail, true), style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        stringResource(R.string.h3_declare_help_where),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { showDeclareHelp = false }) {
+                                    Text(stringResource(R.string.h3_got_it))
+                                }
+                            }
+                        )
                     }
 
                     if (index > 0 && segment.continuationMode == ContinuationMode.MANUAL_VIDEO) {
@@ -2475,6 +2632,8 @@ private fun BurstDurationBox(
     seconds: Int,
     label: String,
     modifier: Modifier = Modifier,
+    /** 外面的行已经排过标签时传 false，否则标签会叠两层、框被推低。 */
+    showLabel: Boolean = true,
     onCommit: (Int) -> Unit
 ) {
     val context = LocalContext.current
@@ -2499,7 +2658,7 @@ private fun BurstDurationBox(
         }
     }
 
-    H3LabeledField(label, modifier) {
+    val field: @Composable (Modifier) -> Unit = { boxModifier ->
         H3TextBox(
             value = text,
             onValueChange = { raw ->
@@ -2508,7 +2667,7 @@ private fun BurstDurationBox(
                 if (digits.isNotEmpty()) commit(digits)
             },
             keyboardType = KeyboardType.Number,
-            modifier = Modifier
+            modifier = boxModifier
                 .fillMaxWidth()
                 .onFocusChanged { state ->
                     if (state.isFocused) {
@@ -2524,4 +2683,6 @@ private fun BurstDurationBox(
                 }
         )
     }
+
+    if (showLabel) H3LabeledField(label, modifier) { field(Modifier) } else field(modifier)
 }

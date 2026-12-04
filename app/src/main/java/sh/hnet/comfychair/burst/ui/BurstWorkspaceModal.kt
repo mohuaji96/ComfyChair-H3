@@ -28,6 +28,7 @@ import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.burst.storage.BurstProjectStore
 import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import sh.hnet.comfychair.connection.ConnectionManager
+import sh.hnet.comfychair.ui.components.DialogStatusBarIcons
 import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
 import sh.hnet.comfychair.ui.components.AppSnackbarHost
 import sh.hnet.comfychair.ui.components.LocalMediaViewer
@@ -220,6 +221,8 @@ fun BurstWorkspaceModal(
             decorFitsSystemWindows = false
         )
     ) {
+        // 这个窗口自己盖到状态栏底下，图标深浅得跟主屏一样按底色定。
+        DialogStatusBarIcons()
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background

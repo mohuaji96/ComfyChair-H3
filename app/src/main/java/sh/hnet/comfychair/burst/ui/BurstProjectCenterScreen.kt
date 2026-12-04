@@ -90,6 +90,13 @@ fun BurstProjectCenterScreen(
                         )
                     }
                 },
+                // 顶栏与内容同底色：原来白栏压在浅灰页面上，一条硬边把标题切成另一层。
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    titleContentColor = MaterialTheme.colorScheme.onBackground,
+                    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+                    actionIconContentColor = MaterialTheme.colorScheme.onBackground
+                ),
                 actions = {
                     // 「?」和「连拍任务管理」并排：说明只讲一次，不占正文位置。
                     IconButton(onClick = { showHelp = true }) {
@@ -100,8 +107,14 @@ fun BurstProjectCenterScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(
+                    // 淡蓝实心：这是这一页的主要去处，描边按钮混在正文里太轻。
+                    Button(
                         onClick = onOpenTaskManager,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier.padding(end = 8.dp)
                     ) {
                         Text(stringResource(R.string.h3_burst_task_manager))

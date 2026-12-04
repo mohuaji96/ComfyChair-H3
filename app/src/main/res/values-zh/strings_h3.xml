@@ -134,7 +134,7 @@
     <string name="h3_got_it">知道了</string>
     <string name="h3_declare_title">代写尾帧声明</string>
     <string name="h3_declare_what">它帮你写什么</string>
-    <string name="h3_declare_line">在提示词开头补一行，说明第 %1$d 张图就是上一段视频的最后一帧。</string>
+    <string name="h3_declare_line">补一行说明：第 %1$d 张图就是上一段视频的最后一帧。</string>
     <string name="h3_declare_next">正文你只需写下一步</string>
     <string name="h3_declare_no_desc">不用再描述画面，也不用重复长相、衣服，那一行已经交代过了。</string>
     <string name="h3_declare_dup">会不会重复</string>
@@ -549,9 +549,22 @@
     <string name="h3_burst_aspect_ratio">画面比例</string>
     <string name="h3_burst_resolution">分辨率</string>
     <string name="h3_burst_transition_label">衔接方式</string>
-    <string name="h3_burst_transition_auto_tail">自动尾帧（默认使用工作流最后一个参考图槽位）</string>
+    <string name="h3_burst_transition_auto_tail">自动尾帧</string>
+    <string name="h3_burst_transition_auto_tail_note">把上一段的最后一帧接到本段开头，占用工作流最后一个参考图槽位</string>
     <string name="h3_burst_transition_none">不使用尾帧衔接</string>
-    <string name="h3_burst_transition_manual_video">手动上传上一段视频</string>
+    <string name="h3_burst_transition_none_note">各段各拍各的，画面之间不接上</string>
+    <string name="h3_burst_transition_manual_video">手动上传视频</string>
+    <string name="h3_burst_transition_manual_video_note">自己选上一段视频，取它的最后一帧当尾帧</string>
+    <string name="h3_burst_declare_short">代写尾帧声明</string>
+    <string name="h3_burst_declare_already">本段提示词正文已写尾帧说明，无需代写</string>
+    <string name="h3_burst_declare_first">第一段没有上一段，不用写</string>
+    <string name="h3_burst_declare_tail_only">只挂了尾帧、没有别的素材图，按文生视频处理</string>
+    <string name="h3_burst_declare_not_auto">只在自动尾帧时才代写</string>
+    <string name="h3_declare_help_lead">打开后，提交这一段时会在提示词里加下面的话。英文正文加英文，中文正文加中文。</string>
+    <string name="h3_declare_help_en">英文正文会加：</string>
+    <string name="h3_declare_help_meaning">中文意思：上一段视频的最后一帧作为当前视频第一镜头的精确首帧，保持初始构图、摄影机视角、主体位置、姿势、光线及场景状态。</string>
+    <string name="h3_declare_help_zh">中文正文会加：</string>
+    <string name="h3_declare_help_where">放的位置：稿子里有人物定义区就插在它末尾、总述之前；普通正文才加在最前面。正文里已经写过尾帧说明时不加，第一段不写，只挂尾帧没有别的图也不写。</string>    <string name="h3_burst_declare_title">代写尾帧声明</string>
     <string name="h3_burst_ref_assets_label">引用项目素材（可选）</string>
     <string name="h3_burst_ref_assets_help">每段可以不使用素材，也可以复用相同公共素材。</string>
     <string name="h3_burst_no_assets_in_project">项目素材库为空，请先添加参考图片。</string>
