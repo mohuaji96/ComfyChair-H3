@@ -33,6 +33,10 @@ class H3TemplateHygieneTest {
      * `Required input is missing - conditioning`。这几条是这些类不接就跑不起来的最小集合。
      */
     private val requiredInputs = mapOf(
+        // mods 是 socket 类型（H3_REF_MODS），既没有默认值也不能留空，必须由 Load H3 RefMods /
+        // Load H3 RefMod Axis / Create H3 RefMod 之一接进来。「二采 Turbo」模板里曾放了一个
+        // 只接 conditioning 的过路节点，服务端直接回 Required input is missing - mods。
+        "MiniMaxH3RefModApply" to setOf("conditioning", "mods"),
         "BasicGuider" to setOf("conditioning", "model"),
         "SamplerCustomAdvanced" to setOf("guider", "latent_image", "noise", "sigmas", "sampler"),
         "CFGGuider" to setOf("model", "positive", "negative"),
@@ -172,6 +176,34 @@ class H3TemplateHygieneTest {
         }
         if (problems.isNotEmpty()) {
             fail("模板缺必填输入，服务端会回 Required input is missing：\n" + problems.joinToString("\n"))
+        }
+    }
+
+    /**
+     * 二采模板的两个采样器要直接把 conditioning 接在 H3 核心节点上。
+     *
+     * 中间曾夹过一个 RefMods 过路节点，它自己缺 mods 就整条拒；这里把「不夹中间节点」写成断言，
+     * 免得以后又把装载型节点塞回链路却不给它接来源。
+     */
+    @Test
+    fun theSecondPassTemplateFeedsTheGuidersStraightFromTheCore() {
+        val file = File(rawDir, "itv_h3_mobile_r2v_turbo.json")
+        val source = file.readText()
+        val nodes = JSONObject(source).optJSONObject("nodes") ?: return
+        val coreId = nodes.keys().asSequence()
+            .firstOrNull { nodes.optJSONObject(it)?.optString("class_type") == "MiniMaxH3ReferenceToVideo" }
+            ?: fail("二采模板没有 H3 核心节点").let { return }
+        val guiders = nodes.keys().asSequence().filter {
+            nodes.optJSONObject(it)?.optString("class_type") == "BasicGuider"
+        }.toList()
+        assertTrue("二采模板的两个采样器不见了", guiders.size >= 2)
+        guiders.forEach { id ->
+            val link = nodes.optJSONObject(id)!!.optJSONObject("inputs")!!.optJSONArray("conditioning")
+            assertNotNull("#$id 没有 conditioning", link)
+            assertTrue(
+                "#$id 的 conditioning 应直连核心节点 #$coreId，实际指向 #${link!!.optString(0)}",
+                link.optString(0) == coreId
+            )
         }
     }
 

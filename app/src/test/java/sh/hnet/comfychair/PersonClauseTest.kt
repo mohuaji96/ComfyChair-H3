@@ -70,16 +70,27 @@ class PersonClauseTest {
         assertTrue("实际是 $text", text.contains("二十八岁的韩国清纯女孩"))
     }
 
+    /** 异族与人类同句式：量词起头，种族特征作定语紧跟其后收在种族名上。 */
     @Test
     fun fantasyInsertsThePersonWordsBeforeTheRaceName() {
         val text = prompt("妖精")
-        assertTrue("实际是 $text", text.contains("娇小身躯，透明脉络薄翼，散发微光的一位二十八岁韩国清纯女妖精"))
+        assertTrue(
+            "实际是 $text",
+            text.contains("她是一位娇小身躯，透明脉络薄翼，散发微光的二十八岁韩国清纯女妖精")
+        )
+        assertTrue("异族整句也要以「她是一位」起头：$text", text.lines().any { it.trimStart().startsWith("她是一位") })
+        assertFalse("量词不该被种族特征挤到句子中间：$text", text.contains("散发微光的一位"))
     }
 
+    /** 种族前置以「，」收尾时补一个「的」，年龄不再叠第二个。 */
     @Test
     fun aRaceWhoseLeadEndsOnACommaTakesThePossessive() {
         val text = prompt("美人鱼")
-        assertTrue("实际是 $text", text.contains("鱼尾，一位二十八岁的韩国清纯女美人鱼"))
+        assertTrue(
+            "实际是 $text",
+            text.contains("她是一位有着人类上半身，耳后半透明鱼鳍，修长泛着蓝绿鳞片鱼尾的二十八岁韩国清纯女美人鱼")
+        )
+        assertFalse("年龄前不该再叠一个「的」：$text", text.contains("鱼尾的二十八岁的"))
     }
 
     @Test

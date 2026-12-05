@@ -81,17 +81,16 @@ class StoryComposerTest {
     }
 
     @Test
-    fun `changing the era clears an outfit that no longer fits`() {
+    fun `changing the era keeps the outfit`() {
         val gen = generator()
         val picks = gen.emptyPicks() + mapOf(
             StoryGenerator.CAST to StoryPick("mf", locked = true),
             StoryGenerator.WORLD to StoryPick("宫廷", locked = true),
-            // 包臀裙是现代单品。换场景不该清掉（那是角色扮演），换年代才清。
+            // 包臀裙是现代单品。穿着不再受题材年代限制，换年代也不清。
             StoryGenerator.OUTFIT to StoryPick("只穿着包臀裙和丝袜", locked = true)
         )
-        val (next, notes) = gen.randomize(picks)
-        assertEquals("", next[StoryGenerator.OUTFIT]?.value)
-        assertTrue(notes.isNotEmpty())
+        val (next, _) = gen.randomize(picks)
+        assertEquals("只穿着包臀裙和丝袜", next[StoryGenerator.OUTFIT]?.value)
     }
 
     @Test
@@ -467,9 +466,11 @@ class StoryComposerTest {
             StoryGenerator.WORLD to StoryPick("校园", locked = true)
         )
         val places = gen.allowed(StoryGenerator.PLACE, picks)
-        assertTrue("校园题材下场景只有 ${places.size} 个", places.size >= 50)
+        assertTrue("校园题材下场景只有 ${places.size} 个", places.size >= 40)
         assertTrue("阶梯教室不在", "阶梯教室里" in places)
-        assertTrue("KTV包厢不在", "KTV包厢里" in places)
+        // 公共场合拆组后，KTV、网吧这类场所不再算校园场景。
+        assertFalse("校园里不该有 KTV 包厢", "KTV包厢里" in places)
+        assertFalse("校园里不该有网吧", "网吧包间" in places)
         assertFalse("校园题材不该出沙滩", "沙滩上" in places)
     }
 
@@ -756,7 +757,7 @@ class StoryComposerTest {
     }
 
     @Test
-    fun `outfits follow the era too`() {
+    fun `outfits ignore the era`() {
         val gen = generator()
         val ancient = gen.emptyPicks() + (StoryGenerator.WORLD to StoryPick("古代"))
         val modern = gen.emptyPicks() + (StoryGenerator.WORLD to StoryPick("现代"))
@@ -764,10 +765,10 @@ class StoryComposerTest {
         val modernOutfits = gen.allowed(StoryGenerator.OUTFIT, modern)
         assertTrue("古代该有汉服", "穿着汉服" in ancientOutfits)
         assertTrue("古代该有宫装", ancientOutfits.any { it.contains("宫装") })
-        assertFalse("古代不该有职业套装", ancientOutfits.any { it.contains("职业套装") })
-        assertFalse("古代不该有JK制服", ancientOutfits.any { it.contains("JK") })
+        // 穿着不再受题材年代限制：古代也能穿职业套装与 JK。
+        assertTrue("古代也该有职业套装", ancientOutfits.any { it.contains("职业套装") })
+        assertTrue("古代也该有JK制服", ancientOutfits.any { it.contains("JK") })
         assertTrue("现代该有职业套装", modernOutfits.any { it.contains("职业套装") })
-        // 8382.15 起现代题材放开年代：汉服、旗袍都是角色扮演的常规道具。
         assertTrue("现代也该能穿汉服", "穿着汉服" in modernOutfits)
     }
 
@@ -825,10 +826,11 @@ class StoryComposerTest {
         assertTrue("现代题材也该能穿汉服（角色扮演）", outfits.any { it.contains("汉服") })
         assertTrue("现代题材也该能穿宫装", outfits.any { it.contains("宫装") })
 
+        // 穿着年代豁免后，宫廷同样能穿 JK 与婚纱。
         val ancient = gen.emptyPicks() + (StoryGenerator.WORLD to StoryPick("宫廷"))
         val ancientOutfits = gen.allowed(StoryGenerator.OUTFIT, ancient)
-        assertFalse("宫廷里不该出现 JK", ancientOutfits.any { it.contains("JK") })
-        assertFalse("宫廷里不该出现婚纱", ancientOutfits.any { it.contains("婚纱") })
+        assertTrue("宫廷里也该出现 JK", ancientOutfits.any { it.contains("JK") })
+        assertTrue("宫廷里也该出现婚纱", ancientOutfits.any { it.contains("婚纱") })
     }
 
     @Test

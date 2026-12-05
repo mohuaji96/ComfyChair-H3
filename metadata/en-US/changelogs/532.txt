@@ -1,0 +1,14 @@
+v0.9.8.8382.665-h3
+Updates:
+- Face-detail temperament words (pale beauty with dark circles, dewy eyes with slightly parted lips, sculpted contours, refined features, round face with a cold gaze, plain fair skin, a faint dimple when smiling, baby face) now close the person sentence on their own instead of gluing onto "girl"
+- Outfit, socks and shoes in story composer no longer follow the world's era, so ancient, palace, wuxia, republic and cultivation worlds keep a full set of choices
+- Seven antique socks and eight antique shoes joined the story catalog
+- Scene groups split finer: public places now separate lobby, venue, restroom, fitting room and locker room; vehicles separate carts and cabins; baths separate ancient bathing places; outdoors separates camping; rooms separate ancient rooms
+Fixes:
+- "Waiting for the elevator" left the daily pool, so an internet cafe room no longer pairs with elevator or storage-room routines
+- "Changing bedsheets" and "robe" referenced scene groups that did not exist; both are placed now
+- Temperament words no longer sit bare in front of the noun: dominant-woman, siren and ice-queen types take their own collocations, the -ness words take a possessive, and the ones ending in "woman" stand as the noun themselves
+- Non-human races share the human sentence shape, so the classifier follows "she is" instead of being pushed into the middle of the sentence by the race features
+- A second woman described by a regional face reads as "Korean woman" rather than "Korean face"
+- Accessory words no longer repeat the verb, which used to read as "wearing wearing sunglasses"
+- The two-pass Turbo reference workflow no longer fails with a 400 on submit: a RefMods node that had no source wired into it was removed, so both sampling passes take their conditioning straight from the core node

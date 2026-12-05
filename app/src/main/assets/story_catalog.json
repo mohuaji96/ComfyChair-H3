@@ -40,8 +40,10 @@
         "groups": [
           "school",
           "room",
-          "public",
-          "bath"
+          "bath",
+          "lobby",
+          "fitting",
+          "locker"
         ],
         "eras": [
           "modern"
@@ -159,7 +161,10 @@
       },
       {
         "text": "手机私房写真",
-        "common": true
+        "common": true,
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "日系写真集风",
@@ -1246,7 +1251,7 @@
       {
         "text": "电梯里",
         "groups": [
-          "public"
+          "lobby"
         ],
         "props": [
           "墙"
@@ -1258,7 +1263,7 @@
       {
         "text": "走廊尽头",
         "groups": [
-          "public"
+          "lobby"
         ],
         "props": [
           "墙"
@@ -1267,7 +1272,7 @@
       {
         "text": "楼梯转角",
         "groups": [
-          "public"
+          "lobby"
         ],
         "props": [
           "墙",
@@ -1277,7 +1282,7 @@
       {
         "text": "公共洗手间",
         "groups": [
-          "public"
+          "toilet"
         ],
         "props": [
           "台面",
@@ -1290,7 +1295,7 @@
       {
         "text": "试衣间",
         "groups": [
-          "public"
+          "fitting"
         ],
         "props": [
           "镜"
@@ -1302,13 +1307,13 @@
       {
         "text": "储物间",
         "groups": [
-          "public"
+          "lobby"
         ]
       },
       {
         "text": "洗衣房",
         "groups": [
-          "public"
+          "lobby"
         ],
         "props": [
           "台面",
@@ -1321,7 +1326,7 @@
       {
         "text": "健身房更衣室",
         "groups": [
-          "public"
+          "locker"
         ],
         "props": [
           "长凳",
@@ -1474,7 +1479,7 @@
       {
         "text": "帐篷里",
         "groups": [
-          "outdoor"
+          "camp"
         ],
         "props": [
           "垫子"
@@ -1513,7 +1518,7 @@
       {
         "text": "野外的草地上",
         "groups": [
-          "outdoor"
+          "camp"
         ]
       },
       {
@@ -1616,7 +1621,7 @@
       {
         "text": "KTV包厢里",
         "groups": [
-          "public"
+          "venue"
         ],
         "props": [
           "沙发"
@@ -1628,7 +1633,7 @@
       {
         "text": "网吧包间",
         "groups": [
-          "public"
+          "venue"
         ],
         "props": [
           "椅",
@@ -1641,7 +1646,7 @@
       {
         "text": "酒吧的卡座",
         "groups": [
-          "public"
+          "venue"
         ],
         "props": [
           "沙发"
@@ -1653,7 +1658,7 @@
       {
         "text": "照相馆的幕布前",
         "groups": [
-          "public"
+          "venue"
         ],
         "eras": [
           "modern"
@@ -1662,7 +1667,7 @@
       {
         "text": "美容院的按摩床上",
         "groups": [
-          "public"
+          "venue"
         ],
         "props": [
           "床"
@@ -1674,7 +1679,7 @@
       {
         "text": "高铁的洗手间",
         "groups": [
-          "public"
+          "toilet"
         ],
         "props": [
           "台面",
@@ -1754,7 +1759,7 @@
       {
         "text": "厢房里",
         "groups": [
-          "room"
+          "room-ancient"
         ],
         "props": [
           "床",
@@ -1767,7 +1772,7 @@
       {
         "text": "卧房里的拔步床上",
         "groups": [
-          "room"
+          "room-ancient"
         ],
         "props": [
           "床"
@@ -1779,7 +1784,7 @@
       {
         "text": "屏风后",
         "groups": [
-          "room"
+          "room-ancient"
         ],
         "eras": [
           "ancient"
@@ -1788,7 +1793,7 @@
       {
         "text": "罗汉床上",
         "groups": [
-          "room"
+          "room-ancient"
         ],
         "props": [
           "床",
@@ -1801,7 +1806,7 @@
       {
         "text": "书房的案几上",
         "groups": [
-          "room"
+          "room-ancient"
         ],
         "props": [
           "台面",
@@ -1814,7 +1819,7 @@
       {
         "text": "浴房里",
         "groups": [
-          "bath"
+          "bath-ancient"
         ],
         "props": [
           "水",
@@ -1827,7 +1832,7 @@
       {
         "text": "柴房里",
         "groups": [
-          "room"
+          "room-ancient"
         ],
         "eras": [
           "ancient"
@@ -1849,7 +1854,7 @@
       {
         "text": "藏书阁的书架间",
         "groups": [
-          "room"
+          "room-ancient"
         ],
         "props": [
           "书架"
@@ -1904,7 +1909,7 @@
       {
         "text": "马车里",
         "groups": [
-          "car"
+          "cart"
         ],
         "props": [
           "垫子"
@@ -1916,7 +1921,7 @@
       {
         "text": "洞府内",
         "groups": [
-          "room"
+          "room-ancient"
         ],
         "props": [
           "床",
@@ -1930,7 +1935,7 @@
       {
         "text": "灵泉池中",
         "groups": [
-          "bath"
+          "bath-ancient"
         ],
         "props": [
           "水",
@@ -1944,7 +1949,7 @@
       {
         "text": "蒲团上",
         "groups": [
-          "room"
+          "room-ancient"
         ],
         "eras": [
           "ancient",
@@ -1964,7 +1969,7 @@
       {
         "text": "飞舟船舱里",
         "groups": [
-          "car"
+          "vessel"
         ],
         "props": [
           "垫子"
@@ -1977,7 +1982,7 @@
       {
         "text": "药浴桶里",
         "groups": [
-          "bath"
+          "bath-ancient"
         ],
         "props": [
           "水"
@@ -2014,7 +2019,7 @@
       {
         "text": "悬浮车的后座",
         "groups": [
-          "car"
+          "vessel"
         ],
         "props": [
           "垫子"
@@ -2044,7 +2049,7 @@
       {
         "text": "山顶的草地上",
         "groups": [
-          "outdoor"
+          "camp"
         ],
         "props": [
           "草地"
@@ -2062,7 +2067,7 @@
       {
         "text": "湖畔的浅滩上",
         "groups": [
-          "outdoor"
+          "camp"
         ],
         "props": [
           "水边"
@@ -3125,7 +3130,10 @@
           "袜",
           "半截蕾丝袜"
         ],
-        "common": true
+        "common": true,
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "丝袜勾了丝",
@@ -3134,6 +3142,9 @@
           "罗袜",
           "袜",
           "半截蕾丝袜"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -3245,7 +3256,10 @@
           "袜",
           "半截蕾丝袜"
         ],
-        "common": true
+        "common": true,
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "只剩内衣和内裤",
@@ -3287,6 +3301,9 @@
         ],
         "requiresWorn": [
           "高跟鞋"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -3327,7 +3344,10 @@
         "common": true
       },
       {
-        "text": "正在回消息"
+        "text": "正在回消息",
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "正在发呆"
@@ -3403,7 +3423,8 @@
       {
         "text": "正在洗头发",
         "groups": [
-          "bath"
+          "bath",
+          "bath-ancient"
         ],
         "common": true
       },
@@ -3429,7 +3450,8 @@
       {
         "text": "正在擦头发",
         "groups": [
-          "bath"
+          "bath",
+          "bath-ancient"
         ]
       },
       {
@@ -3453,7 +3475,8 @@
       {
         "text": "正在试水温",
         "groups": [
-          "bath"
+          "bath",
+          "bath-ancient"
         ]
       },
       {
@@ -3466,21 +3489,25 @@
         "text": "正在换衣服",
         "groups": [
           "room",
-          "public"
+          "locker",
+          "fitting"
         ],
         "common": true
       },
       {
         "text": "正在叠衣服",
         "groups": [
-          "room"
+          "room",
+          "room-ancient"
         ],
         "common": true
       },
       {
         "text": "正在铺床",
         "groups": [
-          "room"
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -3498,13 +3525,15 @@
       {
         "text": "正在晾衣服",
         "groups": [
-          "room"
+          "room",
+          "outdoor"
         ]
       },
       {
         "text": "正在看书",
         "groups": [
-          "room"
+          "room",
+          "room-ancient"
         ]
       },
       {
@@ -3560,6 +3589,9 @@
         "text": "正在试酒店拖鞋",
         "groups": [
           "hotel"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -3690,52 +3722,44 @@
       {
         "text": "正在后座补妆",
         "groups": [
-          "car"
+          "car",
+          "vessel"
         ]
-      },
-      {
-        "text": "正在等电梯",
-        "groups": [
-          "public"
-        ],
-        "common": true
       },
       {
         "text": "正在锁门",
         "groups": [
-          "public"
+          "lobby"
         ],
         "common": true
       },
       {
         "text": "正在找钥匙",
         "groups": [
-          "public"
+          "lobby"
         ]
       },
       {
         "text": "正在搬东西",
         "groups": [
-          "public"
+          "lobby"
         ]
       },
       {
         "text": "正在试衣服",
         "groups": [
-          "public"
+          "fitting"
         ]
       },
       {
         "text": "正在排队",
         "groups": [
-          "public"
+          "venue"
         ]
       },
       {
         "text": "正在擦汗",
-        "groups": [
-          "public"
-        ]
+        "groups": []
       },
       {
         "text": "正在点烟",
@@ -3791,6 +3815,9 @@
         "text": "正在检查耳返",
         "groups": [
           "backstage"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -3810,12 +3837,18 @@
         "text": "正在擦器械",
         "groups": [
           "gym"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
         "text": "正在量体重",
         "groups": [
           "gym"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -3841,13 +3874,14 @@
       {
         "text": "正在搭帐篷",
         "groups": [
-          "outdoor"
+          "camp"
         ]
       },
       {
         "text": "正在晾泳衣",
         "groups": [
-          "outdoor"
+          "outdoor",
+          "gym"
         ]
       },
       {
@@ -3873,7 +3907,10 @@
       },
       {
         "text": "正在穿丝袜",
-        "avoid": "丝袜"
+        "avoid": "丝袜",
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "正在穿内衣",
@@ -3898,17 +3935,23 @@
         "text": "正在量三围"
       },
       {
-        "text": "正在摆姿势自拍"
+        "text": "正在摆姿势自拍",
+        "eras": [
+          "modern"
+        ]
       },
       {
-        "text": "正在脱丝袜"
+        "text": "正在脱丝袜",
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "正在换床单",
         "groups": [
           "room",
           "hotel",
-          "dorm"
+          "room-ancient"
         ]
       },
       {
@@ -3950,7 +3993,8 @@
       {
         "text": "正在泡澡",
         "groups": [
-          "bath"
+          "bath",
+          "bath-ancient"
         ]
       },
       {
@@ -3968,13 +4012,15 @@
       {
         "text": "正在给植物换水",
         "groups": [
-          "room"
+          "room",
+          "outdoor"
         ]
       },
       {
         "text": "正在装书架",
         "groups": [
-          "room"
+          "room",
+          "room-ancient"
         ]
       },
       {
@@ -3987,6 +4033,9 @@
         "text": "正在调灯光",
         "groups": [
           "hotel"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -4058,19 +4107,19 @@
       {
         "text": "正在等位",
         "groups": [
-          "public"
+          "venue"
         ]
       },
       {
         "text": "正在试鞋",
         "groups": [
-          "public"
+          "fitting"
         ]
       },
       {
         "text": "正在整理购物袋",
         "groups": [
-          "public"
+          "venue"
         ]
       },
       {
@@ -4089,6 +4138,9 @@
         "text": "正在调音",
         "groups": [
           "backstage"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -4107,6 +4159,9 @@
         "text": "正在铺瑜伽垫",
         "groups": [
           "gym"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -4119,12 +4174,15 @@
         "text": "正在看心率",
         "groups": [
           "gym"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
         "text": "正在烤肉",
         "groups": [
-          "outdoor"
+          "camp"
         ]
       },
       {
@@ -4136,7 +4194,7 @@
       {
         "text": "正在收帐篷",
         "groups": [
-          "outdoor"
+          "camp"
         ]
       },
       {
@@ -4144,6 +4202,7 @@
         "groups": [
           "room",
           "hotel",
+          "room-ancient",
           "kitchen",
           "backstage"
         ]
@@ -4158,7 +4217,8 @@
         "text": "正在整理散落的衣物",
         "groups": [
           "room",
-          "hotel"
+          "hotel",
+          "room-ancient"
         ]
       },
       {
@@ -4179,13 +4239,15 @@
         "text": "正在写毛笔字",
         "groups": [
           "room",
+          "room-ancient",
           "office"
         ]
       },
       {
         "text": "正在打坐调息",
         "groups": [
-          "room"
+          "room",
+          "room-ancient"
         ]
       }
     ],
@@ -4430,6 +4492,9 @@
         ],
         "removes": [
           "丝袜"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -4457,6 +4522,11 @@
           "mf",
           "mff",
           "ff"
+        ],
+        "groups": [
+          "bath",
+          "backstage",
+          "room"
         ]
       },
       {
@@ -4467,6 +4537,9 @@
         ],
         "requires": [
           "台面"
+        ],
+        "groups": [
+          "kitchen"
         ]
       },
       {
@@ -4478,6 +4551,10 @@
           "mf",
           "mff",
           "ff"
+        ],
+        "groups": [
+          "bath",
+          "hotel"
         ]
       },
       {
@@ -4600,7 +4677,11 @@
         "removes": [
           "浴袍"
         ],
-        "common": true
+        "common": true,
+        "groups": [
+          "hotel",
+          "room"
+        ]
       },
       {
         "text": "用领带蒙住她的眼睛",
@@ -4610,6 +4691,9 @@
         ],
         "requires": [
           "领带"
+        ],
+        "groups": [
+          "office"
         ]
       },
       {
@@ -4647,6 +4731,9 @@
         "text": "把一条腿架到扶手上",
         "casts": [
           "solo"
+        ],
+        "groups": [
+          "room"
         ]
       },
       {
@@ -4668,6 +4755,11 @@
         "text": "把枕头垫到腰下",
         "casts": [
           "solo"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -4680,6 +4772,11 @@
         "text": "仰面躺下，双脚踩着床沿",
         "casts": [
           "solo"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -4689,6 +4786,11 @@
         ],
         "requires": [
           "镜"
+        ],
+        "groups": [
+          "bath",
+          "backstage",
+          "room"
         ]
       }
     ],
@@ -4742,6 +4844,11 @@
           "mf",
           "mff",
           "ff"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -4803,6 +4910,11 @@
           "mf",
           "mff",
           "ff"
+        ],
+        "groups": [
+          "room",
+          "office",
+          "school"
         ]
       },
       {
@@ -4815,6 +4927,9 @@
           "mf",
           "mff",
           "ff"
+        ],
+        "groups": [
+          "bath"
         ]
       },
       {
@@ -4934,6 +5049,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5012,6 +5132,12 @@
         ],
         "requires": [
           "台面"
+        ],
+        "groups": [
+          "office",
+          "kitchen",
+          "room",
+          "room-ancient"
         ]
       },
       {
@@ -5039,6 +5165,10 @@
           "mf",
           "mff",
           "ff"
+        ],
+        "groups": [
+          "bath",
+          "hotel"
         ]
       },
       {
@@ -5133,6 +5263,10 @@
         ],
         "requires": [
           "浴缸"
+        ],
+        "groups": [
+          "bath",
+          "hotel"
         ]
       },
       {
@@ -5153,6 +5287,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5180,6 +5319,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5190,6 +5334,11 @@
         ],
         "requires": [
           "椅"
+        ],
+        "groups": [
+          "room",
+          "office",
+          "school"
         ]
       },
       {
@@ -5282,6 +5431,9 @@
         ],
         "requires": [
           "沙发"
+        ],
+        "groups": [
+          "room"
         ]
       },
       {
@@ -5322,6 +5474,11 @@
         ],
         "requires": [
           "椅"
+        ],
+        "groups": [
+          "room",
+          "office",
+          "school"
         ]
       },
       {
@@ -5340,6 +5497,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5350,6 +5512,11 @@
         ],
         "requires": [
           "镜"
+        ],
+        "groups": [
+          "bath",
+          "backstage",
+          "room"
         ]
       },
       {
@@ -5489,6 +5656,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5501,6 +5673,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5513,6 +5690,11 @@
         ],
         "requires": [
           "椅"
+        ],
+        "groups": [
+          "room",
+          "office",
+          "school"
         ]
       },
       {
@@ -5558,6 +5740,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5567,6 +5754,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5594,6 +5786,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5618,6 +5815,11 @@
         ],
         "requires": [
           "镜"
+        ],
+        "groups": [
+          "bath",
+          "backstage",
+          "room"
         ]
       },
       {
@@ -5633,6 +5835,9 @@
         ],
         "requires": [
           "墙"
+        ],
+        "groups": [
+          "bath"
         ]
       },
       {
@@ -5642,6 +5847,11 @@
         ],
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -5740,7 +5950,12 @@
           "趴",
           "趴塌"
         ],
-        "penetrating": false
+        "penetrating": false,
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
+        ]
       },
       {
         "text": "张开腿，手指插进去给自己看",
@@ -6974,7 +7189,12 @@
           "solo"
         ],
         "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "groups": [
+          "bath",
+          "backstage",
+          "room"
+        ]
       },
       {
         "text": "花洒对着阴蒂冲，水顺着腿往下流",
@@ -7140,6 +7360,11 @@
         "common": true,
         "requires": [
           "床"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -7282,7 +7507,12 @@
         "requires": [
           "镜"
         ],
-        "penetrating": true
+        "penetrating": true,
+        "groups": [
+          "bath",
+          "backstage",
+          "room"
+        ]
       },
       {
         "text": "把她压趴在桌面上，从后面插进去",
@@ -7296,7 +7526,13 @@
         "requires": [
           "台面"
         ],
-        "penetrating": true
+        "penetrating": true,
+        "groups": [
+          "office",
+          "kitchen",
+          "room",
+          "room-ancient"
+        ]
       },
       {
         "text": "贴在她背后，隔着后背压下去后入",
@@ -7468,6 +7704,11 @@
         "text": "喷出来的水打湿了大半张床单",
         "casts": [
           "solo"
+        ],
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
         ]
       },
       {
@@ -7495,7 +7736,12 @@
         "requires": [
           "冰箱"
         ],
-        "groups": []
+        "groups": [
+          "kitchen"
+        ],
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "她贴着镜子，镜面蒙了一层雾",
@@ -7520,11 +7766,23 @@
       {
         "text": "手机在床头响着，没人接",
         "common": true,
-        "groups": []
+        "groups": [
+          "room",
+          "hotel"
+        ],
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "空调嗡嗡响着，盖住了她的声音",
-        "groups": []
+        "groups": [
+          "room",
+          "hotel"
+        ],
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "她贴着车窗，玻璃蒙了一层雾",
@@ -7532,14 +7790,24 @@
           "车"
         ],
         "common": true,
-        "groups": []
+        "groups": [
+          "car"
+        ],
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "车停在路边，还没熄火",
         "requires": [
           "车"
         ],
-        "groups": []
+        "groups": [
+          "car"
+        ],
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "咬着下唇没出声",
@@ -7556,7 +7824,11 @@
         "requires": [
           "台面"
         ],
-        "groups": []
+        "groups": [
+          "kitchen",
+          "bath",
+          "office"
+        ]
       },
       {
         "text": "指节按得发白",
@@ -7598,7 +7870,10 @@
           "丝袜"
         ],
         "common": true,
-        "groups": []
+        "groups": [],
+        "eras": [
+          "modern"
+        ]
       },
       {
         "text": "裙子还卡在腰上",
@@ -7637,7 +7912,8 @@
           "书架"
         ],
         "groups": [
-          "school"
+          "school",
+          "room-ancient"
         ]
       },
       {
@@ -7646,20 +7922,26 @@
           "墙"
         ],
         "groups": [
-          "public"
+          "lobby"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
         "text": "走廊的感应灯灭了又亮",
         "groups": [
-          "public"
+          "lobby"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
         "text": "更衣室的柜门没关",
         "groups": [
-          "gym",
-          "public"
+          "locker",
+          "gym"
         ]
       },
       {
@@ -7675,6 +7957,9 @@
         "text": "后台的对讲机还在响",
         "groups": [
           "backstage"
+        ],
+        "eras": [
+          "modern"
         ]
       },
       {
@@ -7688,7 +7973,10 @@
         "requires": [
           "浴巾"
         ],
-        "groups": []
+        "groups": [
+          "bath",
+          "hotel"
+        ]
       },
       {
         "text": "内衣挂在门把上",
@@ -7703,7 +7991,11 @@
           "床"
         ],
         "common": true,
-        "groups": []
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
+        ]
       },
       {
         "text": "窗外的雨声很大",
@@ -7750,13 +8042,27 @@
         "text": "光裸的皮肤映着窗外的灯"
       },
       {
-        "text": "阳光筛过树叶，在她身上落下碎影"
+        "text": "阳光筛过树叶，在她身上落下碎影",
+        "groups": [
+          "outdoor"
+        ]
       },
       {
-        "text": "水面反着光，细小的气泡贴着她的皮肤"
+        "text": "水面反着光，细小的气泡贴着她的皮肤",
+        "groups": [
+          "outdoor",
+          "bath",
+          "bath-ancient",
+          "gym"
+        ]
       },
       {
-        "text": "烛光在墙上晃，影子跟着动作摇"
+        "text": "烛光在墙上晃，影子跟着动作摇",
+        "groups": [
+          "room",
+          "room-ancient",
+          "hotel"
+        ]
       },
       {
         "text": "屋里浮着一层薄雾，看什么都隔着一层毛边"
@@ -8301,6 +8607,48 @@
         "eras": [
           "modern"
         ]
+      },
+      {
+        "text": "白绫薄袜",
+        "wears": [
+          "袜"
+        ]
+      },
+      {
+        "text": "素白棉袜",
+        "wears": [
+          "袜"
+        ]
+      },
+      {
+        "text": "绣花香云袜",
+        "wears": [
+          "袜"
+        ]
+      },
+      {
+        "text": "云纹轻纱袜",
+        "wears": [
+          "袜"
+        ]
+      },
+      {
+        "text": "月白锦袜",
+        "wears": [
+          "袜"
+        ]
+      },
+      {
+        "text": "半透明薄纱袜",
+        "wears": [
+          "袜"
+        ]
+      },
+      {
+        "text": "流光云袜",
+        "wears": [
+          "袜"
+        ]
       }
     ],
     "shoes": [
@@ -8524,6 +8872,54 @@
         ],
         "eras": [
           "modern"
+        ]
+      },
+      {
+        "text": "踩着翘头履",
+        "wears": [
+          "鞋"
+        ]
+      },
+      {
+        "text": "踩着珠履",
+        "wears": [
+          "鞋"
+        ]
+      },
+      {
+        "text": "踩着锦缎短靴",
+        "wears": [
+          "鞋"
+        ]
+      },
+      {
+        "text": "踩着黑色皂靴",
+        "wears": [
+          "鞋"
+        ]
+      },
+      {
+        "text": "踩着鹿皮短靴",
+        "wears": [
+          "鞋"
+        ]
+      },
+      {
+        "text": "踩着芒鞋",
+        "wears": [
+          "鞋"
+        ]
+      },
+      {
+        "text": "踩着云头履",
+        "wears": [
+          "鞋"
+        ]
+      },
+      {
+        "text": "踩着流光云履",
+        "wears": [
+          "鞋"
         ]
       }
     ],
@@ -9563,7 +9959,7 @@
         ],
         "groups": [
           "hotel",
-          "home"
+          "room"
         ]
       },
       {

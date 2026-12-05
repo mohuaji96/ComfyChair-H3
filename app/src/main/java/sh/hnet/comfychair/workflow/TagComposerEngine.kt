@@ -981,31 +981,29 @@ class TagComposerEngine(
         val female = if (nounTail.isEmpty() || noun.contains("女") || nounTail.length > 3 ||
             lookTail.endsWith("女") || nounTail in GENDERLESS
         ) "" else "女"
-        val core = if (fantasy) {
-            val lead = library.constraints.raceLead[kind].orEmpty()
-            buildString {
-                append(lead)
-                // 「一位」要贴着人，不能挂在句首：句首紧跟的是妆容，写成「一位低位腮红」
-                // 会让量词和名词之间隔着五六个短语，模型按「一位低位腮红」理解。
-                append(WOMAN_ARTICLE)
+        // 异族的种族特征原本写在句首，拼出来是「她是修长尖耳，银白长发，清冷出尘的一位
+        // 二十五岁女精灵」——量词被特征挤到句子中间，和人类的「她是一位…」不是一套句式。
+        // 现在特征改作定语紧跟量词，整个人物句与人类同构，量词始终贴着身份名词。
+        val core = buildString {
+            append(WOMAN_ARTICLE)
+            var raceLeadUsed = false
+            if (fantasy) {
+                val lead = library.constraints.raceLead[kind].orEmpty().trimEnd('，')
+                // 词库里的前置都以「的」收尾；以「，」收尾的少数几条（美人鱼）要补一个。
+                if (lead.isNotEmpty()) {
+                    append(if (lead.endsWith("的")) lead else "${lead}的")
+                    raceLeadUsed = true
+                }
+            }
+            if (age.isNotEmpty()) {
                 append(age)
-                // 没有前置（自定义种族没写 raceLead）或前置以「，」收尾时，年龄要带「的」；
-                // 已经以「的」收尾就别再叠一个。
-                if (age.isNotEmpty() && (lead.isEmpty() || lead.endsWith("，"))) append("的")
-                append(ethnicity)
-                append(lookTail)
-                append(female)
-                append(nounTail)
+                // 种族前置已经带「的」统辖到名词，年龄再补一个就成了「出尘的二十五岁的」。
+                if (!raceLeadUsed) append("的")
             }
-        } else {
-            buildString {
-                append(WOMAN_ARTICLE)
-                if (age.isNotEmpty()) append(age).append("的")
-                append(ethnicity)
-                append(lookTail)
-                append(female)
-                append(nounTail)
-            }
+            append(ethnicity)
+            append(lookTail)
+            append(female)
+            append(nounTail)
         }
         // 身份在前、妆容在后：量词「一位」贴着人，后面再铺碎片，读起来才是
         // 「她是一位…女天使，低位腮红，苍白肤色」。
@@ -1021,6 +1019,8 @@ class TagComposerEngine(
         look.isEmpty() -> ""
         look in WTIH_DE_LOOKS -> "带着${look}的"
         look in DE_SUFFIX_LOOKS -> "${look}的"
+        // 「御姐」「狐狸精」「冷美人」是名词，光补「的」也不成话。
+        look in TYPE_DE_LOOKS -> TYPE_DE_LOOKS.getValue(look)
         else -> look
     }
 
@@ -1081,8 +1081,15 @@ class TagComposerEngine(
                     hairColor + hairStyle
                 else -> hairColor + "长发"
             }
-            val fantasy = kind.isNotEmpty() && kind != HUMAN_KIND
-            val noun = if (fantasy) library.constraints.raceName[kind] ?: kind else womanNoun(age)
+            // 日常档的种族格写的是「韩系面孔」这类地域词，直接当名词会成「另一位女性是一位
+            // 韩系面孔」，跟主人物句一样收成「韩系女性」。
+            val faceKind = kind.endsWith("面孔")
+            val fantasy = kind.isNotEmpty() && kind != HUMAN_KIND && !faceKind
+            val noun = when {
+                faceKind -> kind.removeSuffix("面孔") + "女性"
+                fantasy -> library.constraints.raceName[kind] ?: kind
+                else -> womanNoun(age)
+            }
             val faceDetail = if (look in FACE_DETAIL_LOOKS) look else ""
             val cleanLook = if (look in FACE_DETAIL_LOOKS) "" else formatLookModifier(lookAfter(age, look))
             // 年龄词已经写着「熟女」，气质再补一个就是「四十岁熟女的熟女机械人形」。
@@ -3254,14 +3261,28 @@ val promptOrder: List<String> get() = PROMPT_TIERS.flatten()
         /** 形象格中描述五官/肤色细节的词：单独放作前置子句，不直接塞在「女孩」前。 */
         private val FACE_DETAIL_LOOKS = setOf(
             "苍白肤色浅青黑眼圈", "冷白皮薄唇", "小麦色肌肤健康感", "深眼窝高鼻梁",
-            "鹅蛋脸柔美轮廓", "素颜圆脸", "混血感立体五官", "微肉脸颊", "窄脸尖下巴"
+            "鹅蛋脸柔美轮廓", "素颜圆脸", "混血感立体五官", "微肉脸颊", "窄脸尖下巴",
+            "苍白美人黑眼圈", "湿漉漉的眼睛配着微张的唇", "立体轮廓", "精致五官",
+            "圆脸配着冷淡的眼神", "素净冷白皮", "笑起来有个浅浅的酒窝", "娃娃脸"
         )
 
-        /** 名词型气质：修饰人物名词时补「带着…的」或「…的」，同时保留原词子串。 */
-        private val WTIH_DE_LOOKS = setOf("媚态", "风尘味", "反差萌", "书卷气")
+        /** 名词型气质：修饰人物名词时补「带着…的」，同时保留原词子串。 */
+        private val WTIH_DE_LOOKS = setOf("媚态", "风尘味", "反差萌", "书卷气", "风情")
+        /** 不能直接贴在名词前的：补一个「的」，「风情万种的女孩」而不是「风情万种女孩」。 */
         private val DE_SUFFIX_LOOKS = setOf(
             "纯欲风", "厌世感", "破碎感", "清冷感", "故事感",
-            "距离感", "松弛感", "娇纵感", "反差感", "贵族气质"
+            "距离感", "松弛感", "娇纵感", "反差感", "贵族气质",
+            "熟女感", "少妇感", "风情万种", "风骚", "勾人", "撩人", "妩媚勾人"
+        )
+        /**
+         * 本身就是名词的身份型气质：直接贴名词会成「御姐女孩」「狐狸精女孩」。
+         *
+         * 这三种各自的习惯说法不同，逐个指定，都保留原词子串以便模型认词。
+         */
+        private val TYPE_DE_LOOKS = mapOf(
+            "御姐" to "御姐范儿的",
+            "狐狸精" to "狐狸精似的",
+            "冷美人" to "冷美人型的"
         )
 
         /** 肤色槽里描述面部/局部特征而非底色的词，与皮肤状态用逗号并列而不挂「的」。 */

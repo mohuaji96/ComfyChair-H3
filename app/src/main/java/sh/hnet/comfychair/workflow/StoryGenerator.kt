@@ -347,10 +347,10 @@ class StoryGenerator(
             .filter { it.isNotEmpty() }
             .toSet()
 
-        // 现代/赛博世界里的衣服和种族不按年代卡：汉服、旗袍、JK、魅魔、精灵都是角色扮演的常规道具。
+        // 现代/赛博世界里的族裔不按年代卡：这类世界本来什么族裔都站得住。
         val looseEra = ("modern" in eras || "cyber" in eras)
         fun eraOk(word: StoryWord): Boolean =
-            key == WORLD || (looseEra && key in LOOSE_ERA_KEYS) ||
+            key == WORLD || key in ERA_FREE_KEYS || (looseEra && key in LOOSE_ERA_KEYS) ||
                 word.allowsEra(eras)
 
         fun passes(word: StoryWord, strict: Boolean): Boolean {
@@ -1411,9 +1411,11 @@ class StoryGenerator(
         private val PURE_INNER = setOf("内衣", "内裤", "丝袜", "袜", "鞋", "高跟鞋")
 
         /** 现代/赛博题材下放宽年代校验的分项（女一与女二对齐）。 */
-        private val LOOSE_ERA_KEYS = setOf(
-            OUTFIT, SOCKS, SHOES, MAN_OUTFIT, ETHNICITY,
-            "w2_outfit", "w2_socks", "w2_shoes", "w2_ethnicity"
+        private val LOOSE_ERA_KEYS = setOf(ETHNICITY, "w2_ethnicity")
+
+        /** 彻底不受题材年代限制的分项：穿着三项全开放，古风题材也穿得出高跟鞋与丝袜。 */
+        private val ERA_FREE_KEYS = setOf(
+            OUTFIT, SOCKS, SHOES, MAN_OUTFIT, "w2_outfit", "w2_socks", "w2_shoes"
         )
 
         /** 参与场景/年代偏好加权的穿着分项（女一与女二对齐）。 */

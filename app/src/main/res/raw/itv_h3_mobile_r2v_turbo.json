@@ -256,7 +256,7 @@
       "class_type": "BasicGuider",
       "inputs": {
         "conditioning": [
-          "218",
+          "216",
           0
         ],
         "model": [
@@ -343,7 +343,7 @@
       "class_type": "BasicGuider",
       "inputs": {
         "conditioning": [
-          "218",
+          "216",
           0
         ],
         "model": [
@@ -654,30 +654,6 @@
           "94",
           0
         ]
-      }
-    },
-    "218": {
-      "class_type": "MiniMaxH3RefModApply",
-      "inputs": {
-        "curve_direction": "constant",
-        "save_preset_as": "",
-        "graph_preset": "(none)",
-        "curve_value": 1,
-        "curve_shape": "linear",
-        "scramble_mode": "shuffle",
-        "control_after_generate": "fixed",
-        "scramble_keep": 1,
-        "max_total_tokens": 0,
-        "conditioning": [
-          "216",
-          0
-        ],
-        "scramble_seed": -1,
-        "override": false,
-        "retention": 1
-      },
-      "_meta": {
-        "title": "RefMods: append before sampling passes"
       }
     },
     "219": {
