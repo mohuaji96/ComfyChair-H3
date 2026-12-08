@@ -109,6 +109,18 @@ fun BurstWorkspaceModal(
         refreshTasks()
     }
 
+    // 打开任务页时先问一遍「服务器上还有没有这几条链」。
+    //
+    // 没有在跑的记录不会进那个五秒轮询，于是插件那边点过清理之后，手机这边要等到用户
+    // 挨个点按钮才发现——每条都回一句 unknown_chain。这里一次问完，把结论写进记录，
+    // 卡片自己就会说清楚，也只有这一次往返。
+    LaunchedEffect(currentScreen) {
+        if (currentScreen != BurstScreen.TaskManager) return@LaunchedEffect
+        val client = ConnectionManager.clientOrNull ?: return@LaunchedEffect
+        runCatching { BurstTaskCoordinator.probeMissingChains(context, client, taskStore) }
+        refreshTasks()
+    }
+
     // 列表和任务页开着的时候就一直跟。
     //
     // 以前只在进入任务页时同步一次：用户盯着一个不动的进度条，服务器其实早往前跑了两段。
@@ -193,10 +205,17 @@ fun BurstWorkspaceModal(
             return
         }
         scope.launch {
-            val videos = when (val answer = withContext(Dispatchers.IO) { H3RelayClient.results(current, task.id) }) {
-                is H3RelayClient.Answer.Ok -> answer.value.files.filter { it.kind == "video" }
-                else -> emptyList()
+            val answer = withContext(Dispatchers.IO) { H3RelayClient.results(current, task.id) }
+            // 「服务器上没有这条链」和「这条链跑完了但没有视频」是两件事：前者再怎么刷新也
+            // 不会有画面，得让人知道该走重新提交；后者才是一句「还没有视频」。
+            if (answer is H3RelayClient.Answer.Gone) {
+                BurstTaskCoordinator.markServerMissing(taskStore, task.id)
+                refreshTasks()
+                Toast.makeText(context, context.getString(R.string.h3_burst_err_chain_gone), Toast.LENGTH_LONG).show()
+                return@launch
             }
+            val videos = (answer as? H3RelayClient.Answer.Ok)?.value?.files
+                ?.filter { it.kind == "video" } ?: emptyList()
             if (videos.isEmpty()) {
                 Toast.makeText(context, context.getString(R.string.h3_burst_view_empty), Toast.LENGTH_SHORT).show()
                 return@launch
@@ -361,8 +380,11 @@ fun BurstWorkspaceModal(
                                  onResumeTask = { taskId ->
                                      sendControl(context, scope, taskStore, taskId, "resume") { refreshTasks() }
                                  },
-                                 onStopTask = { taskId ->
-                                     sendControl(context, scope, taskStore, taskId, "stop") { refreshTasks() }
+                                 onStopTask = { taskId, hard ->
+                                     sendControl(
+                                         context, scope, taskStore, taskId, "stop",
+                                         cancelCurrent = hard
+                                     ) { refreshTasks() }
                                  },
                                  onRetryTask = { taskId ->
                                      scope.launch(Dispatchers.IO) {
@@ -516,15 +538,26 @@ fun BurstWorkspaceModal(
                                              Toast.LENGTH_SHORT
                                          ).show()
                                      } else {
-                                         detail = null
-                                         detailLoading = true
-                                         scope.launch {
-                                             val answer = withContext(Dispatchers.IO) {
-                                                 H3RelayClient.detail(client, taskId)
-                                             }
-                                             detail = (answer as? H3RelayClient.Answer.Ok)?.value
-                                             detailLoading = false
-                                         }
+                                          detail = null
+                                          detailLoading = true
+                                          scope.launch {
+                                              val answer = withContext(Dispatchers.IO) {
+                                                  H3RelayClient.detail(client, taskId)
+                                              }
+                                              detail = (answer as? H3RelayClient.Answer.Ok)?.value
+                                              detailLoading = false
+                                              // 服务器上已经没有这条链：把结论写下来，卡片下一轮就自己
+                                              // 说清楚，不用每点一次弹一次同样的拒绝。
+                                              if (answer is H3RelayClient.Answer.Gone) {
+                                                  BurstTaskCoordinator.markServerMissing(taskStore, taskId)
+                                                  refreshTasks()
+                                                  Toast.makeText(
+                                                      context,
+                                                      context.getString(R.string.h3_burst_err_chain_gone),
+                                                      Toast.LENGTH_LONG
+                                                  ).show()
+                                              }
+                                          }
                                      }
                                  },
                                  onCloseDetail = {
@@ -564,6 +597,8 @@ private fun sendControl(
     taskStore: BurstTaskStore,
     taskId: String,
     action: String,
+    /** 停止时是否连本段一起掐掉；null = 沿用协调器的默认（停止即硬停）。 */
+    cancelCurrent: Boolean? = null,
     onDone: () -> Unit
 ) {
     val client = ConnectionManager.clientOrNull
@@ -573,7 +608,14 @@ private fun sendControl(
     }
     scope.launch {
         val result = withContext(Dispatchers.IO) {
-            BurstTaskCoordinator.controlTask(context, client, taskStore, taskId, action)
+            BurstTaskCoordinator.controlTask(
+                context = context,
+                client = client,
+                taskStore = taskStore,
+                taskId = taskId,
+                action = action,
+                cancelCurrent = cancelCurrent ?: (action == "stop")
+            )
         }
         result.exceptionOrNull()?.let { error ->
             Toast.makeText(

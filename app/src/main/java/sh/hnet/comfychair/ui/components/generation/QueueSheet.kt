@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.rounded.VerticalAlignTop
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
@@ -175,10 +176,26 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
 
     val own = queueState.ownJobs
     val current = snapshot
+    // 连拍链同样是这条手机发出去的：服务器上那一段是插件替我们交的，任务号只有连拍页知道，
+    // 本机号要等 1.3.13 的插件才带得上。三层都认，才不会把自家的活报成「其他客户端」。
+    val burstByPrompt = remember(activeBurstTasks) {
+        activeBurstTasks.mapNotNull { task ->
+            task.currentPromptId?.takeIf { it.isNotBlank() }?.let { it to task }
+        }.toMap()
+    }
+    val localClientId = remember { sh.hnet.comfychair.connection.ConnectionManager.clientId }
+    fun claimedByThisPhone(promptId: String): Boolean =
+        promptId in own || promptId in burstByPrompt ||
+            (localClientId.isNotBlank() && current?.clients?.get(promptId) == localClientId)
+    fun burstTaskOf(promptId: String) = burstByPrompt[promptId]
+
     val runningOwn = current?.running?.filter { it in own }.orEmpty()
-    val runningOther = current?.running?.filterNot { it in own }.orEmpty()
+    // 连拍的那几段单独成组：它们是这条手机上的链，只是控制入口在连拍页，这里不给按钮。
+    val runningBurst = current?.running?.filter { it !in own && burstTaskOf(it) != null }.orEmpty()
+    val runningOther = current?.running?.filterNot { claimedByThisPhone(it) }.orEmpty()
     val waitingOwn = current?.pending?.filter { it in own }.orEmpty()
-    val waitingOther = current?.pending?.filterNot { it in own }.orEmpty()
+    val waitingBurst = current?.pending?.filter { it !in own && burstTaskOf(it) != null }.orEmpty()
+    val waitingOther = current?.pending?.filterNot { claimedByThisPhone(it) }.orEmpty()
     val lastFailure = queueState.lastFailure
 
     ModalBottomSheet(
@@ -445,6 +462,36 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                 }
             }
 
+            // 连拍的段：属于这条手机，所以不再显示成「其他客户端」，但控制入口在连拍页，
+            // 这里只报进度，不给暂停/停止。
+            if (runningBurst.isNotEmpty()) {
+                item { SectionHeader(stringResource(R.string.label_queue_burst_tasks)) }
+                items(runningBurst, key = { "run-burst-$it" }) { promptId ->
+                    val task = burstTaskOf(promptId) ?: return@items
+                    QueueRow(
+                        leading = { BurstTaskIcon() },
+                        headline = task.name.ifBlank { stringResource(R.string.h3_burst_untitled_task) },
+                        supporting = {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                LinearProgressIndicator(
+                                    progress = { task.progress.coerceIn(0, 100) / 100f },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    stringResource(
+                                        R.string.h3_burst_task_running_segment_pct,
+                                        task.currentSegment.coerceAtLeast(1),
+                                        task.segments.size.coerceAtLeast(1),
+                                        task.progress.coerceIn(0, 100)
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+
             if (runningOwn.isNotEmpty()) {
                 item { SectionHeader(stringResource(R.string.label_queue_running_yours)) }
                 items(runningOwn, key = { "run-$it" }) { promptId ->
@@ -502,6 +549,30 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                         leading = { OtherClientIcon() },
                         headline = otherJobTitle(current?.prompts?.get(promptId)),
                         supporting = { LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) }
+                    )
+                }
+            }
+
+            if (waitingBurst.isNotEmpty()) {
+                item { SectionHeader(stringResource(R.string.label_queue_burst_tasks)) }
+                items(waitingBurst, key = { "wait-burst-$it" }) { promptId ->
+                    val task = burstTaskOf(promptId) ?: return@items
+                    QueueRow(
+                        leading = { BurstTaskIcon() },
+                        headline = task.name.ifBlank { stringResource(R.string.h3_burst_untitled_task) },
+                        supporting = {
+                            Text(
+                                stringResource(
+                                    R.string.label_queue_burst_waiting,
+                                    task.currentSegment.coerceAtLeast(1),
+                                    task.segments.size.coerceAtLeast(1),
+                                    current?.positionOf(promptId) ?: 0
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
             }
@@ -661,6 +732,21 @@ private fun jobTitle(
 @Composable
 private fun otherJobTitle(prompt: String?): String =
     prompt?.lineSequence()?.firstOrNull()?.takeIf(String::isNotBlank) ?: stringResource(R.string.label_queue_running_other_job)
+
+/** 连拍的一条链在队列里的样子：和「本机任务」区分开，但也不是别人的活。 */
+@Composable
+private fun BurstTaskIcon() {
+    Box(
+        Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.tertiaryContainer),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            Icons.Outlined.Movie,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onTertiaryContainer
+        )
+    }
+}
 
 /** Another client's job: the group icon where our jobs have their screen's. */
 @Composable

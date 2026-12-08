@@ -1,0 +1,19 @@
+v0.9.8.8382.666-h3
+Updates:
+- Tap a burst card's live preview to zoom in; the thumbnail carries a zoom badge, and the H3 page's preview thumbnail opens the same way, with chain and segment above the image
+- The queue sheet lists a burst chain's jobs in a "Burst tasks" group instead of as another client's work
+- Pause on a burst says the segment finishes first; a paused chain reports how many are done
+- Stop on a burst asks first: stop after this segment (its clip is kept) or stop now (it is dropped)
+- Redesigned size dialog: current size and shape at the top, 70% of the old height, six common sizes one tap away, reset top right
+- Aspect ratios extended to eight, adding 21:9
+- The size dialog gains a fixed width / fixed height base, swapping width and height, and a ratio lock
+- Toy props follow the main act: a named act draws that toy, otherwise the slot is often empty
+- Burst preview thumbnails play animated images and short videos, as on the H3 page
+- "Clean up" in the plugin panel asks first, showing how many entries go and that video files are untouched (needs plugin 1.3.12 or newer)
+Fixes:
+- Burst tasks showed no sampling preview: submissions carried neither the small VAE decoder nor the frame count and rate, so every step returned a still frame
+- Burst cards drew only a static bitmap and went blank when the server sent an animated image or a short video
+- A first submission dropped the whole sampling preview node while the node list was still downloading
+- Burst cards still showed no sampling preview or step count: each segment was submitted under the plugin's own fixed id, which no connection carries, so every step's preview was dropped; submissions now carry the phone's own id (needs plugin 1.3.13 or newer)
+- Preview frames without a prompt id covered the frame that had just arrived
+- After the plugin's records were cleaned up, every button on a burst task but Copy failed; the card now says the server no longer has the chain and keeps only working actions

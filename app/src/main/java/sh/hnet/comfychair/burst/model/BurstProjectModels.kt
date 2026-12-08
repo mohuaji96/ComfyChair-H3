@@ -211,7 +211,16 @@ data class BurstTaskSnapshot(
      * 拿本地记录去问，得到的回答是「没有这条链」，而界面会把它显示成任务丢了。空串是升级
      * 前的老记录，那时没有这个概念，按「不确定」处理，不做拦截。
      */
-    val serverId: String = ""
+    val serverId: String = "",
+    /**
+     * 服务器上已经没有这条链了。
+     *
+     * 最常见的一种情况是插件侧点了「清理」：本地这二十条记录还在，服务端一条都不剩，
+     * 于是重跑、归档、明细、查看结果全都没得可读。以前每次点击只换来一句
+     * `unknown_chain`，用户只能一条条试过去。记下来是为了让卡片自己说清楚，
+     * 并把还能用的路（复制、重新提交快照）摆到明面上。
+     */
+    val serverMissing: Boolean = false
 ) {
     val taskId: String get() = id
     val projectName: String get() = name

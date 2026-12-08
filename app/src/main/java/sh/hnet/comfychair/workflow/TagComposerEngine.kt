@@ -367,6 +367,27 @@ class TagComposerEngine(
         return act in acts
     }
 
+    /**
+     * 道具格实际参与抽取的那一部分。
+     *
+     * 三十二件道具里只有两件标了「通用」，其余都绑在具体玩法上；而一条提示词只写一个主戏，
+     * 于是不匹配的三十件全被挡掉，整格长年只剩听诊器和润滑瓶——实测两百次里它们占九成七。
+     *
+     * 玩法点名了道具就只给那件；没点名时整格多数时候留空。一场戏本来就不必摆道具，
+     * 留空比硬塞一件通用道具更贴近画面。
+     */
+    private fun toyDrawPool(pool: List<String>, picks: Map<String, TagPick>): List<String> {
+        if (pool.isEmpty()) return pool
+        val act = picks[key(SEX_ACT, "act")]?.takeIf { !it.ignored }?.value.orEmpty()
+        if (act.isEmpty()) return pool
+        val specific = pool.filter { toy ->
+            val acts = library.constraints.toyActs[toy].orEmpty()
+            acts.isNotEmpty() && GENERAL_TOY_ACT !in acts
+        }
+        if (specific.isNotEmpty()) return specific
+        return if (Random.nextDouble() < GENERIC_TOY_SHARE) pool else emptyList()
+    }
+
     /** 这一分类「款式」格上选中的词（颜色格不参与整身判断）。 */
     private fun wornType(picks: Map<String, TagPick>, categoryId: String): String =
         picks[key(categoryId, TYPE_SLOT)]?.takeIf { !it.ignored }?.value.orEmpty()
@@ -607,10 +628,13 @@ class TagComposerEngine(
                         satisfies(candidate, picks, slotKey, skip)
                 }
                 val narrowed = narrowFor(category.id, slot.id, eligible, picks)
-                val pool = preferPeople(category.id, narrowed, picks)
+                val preferred = preferPeople(category.id, narrowed, picks)
+                val pool = if (category.id == TOYS) toyDrawPool(preferred, picks) else preferred
                 val next = pickRandom(pool, current.value, slotKey)
                 val updated = when {
                     next != null -> current.copy(value = next)
+                    // 道具格轮到留空。这里必须清值：旧抽中的道具会一路顶替下去，整格又变回常亮。
+                    category.id == TOYS -> current.copy(value = "")
                     // Nothing left to draw: drop the value only when it now conflicts.
                     current.value.isNotEmpty() && conflicts(current.value, accepted) -> current.copy(value = "")
                     else -> current
@@ -680,7 +704,13 @@ class TagComposerEngine(
                     !duplicatesPartner(category.id, slot.id, candidate, picks) &&
                     satisfies(candidate, picks, slotKey, skip)
             }
-            val chosen = pickRandom(preferPeople(category.id, narrowFor(category.id, slot.id, pool, picks), picks), current.value, slotKey)
+            val drawable = if (category.id == TOYS) toyDrawPool(pool, picks) else pool
+            if (drawable.isEmpty()) {
+                // 留空是这一格合法的一种结果：不是每场戏都摆一件道具。
+                if (current.value.isNotEmpty()) picks[slotKey] = current.copy(value = "")
+                return@forEach
+            }
+            val chosen = pickRandom(preferPeople(category.id, narrowFor(category.id, slot.id, drawable, picks), picks), current.value, slotKey)
             if (chosen != null) picks[slotKey] = current.copy(value = chosen)
         }
         dropSelfColouredColour(picks, category.id)
@@ -2333,7 +2363,9 @@ class TagComposerEngine(
                         !conflicts(candidate, accepted) &&
                         satisfies(candidate, picks, slotKey, skip, wins)
                 }
-                picks[slotKey] = current.copy(value = pickRandom(pool, current.value, slotKey) ?: "")
+                // 道具格换玩法后重抽时也要走同一道闸门，否则换成「后入」时又被塞回一件通用道具。
+                val drawable = if (category.id == TOYS) toyDrawPool(pool, picks) else pool
+                picks[slotKey] = current.copy(value = pickRandom(drawable, current.value, slotKey) ?: "")
             }
             skip.addAll(skipped(picks))
         }
@@ -2943,6 +2975,7 @@ class TagComposerEngine(
         private const val PEOPLE = "people"
         private const val POSE = "pose"
         private const val SEX_ACT = "sexAct"
+        private const val TOYS = "toys"
         private const val EXPRESSION = "expression"
         private const val GAZE_DIR = "gazeDir"
         private const val FLUIDS = "fluids"
@@ -3040,6 +3073,13 @@ class TagComposerEngine(
          */
          /** 登记为「通用」的玩具不挑玩法，与「还没登记」区分开。 */
          private const val GENERAL_TOY_ACT = "通用"
+
+    /**
+     * 玩法没点名道具时，道具格仍然给一件「通用」道具的概率。
+     *
+     * 四分之一：日常画面里道具更像偶尔出现的点缀，而不是每张都有。
+     */
+    private const val GENERIC_TOY_SHARE = 0.25
 
          /** 前提写成 `top:` 时只要求那一类身上有东西，不点名具体款式。 */
          private const val ANY_IN_CATEGORY = ""

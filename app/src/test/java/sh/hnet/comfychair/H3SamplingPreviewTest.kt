@@ -233,5 +233,29 @@ class H3SamplingPreviewTest {
         )
     }
 
+    /**
+     * 连拍任务与 H3 页面问的是同一句话：这台服务器有没有预览节点。
+     *
+     * 三档优先级——服务器对这一个节点答过就听它的；没答过才退回全量注册表；注册表本身还没填完
+     * 说明白名单未知，按有处理，否则弱网下第一次提交就把预览整段丢了。
+     */
+    @Test
+    fun `the server's own answer for this node wins over the registry`() {
+        val schema = """{"ModelPreviewOverrideKJ": {"input": {}}}"""
+        assertTrue(H3SamplingPreview.available(schema, registryHasNode = false, registryPopulated = true))
+        assertFalse(H3SamplingPreview.available("{}", registryHasNode = true, registryPopulated = true))
+    }
+
+    @Test
+    fun `without a schema the registry decides`() {
+        assertTrue(H3SamplingPreview.available(null, registryHasNode = true, registryPopulated = true))
+        assertFalse(H3SamplingPreview.available(null, registryHasNode = false, registryPopulated = true))
+    }
+
+    @Test
+    fun `a registry that has not loaded yet counts as maybe, not as no`() {
+        assertTrue(H3SamplingPreview.available(null, registryHasNode = false, registryPopulated = false))
+    }
+
     private fun JSONArray.toList(): List<Any> = (0 until length()).map { opt(it) }
 }

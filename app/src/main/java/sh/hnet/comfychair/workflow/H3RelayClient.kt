@@ -344,7 +344,17 @@ object H3RelayClient {
          * How long a segment may wait for the card. `null` sends nothing (the plugin's own
          * default), `0` sends "no limit", a positive number sends seconds.
          */
-        queueTimeoutSec: Int? = null
+        queueTimeoutSec: Int? = null,
+        /**
+         * This app's own WebSocket id, so the plugin hands each segment to the queue under
+         * it. ComfyUI addresses every per-prompt event — `execution_start`, `executing`,
+         * `progress`, `executed`, `execution_error`, and the preview node's frames — to the
+         * socket named in the graph's `client_id`, and drops them when no socket carries
+         * that id. A chain submitted under the plugin's own name therefore ran with nobody
+         * watching: the phone saw a percentage and nothing else. `null` sends nothing, which
+         * is what a plugin older than 1.3.13 does anyway.
+         */
+        notifyClientId: String? = null
     ): JSONObject {
         val plan = JSONArray()
         segments.forEach { segment ->
@@ -379,6 +389,7 @@ object H3RelayClient {
                     policy.put("queueTimeoutSec", queueTimeoutSec)
                 }
                 if (policy.length() > 0) put("policy", policy)
+                if (!notifyClientId.isNullOrBlank()) put("notifyClientId", notifyClientId)
             }
     }
 
@@ -479,7 +490,7 @@ object H3RelayClient {
         when (val answer = client.postJson("$CHAIN_ROUTE/${quote(chainId)}/claimed", "{}", MAX_BYTES)) {
             is ComfyUIClient.TextResult.Ok -> Answer.Ok(Unit)
             is ComfyUIClient.TextResult.HttpError ->
-                if (answer.code == 404) Answer.Gone else Answer.Rejected(Refused(Failure.UNKNOWN, null, null))
+                httpRefusal(answer)
             is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
             is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
         }
@@ -504,7 +515,7 @@ object H3RelayClient {
         ) {
             is ComfyUIClient.TextResult.Ok -> parseSummary(answer.text)
             is ComfyUIClient.TextResult.HttpError ->
-                if (answer.code == 404) Answer.Gone else Answer.Rejected(Refused(Failure.UNKNOWN, null, null))
+                httpRefusal(answer)
             is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
             is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
         }
@@ -642,7 +653,7 @@ object H3RelayClient {
         ) {
             is ComfyUIClient.TextResult.Ok -> parseSummary(answer.text)
             is ComfyUIClient.TextResult.HttpError ->
-                if (answer.code == 404) Answer.Gone else Answer.Rejected(refusalOf(answer))
+                httpRefusal(answer)
             is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
             is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
         }
@@ -657,7 +668,7 @@ object H3RelayClient {
         ) {
             is ComfyUIClient.TextResult.Ok -> parseSummary(answer.text)
             is ComfyUIClient.TextResult.HttpError ->
-                if (answer.code == 404) Answer.Gone else Answer.Rejected(refusalOf(answer))
+                httpRefusal(answer)
             is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
             is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
         }
@@ -716,16 +727,18 @@ object H3RelayClient {
                 }
                 when {
                     root == null -> Answer.Unreachable("unreadable answer")
-                    root.errorCode().isNotBlank() -> Answer.Rejected(Refused(
-                        Failure.of(root.errorCode()),
-                        root.optString("message").ifBlank { null },
-                        null
-                    ))
+                    root.errorCode().isNotBlank() ->
+                        if (Failure.of(root.errorCode()) == Failure.UNKNOWN_CHAIN) Answer.Gone
+                        else Answer.Rejected(Refused(
+                            Failure.of(root.errorCode()),
+                            root.optString("message").ifBlank { null },
+                            null
+                        ))
                     else -> Answer.Ok(parseRemoved(root))
                 }
             }
             is ComfyUIClient.TextResult.HttpError ->
-                if (answer.code == 404) Answer.Gone else Answer.Rejected(refusalOf(answer))
+                httpRefusal(answer)
             is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
             is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
         }
@@ -831,11 +844,32 @@ object H3RelayClient {
         return Refused(Failure.of(code), message, null)
     }
 
+    /**
+     * 一条路由说「没有这条链」，就按「这条链已经不在了」处理，不看它挂在哪个状态码上。
+     *
+     * 插件平时答 404，但重启中的插件、反向代理、以及把拒绝塞进 200 的分支都可能让同一句话
+     * 从别的口子回来。以前只有 404 被认成「链没了」，其余一路走到界面上，弹出来的是那串
+     * 英文码 `unknown_chain`——用户看到的正是这个。链没了不是拒绝，是一次谁都没做错的事实。
+     */
+    private fun goneIfMissing(answer: Answer<Nothing>): Answer<Nothing> =
+        if (answer is Answer.Rejected && answer.refused.failure == Failure.UNKNOWN_CHAIN) Answer.Gone
+        else answer
+
+    /** 一次 POST/GET 的失败回答，认「没有这条链」为 Gone，其余照旧带回拒绝理由。 */
+    private fun httpRefusal(error: ComfyUIClient.TextResult.HttpError): Answer<Nothing> =
+        if (error.code == 404) Answer.Gone else goneIfMissing(Answer.Rejected(refusalOf(error)))
+
+    private fun bodyRefusal(error: ComfyUIClient.TextResult.HttpError): Answer<Nothing> =
+        if (error.code == 404) Answer.Gone
+        else goneIfMissing(error.body?.let { parseError(it) }
+            ?: Answer.Rejected(Refused(Failure.UNKNOWN, "HTTP ${error.code}", null)))
+
     fun parseAccepted(text: String): Answer<Accepted> = try {
         val root = JSONObject(text)
         val code = root.errorCode()
         when {
-            code.isNotBlank() -> Answer.Rejected(Refused(
+            code.isNotBlank() -> if (Failure.of(code) == Failure.UNKNOWN_CHAIN) Answer.Gone
+            else Answer.Rejected(Refused(
                 Failure.of(code), root.optString("message").ifBlank { null },
                 if (root.has("slots")) root.optInt("slots", 0) else null
             ))
@@ -900,12 +934,10 @@ object H3RelayClient {
             } catch (_: Exception) {
                 Answer.Unreachable("unreadable answer")
             }
-            else -> refusal
+            // 「没有这条链」在 200 里回来的时候也是同一种事实，不是一次拒绝。
+            else -> goneIfMissing(refusal)
         }
-        is ComfyUIClient.TextResult.HttpError ->
-            if (answer.code == 404) Answer.Gone
-            else answer.body?.let { parseError(it) }
-                ?: Answer.Rejected(Refused(Failure.UNKNOWN, "HTTP ${answer.code}", null))
+        is ComfyUIClient.TextResult.HttpError -> bodyRefusal(answer)
         is ComfyUIClient.TextResult.TooLarge -> Answer.Unreachable("answer too large")
         is ComfyUIClient.TextResult.Failed -> Answer.Unreachable(answer.message)
     }

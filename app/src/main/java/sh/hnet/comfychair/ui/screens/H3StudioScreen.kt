@@ -1070,18 +1070,14 @@ fun H3StudioContent(
             // The node's own schema is also the only place the installed vae_approx models are
             // listed. That list decides whether an animated preview is possible at all, so it is
             // fetched whenever the preview is on — 2 KB against a run that takes minutes.
-            val previewSchema = if (!previewWanted) null else withContext(Dispatchers.IO) {
-                runCatching {
-                    val res = live.getText("/object_info/${H3SamplingPreview.NODE_TYPE}", 64 * 1024)
-                    (res as? sh.hnet.comfychair.ComfyUIClient.TextResult.Ok)?.text
-                }.getOrNull()
-            }
-            val nodeAvailable = when {
-                !previewWanted -> false
-                previewSchema != null -> previewSchema.contains(H3SamplingPreview.NODE_TYPE)
-                registry.getNodeDefinition(H3SamplingPreview.NODE_TYPE) != null -> true
-                else -> !registry.isPopulated()
-            }
+            val previewSchema = if (!previewWanted) null else H3SamplingPreview.probeSchema(live)
+            // 连拍提交走同一套判定（BurstTaskCoordinator）：两边对「这台服务器有没有这个节点」
+            // 必须给同一个答案，否则同一条工作流在页面上有预览、在连拍里没有。
+            val nodeAvailable = previewWanted && H3SamplingPreview.available(
+                schemaJson = previewSchema,
+                registryHasNode = registry.getNodeDefinition(H3SamplingPreview.NODE_TYPE) != null,
+                registryPopulated = registry.isPopulated()
+            )
             // Frame rate and frame count come from the advanced settings cells, so the two fields
             // there are no longer decoration that this step overwrote with a constant.
             val previewExtras = spec.extras.filter { it.nodeClass == H3SamplingPreview.NODE_TYPE }

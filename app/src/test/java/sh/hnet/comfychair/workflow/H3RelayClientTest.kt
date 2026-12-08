@@ -281,6 +281,17 @@ class H3RelayClientTest {
         assertEquals(4, accepted.queuePosition)
     }
 
+    /**
+     * 插件那边点一次「清理」，服务端一条记录都不剩。这时提交、控制、归档、删除读回来的是
+     * `unknown_chain`——它不是「你这次做错了」，而是「这条链已经不在了」，界面要能分清，
+     * 否则二十条记录挨个点下去都是同一句看起来像报错的码。
+     */
+    @Test
+    fun `a wiped chain reads as gone rather than a refusal`() {
+        val text = "{\"error\": \"unknown_chain\", \"message\": \"no such chain\"}"
+        assertTrue(H3RelayClient.parseAccepted(text) is H3RelayClient.Answer.Gone)
+    }
+
     @Test
     fun `a refused submit names the reason`() {
         val text = "{\"error\": \"template_no_relay\", \"message\": \"this template has no continuation mode\"}"
@@ -357,6 +368,25 @@ class H3RelayClientTest {
             segmentTimeoutSec = null
         )
         assertFalse(without.has("policy"))
+    }
+
+    @Test
+    fun `the phone's socket id travels with the chain, and is left out when unknown`() {
+        // ComfyUI 按这个号决定把执行通知与预览帧发给谁；不带就等于没人看得到。
+        val named = H3RelayClient.chainBody(
+            "h3-test-0004", "itv_h3_mobile_r2v", "p",
+            listOf(H3RelayClient.Segment("一", org.json.JSONObject())),
+            notifyClientId = "comfychair_android_abc"
+        )
+        assertEquals("comfychair_android_abc", named.getString("notifyClientId"))
+
+        val anonymous = H3RelayClient.chainBody(
+            "h3-test-0004", "itv_h3_mobile_r2v", "p",
+            listOf(H3RelayClient.Segment("一", org.json.JSONObject())),
+            notifyClientId = "  "
+        )
+        // An empty id must not become a field the plugin would forward as a dead socket.
+        assertFalse(anonymous.has("notifyClientId"))
     }
 
     @Test

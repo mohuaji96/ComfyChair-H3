@@ -1,7 +1,10 @@
 package sh.hnet.comfychair.workflow
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import sh.hnet.comfychair.ComfyUIClient
 
 /**
  * Attaches or detaches the step-by-step preview node on a prompt that is about to be submitted.
@@ -209,5 +212,31 @@ object H3SamplingPreview {
         fun base(name: String) = name.substringBeforeLast('.').lowercase()
         return options.firstOrNull { base(it) == "taeh3" }
             ?: options.firstOrNull { base(it).startsWith("tae") && base(it).contains("h3") }
+    }
+
+    /**
+     * 这个节点自己的 schema，约 2 KB。
+     *
+     * 它同时回答两件事：服务器认不认这个节点，以及装了哪些 vae_approx（[pickTinyVae] 要从这里
+     * 挑解码器）。注册表（`/object_info` 全量，移动网下可能二十兆还没下完）不具备时，只有这一
+     * 条路能让弱网里的提交照样带上预览节点；拿不到就返回 null，交给 [available] 按注册表判断。
+     */
+    suspend fun probeSchema(client: ComfyUIClient): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val res = client.getText("/object_info/$NODE_TYPE", 64 * 1024)
+            (res as? ComfyUIClient.TextResult.Ok)?.text
+        }.getOrNull()
+    }
+
+    /**
+     * 这次提交能不能指望服务器有这个节点。
+     *
+     * schema 拿到了就听它的（服务器明确答过这一条）；schema 没拿到才退回注册表；注册表本身还没
+     * 填过，说明白名单未知而不是「没有」，按有处理——否则弱网下第一次提交会把预览整段丢掉。
+     */
+    fun available(schemaJson: String?, registryHasNode: Boolean, registryPopulated: Boolean): Boolean = when {
+        schemaJson != null -> schemaJson.contains(NODE_TYPE)
+        registryHasNode -> true
+        else -> !registryPopulated
     }
 }

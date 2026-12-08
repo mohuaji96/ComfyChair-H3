@@ -679,6 +679,9 @@
     <string name="h3_burst_queue_burst_prefix">[连拍]</string>
     <string name="h3_burst_queue_queued_desc">排队中 · 共 %1$d 个分段</string>
     <string name="h3_burst_live_preview">实时预览</string>
+    <!-- 步数比第一帧先到：卡片如实写出来，不要一直空着 -->
+    <string name="h3_burst_live_waiting">等待第一帧画面</string>
+    <string name="h3_burst_live_steps">第 %1$d / %2$d 步</string>
     <string name="h3_burst_task_meta">%1$s · %2$d 个分段</string>
     <string name="h3_burst_task_running_segment">正在执行第 %1$d / %2$d 段</string>
     <!-- 排队与生成分开计时：队伍里等的和真正在卡上跑的是两件事，不能混成一个数 -->
@@ -692,7 +695,7 @@
     <string name="h3_burst_ago_hour">%1$d 小时前</string>
     <string name="h3_burst_ago_day">%1$d 天前</string>
     <string name="h3_burst_state_unconfirmed">%1$s · 下面是上次读数</string>
-    <string name="h3_burst_task_paused_segment">暂停于第 %1$d / %2$d 段</string>
+    <string name="h3_burst_task_paused_segment">暂停于第 %1$d / %2$d 段</string><string name="h3_burst_task_pausing_segment">第 %1$d / %2$d 段 · 本段出片后暂停</string><string name="h3_burst_task_paused_done">已暂停 · 已完成 %1$d / %2$d 段 · 点「继续」接着跑</string><string name="h3_burst_zoom_title">%1$s · 第 %2$d / %3$d 段</string>
     <string name="h3_burst_task_all_done">已完成全部 %1$d 个分段</string>
     <string name="h3_burst_sync_failed">进度同步失败：%1$s（显示的是上次读数）</string>
     <string name="h3_burst_sync_unreachable">服务器没有回应</string>
@@ -715,6 +718,8 @@
     <string name="h3_burst_err_gone">任务已被服务器移除</string>
     <string name="h3_burst_err_control_refused">操作被服务器拒绝：%1$s</string>
     <string name="h3_burst_err_control_gone">任务已在服务器上不存在</string>
+    <string name="h3_burst_err_chain_gone">服务器上已经没有这条链了（记录被清理，或插件重启过）</string>
+    <string name="h3_burst_note_chain_gone">服务器上已经没有这条链：记录被清理，或插件重启过。能做的只剩「复制」和「重新提交快照」。</string>
     <string name="h3_burst_note_needs_review">有一段的结果未确认，需要人工核对</string>
     <string name="h3_burst_note_missing_chain">服务器上没有这条连拍记录，可能没有提交成功</string>
     <string name="h3_burst_note_conflict">这个任务编号已经被另一份计划占用。服务器上那条链保持原样；要按现在的设置重跑，请新建一个连拍任务</string>
@@ -725,7 +730,7 @@
     <string name="h3_burst_status_stopped">已停止</string>
     <string name="h3_burst_btn_pause">暂停</string>
     <string name="h3_burst_btn_resume">继续</string>
-    <string name="h3_burst_btn_stop">停止</string>
+    <string name="h3_burst_btn_stop">停止</string><string name="h3_burst_stop_title">停止这条连拍</string><string name="h3_burst_stop_msg">本段正在采样。等它出片再停，这一段会留下；立刻停止会中断采样，这一段作废。</string><string name="h3_burst_stop_after_segment">等本段跑完再停</string><string name="h3_burst_stop_now">立刻停止</string>
     <string name="h3_burst_btn_retry">重新提交快照</string>
     <string name="h3_burst_btn_remove_record">移除记录</string>
     <string name="h3_burst_btn_view_result">查看结果</string>

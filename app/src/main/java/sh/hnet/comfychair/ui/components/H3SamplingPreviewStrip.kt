@@ -152,7 +152,12 @@ fun H3SamplingPreviewStrip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Thumbnail(frame, playVideo = !zoomed)
+            H3SamplingPreviewThumb(
+                frame = frame,
+                playVideo = !zoomed,
+                onClick = { zoomed = true },
+                zoomHint = true
+            )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.smp_title), style = MaterialTheme.typography.labelMedium)
                 Text(stepText, style = MaterialTheme.typography.labelSmall,
@@ -180,62 +185,90 @@ fun H3SamplingPreviewStrip(
     }
 
     if (zoomed && frame != null) {
-        Dialog(onDismissRequest = { zoomed = false }) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 3.dp
-            ) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // 放大不等于变清楚：避免拉伸到全屏导致插值模糊，同时保持真实宽高比。
-                    val density = LocalDensity.current
-                    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                    val room = screenWidth - 40.dp
-                    val aspect = aspectOf(frame).coerceIn(0.2f, 5.0f)
-                    val maxH = 520.dp
-                    val rawW = if (frame.width > 0) with(density) { frame.width.toDp() } else room
-                    val rawH = if (frame.height > 0) with(density) { frame.height.toDp() } else (rawW / aspect)
-                    val baseW = if (rawW < 240.dp) minOf(room, 240.dp) else rawW
-                    val baseH = baseW / aspect
-                    val scale = minOf(
-                        1f,
-                        if (baseW > room) room.value / baseW.value else 1f,
-                        if (baseH > maxH) maxH.value / baseH.value else 1f
+        H3SamplingPreviewZoom(
+            frame = frame,
+            stepText = stepText,
+            onDismiss = { zoomed = false },
+            onCancel = onCancel?.let { cancel -> { zoomed = false; cancel() } }
+        )
+    }
+}
+
+/**
+ * 一帧的放大视图，H3 页顶上那条与连拍任务卡片共用同一份：按帧的真实像素算尺寸、只缩不放、
+ * 保持宽高比，避免拉伸到全屏后插值模糊。
+ *
+ * [title] 是连拍卡片那侧需要的「哪条链 · 第几段」：那一页的认领条件放宽到「在跑就认这一帧」，
+ * 电脑上同时跑别的任务时可能画到别人的中间帧，有这一行才看得清对象。H3 页不传。
+ */
+@Composable
+fun H3SamplingPreviewZoom(
+    frame: WebSocketMessage.SamplingPreview,
+    stepText: String,
+    onDismiss: () -> Unit,
+    title: String? = null,
+    onCancel: (() -> Unit)? = null
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 3.dp
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!title.isNullOrBlank()) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Box(
-                        Modifier
-                            .width(baseW * scale)
-                            .height(baseH * scale)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black)
-                    ) {
-                        PreviewPicture(
-                            frame = frame,
-                            modifier = Modifier.fillMaxSize(),
-                            playVideo = true
+                }
+                val density = LocalDensity.current
+                val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+                val room = screenWidth - 40.dp
+                val aspect = aspectOf(frame).coerceIn(0.2f, 5.0f)
+                val maxH = 520.dp
+                val rawW = if (frame.width > 0) with(density) { frame.width.toDp() } else room
+                val baseW = if (rawW < 240.dp) minOf(room, 240.dp) else rawW
+                val baseH = baseW / aspect
+                val scale = minOf(
+                    1f,
+                    if (baseW > room) room.value / baseW.value else 1f,
+                    if (baseH > maxH) maxH.value / baseH.value else 1f
+                )
+                Box(
+                    Modifier
+                        .width(baseW * scale)
+                        .height(baseH * scale)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.Black)
+                ) {
+                    PreviewPicture(
+                        frame = frame,
+                        modifier = Modifier.fillMaxSize(),
+                        playVideo = true
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stepText + (frame.stepMillis?.let {
+                        " · " + stringResource(
+                            R.string.smp_seconds_per_step,
+                            "%.1f".format(it / 1000.0)
                         )
+                    } ?: ""),
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (onCancel != null) TextButton(onClick = onCancel) {
+                        Text(stringResource(R.string.smp_cancel_run))
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stepText + (frame.stepMillis?.let {
-                            " · " + stringResource(
-                                R.string.smp_seconds_per_step,
-                                "%.1f".format(it / 1000.0)
-                            )
-                        } ?: ""),
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.weight(1f),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (onCancel != null) TextButton(onClick = {
-                            zoomed = false
-                            onCancel()
-                        }) { Text(stringResource(R.string.smp_cancel_run)) }
-                        IconButton(onClick = { zoomed = false }) {
-                            Icon(
-                                Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.smp_cd_close)
-                            )
-                        }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.smp_cd_close)
+                        )
                     }
                 }
             }
@@ -272,13 +305,27 @@ private fun EyeGlyph(open: Boolean, tint: Color) {
     }
 }
 
+/**
+ * 一帧采样预览的小图：动图会动，视频会放，静止步就是一张图。
+ *
+ * 页面顶上的采样预览条和连拍任务卡片画的是同一件事，所以只留一份画法：以前连拍卡片自己画
+ * `frame.bitmap`，服务器发来 WebP 动图或 mp4 时那张图是空的，卡片就成了空白。
+ */
 @Composable
-private fun Thumbnail(frame: WebSocketMessage.SamplingPreview?, playVideo: Boolean) {
+fun H3SamplingPreviewThumb(
+    frame: WebSocketMessage.SamplingPreview?,
+    modifier: Modifier = Modifier.size(width = 108.dp, height = 72.dp),
+    playVideo: Boolean = true,
+    /** 点一下就放大，与 H3 页顶上那条同一个弹窗。 */
+    onClick: (() -> Unit)? = null,
+    /** 右上角那个小角标：不写出来，没人会去点一张缩略图。 */
+    zoomHint: Boolean = false
+) {
     Box(
-        Modifier
-            .size(width = 108.dp, height = 72.dp)
+        modifier
             .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
     ) {
         if (frame == null) {
@@ -290,6 +337,23 @@ private fun Thumbnail(frame: WebSocketMessage.SamplingPreview?, playVideo: Boole
                 modifier = Modifier.fillMaxSize().aspectRatio(aspectOf(frame)),
                 playVideo = playVideo
             )
+        }
+        if (zoomHint && frame != null) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(3.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .padding(2.dp)
+            ) {
+                Icon(
+                    Icons.Filled.OpenInFull,
+                    contentDescription = stringResource(R.string.smp_cd_zoom),
+                    tint = Color.White,
+                    modifier = Modifier.size(11.dp)
+                )
+            }
         }
     }
 }

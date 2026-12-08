@@ -175,7 +175,29 @@ object BurstTaskCoordinator {
         }
 
         // 2. 逐段渲染整图
-        val previewAvailable = ConnectionManager.nodeTypeRegistry.getNodeDefinition(H3SamplingPreview.NODE_TYPE) != null
+        //
+        // 采样预览和 H3 工作区用同一套判定：设置里关了就不带节点，开着就去问节点自己能不能用。
+        // 以前这里只问注册表，而且不看设置——弱网下 `/object_info` 还没下完、注册表是空的，
+        // 这里就判成「服务器没有这个节点」，整条链跑下来一张预览都没有。
+        val previewWanted = AppSettings.isH3PreviewEnabled(context) && AppSettings.isLivePreviewEnabled(context)
+        val registry = ConnectionManager.nodeTypeRegistry
+        val previewSchema = if (!previewWanted) null else H3SamplingPreview.probeSchema(client)
+        val previewAvailable = previewWanted && H3SamplingPreview.available(
+            schemaJson = previewSchema,
+            registryHasNode = registry.getNodeDefinition(H3SamplingPreview.NODE_TYPE) != null,
+            registryPopulated = registry.isPopulated()
+        )
+        // 帧数与帧率跟页面上那两个设置格走；连拍项目里没填就用默认档。
+        val previewExtras = spec.extras.filter { it.nodeClass == H3SamplingPreview.NODE_TYPE }
+        fun previewInt(input: String, fallback: Int): Int = previewExtras
+            .firstOrNull { it.input == input }
+            ?.let { project.extras[it.key] ?: it.value.toString() }
+            ?.toDoubleOrNull()?.toInt() ?: fallback
+        val previewTinyVae = H3SamplingPreview.pickTinyVae(previewSchema)
+        val previewFrames = previewInt("preview_frames", H3SamplingPreview.ANIMATED_FRAMES)
+        val previewFps = previewInt("preview_fps", H3SamplingPreview.PREVIEW_FPS)
+        // 有没有真的挂上，以第一段画完的结果为准。
+        var previewAttached = false
         val builtSegments = mutableListOf<H3RelayClient.Segment>()
         // 公共素材只按它在名单里的顺序排一次，每段复用同一份名字表。
         val publicNames = project.publicAssetIds.mapNotNull { assetMap[it] }
@@ -236,15 +258,18 @@ object BurstTaskCoordinator {
                 return@withContext Result.failure(Exception(context.getString(R.string.h3_burst_err_graph_incomplete, idx + 1, why)))
             }
 
-            val segmentGraph = if (previewAvailable) {
-                H3SamplingPreview.apply(
-                    promptJson = built.json,
-                    enabled = true,
-                    nodeAvailable = true
-                ).json
-            } else {
-                built.json
-            }
+            // 没有 tiny_vae 时节点只会每步出一张静图，动图与视频那两档就永远出不来，
+            // 所以解码器、帧数、帧率一起交给它，跟 H3 工作区提交时一模一样。
+            val previewed = H3SamplingPreview.apply(
+                promptJson = built.json,
+                enabled = previewWanted,
+                nodeAvailable = previewAvailable,
+                tinyVae = previewTinyVae,
+                frames = previewFrames,
+                fps = previewFps
+            )
+            if (previewed.attached) previewAttached = true
+            val segmentGraph = previewed.json
 
             val params = JSONObject().apply {
                 put("seconds", seg.durationSeconds)
@@ -264,9 +289,11 @@ object BurstTaskCoordinator {
         }
         val segments = builtSegments
 
-        if (previewAvailable) {
-            H3SamplingPreviewState.begin(true)
-        }
+        H3SamplingPreviewState.begin(previewAttached)
+
+        // 提交前先把这条连接捅活。事件是按号发到某一条 WebSocket 上的：号还在、连接断着，
+        // 服务器找不到这个号，照样一帧不发。
+        ConnectionManager.openWebSocket()
 
         val body = H3RelayClient.chainBody(
             chainId = chainId,
@@ -281,7 +308,11 @@ object BurstTaskCoordinator {
             // 所以不认识的插件一律不发。
             queueTimeoutSec = if (H3RelayClient.supportsSplitTimers(client)) {
                 AppSettings.getBurstQueueTimeoutSeconds(context)
-            } else null
+            } else null,
+            // 这一段交给队列时用手机自己的 WebSocket 号登记。ComfyUI 只把执行通知、进度
+            // 与预览帧发给这个号的连接，插件用自己那个不存在的号提交，就等于没人看得到：
+            // 卡片上只剩一个百分比。老插件不认识这个字段，收到也只是忽略。
+            notifyClientId = ConnectionManager.clientId.ifBlank { null }
         )
 
         val pending = BurstTaskSnapshot(
@@ -421,13 +452,15 @@ object BurstTaskCoordinator {
         client: ComfyUIClient,
         taskStore: BurstTaskStore,
         taskId: String,
-        action: String
+        action: String,
+        /**
+         * 停止时是否连本段一起掐掉。默认仍旧硬停（队列抽屉那种一键停止），连拍页会先问一句
+         * 再决定：本段已经跑了几分钟，留着它就是一段成片。
+         */
+        cancelCurrent: Boolean = action == "stop"
     ): Result<Unit> = withContext(Dispatchers.IO) {
         refuseOtherServer(context, taskStore, taskId)?.let { return@withContext it }
-        // Stop means stop now: on a plugin that can cut a running prompt, do not spend another
-        // segment's minutes before the queue actually ends.
-        val stopNow = action == "stop"
-        when (val answer = H3RelayClient.control(client, taskId, action, cancelCurrent = stopNow)) {
+        when (val answer = H3RelayClient.control(client, taskId, action, cancelCurrent = cancelCurrent)) {
             is H3RelayClient.Answer.Ok -> {
                 val summary = answer.value
                 taskStore.updateSnapshot(taskId) { current ->
@@ -487,6 +520,9 @@ object BurstTaskCoordinator {
                     ?: if (summary.needsReview) context.getString(R.string.h3_burst_note_needs_review) else null,
                 // 这一次读数就是「刚才还对得上号」的证据：列表按它判断快照旧不旧。
                 lastSyncAt = System.currentTimeMillis(),
+                // 读到了，就说明这条链又在了（插件重装、记录被重新提交都算）：把
+                // 「服务器上没有这条链」这句话撤掉，界面不能一直挂着一个过期的结论。
+                serverMissing = false,
                 spot = summary.spot,
                 queuedSec = summary.queuedSec,
                 runningSec = summary.runningSec,
@@ -527,9 +563,25 @@ object BurstTaskCoordinator {
                 Exception(retryRefusal(context, answer.refused))
             )
             is H3RelayClient.Answer.Unreachable -> Result.failure(Exception(answer.message))
-            H3RelayClient.Answer.Gone -> Result.failure(Exception(context.getString(R.string.h3_burst_err_control_gone)))
+            // 服务器上没有这条链：这不是「这次操作失败了」，而是服务端那份记录已经不在。
+            // 一句话说明白，并把这件事记在快照上，卡片才不会一条条点过去都是同一句空话。
+            H3RelayClient.Answer.Gone -> {
+                markServerMissing(taskStore, taskId)
+                Result.failure(Exception(context.getString(R.string.h3_burst_err_chain_gone)))
+            }
         }
     }
+
+    /**
+     * 记下「服务器上已经没有这条链」。
+     *
+     * 只写这一个字段：状态、进度、结果都是本地的事实，服务端有没有是另一件事。清掉它的地方
+     * 只有一处——真的又从服务器读到了这条链。
+     */
+    suspend fun markServerMissing(taskStore: BurstTaskStore, taskId: String): BurstTaskSnapshot? =
+        withContext(Dispatchers.IO) {
+            taskStore.updateSnapshot(taskId) { if (it.serverMissing) it else it.copy(serverMissing = true) }
+        }
 
     /**
      * 重跑被拒时该说的话。
@@ -565,7 +617,10 @@ object BurstTaskCoordinator {
                 Exception(answer.refused.message ?: answer.refused.failure.wire)
             )
             is H3RelayClient.Answer.Unreachable -> Result.failure(Exception(answer.message))
-            H3RelayClient.Answer.Gone -> Result.failure(Exception("chain is gone"))
+            H3RelayClient.Answer.Gone -> {
+                markServerMissing(taskStore, taskId)
+                Result.failure(Exception(context.getString(R.string.h3_burst_err_chain_gone)))
+            }
         }
     }
 
@@ -694,6 +749,40 @@ object BurstTaskCoordinator {
         written
     }
 
+    /**
+     * 打开任务页时问一遍：这些已经结束的记录，服务器上还认得吗。
+     *
+     * 插件那边点一次「清理」，服务端的记录就一条不剩，而手机上这二十条还在、看起来完好无损，
+     * 于是重跑、归档、明细、查看结果点哪个都是一句 `unknown_chain`。以前只能靠用户一条条试
+     * 出来；现在页面一打开就先把结论写在卡片上。
+     *
+     * 只问还没标记过的记录，最多 [limit] 条。读不回来（断网、还是那台服务器）直接停下，
+     * 不把一次弱网变成二十次超时——「读不到」不等于「没有了」。
+     */
+    suspend fun probeMissingChains(
+        context: Context,
+        client: ComfyUIClient,
+        taskStore: BurstTaskStore,
+        limit: Int = 12
+    ): Int = withContext(Dispatchers.IO) {
+        var marked = 0
+        val targets = taskStore.listSnapshots()
+            .filter { !it.serverMissing && it.status !in BurstTaskSnapshot.LIVE_STATUSES }
+            .sortedByDescending { it.submittedAt }
+            .take(limit)
+        for (task in targets) {
+            when (H3RelayClient.chain(client, task.id)) {
+                is H3RelayClient.Answer.Ok -> Unit
+                is H3RelayClient.Answer.Gone -> {
+                    markServerMissing(taskStore, task.id)
+                    marked += 1
+                }
+                else -> break
+            }
+        }
+        marked
+    }
+
     suspend fun syncTaskStatus(
         context: Context,
         client: ComfyUIClient,
@@ -727,12 +816,16 @@ object BurstTaskCoordinator {
                     val updated = taskStore.updateSnapshot(taskId) {
                         it.copy(
                             status = "unknown",
-                            errorMessage = context.getString(R.string.h3_burst_note_missing_chain)
+                            errorMessage = context.getString(R.string.h3_burst_note_missing_chain),
+                            serverMissing = true
                         )
                     }
                     Result.success(updated ?: current)
                 } else {
-                    Result.success(current)
+                    // 已经结束的记录同样可能被清掉：插件点一次「清理」，服务端一条不剩，
+                    // 本地这二十条还在。以前这里什么都不写，卡片看起来完好无损，点哪个
+                    // 按钮都只换来一句 unknown_chain。记下来，卡片自己就会说清楚。
+                    Result.success(markServerMissing(taskStore, taskId) ?: current)
                 }
             }
         }

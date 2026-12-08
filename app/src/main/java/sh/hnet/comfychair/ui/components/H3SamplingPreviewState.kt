@@ -36,6 +36,13 @@ object H3SamplingPreviewState {
     @Volatile
     private var framePromptId: String? = null
 
+    /** 带号那一帧是什么时候到的。不带号的帧要靠它判断「刚到的这一帧是不是同一步」。 */
+    @Volatile
+    private var labelledAt: Long = 0L
+
+    /** 同一秒内两条路会各发一帧，这个窗口足够把「同一步的另一份」认出来。 */
+    private const val IDLESS_GRACE_MS = 5_000L
+
     /**
      * Whether the run in flight carries the preview node. Set at submission and left alone until the
      * run ends: turning the picture off must not lose the fact that the server is still sending it,
@@ -67,6 +74,7 @@ object H3SamplingPreviewState {
                     is WebSocketMessage.SamplingPreview -> {
                         _frame.value = message
                         framePromptId = message.promptId
+                        if (message.promptId != null) labelledAt = System.currentTimeMillis()
                         if (message.total > 0) {
                             _stepProgress.value = message.step to message.total
                         }
@@ -88,12 +96,21 @@ object H3SamplingPreviewState {
                     // 否则会把别的客户端正在跑的东西画到自己页面上。
                     is WebSocketMessage.PreviewImage -> {
                         if (!_attached.value && !h3Running) return@collect
+                        // 这条不带号的帧不能盖掉刚到的带号帧。服务器自己的默认预览和预览节点
+                        // 是同一步各发一次，两条路交替到达；以前谁后到就算谁的，于是最新那一帧
+                        // 经常变成「没有任务号」，按号认领的连拍任务卡片就永远认不到——
+                        // H3 页不看号，所以那边一直是好的。
+                        val labelledFresh = framePromptId != null &&
+                            System.currentTimeMillis() - labelledAt < IDLESS_GRACE_MS
+                        if (labelledFresh) return@collect
                         _frame.value = WebSocketMessage.SamplingPreview(
                             bitmap = message.bitmap,
                             step = 0,
                             total = 0,
                             stepMillis = null
                         )
+                        // 这一帧没有号，别再拿上一帧的号冒充它。
+                        framePromptId = null
                         attachIfNeeded()
                     }
                     else -> Unit
@@ -116,26 +133,6 @@ object H3SamplingPreviewState {
     }
 
     /**
-     * 这一帧，且只有它确实属于 [promptId] 时才给。
-     *
-     * 队列抽屉和连拍任务页都是「按任务号认领」的地方：它们手上有一条连拍记录，知道那一段
-     * 的任务号，却不知道此刻在跑的到底是谁。以前这里直接把全局那一帧画上去，于是服务端
-     * 在跑别人的任务时，连拍任务也把它当成自己的采样预览和步数。
-     */
-    fun frameFor(promptId: String?): WebSocketMessage.SamplingPreview? {
-        if (promptId.isNullOrBlank()) return null
-        val frame = _frame.value ?: return null
-        return frame.takeIf { it.promptId == promptId }
-    }
-
-    /** 同上，步数：[promptId] 对不上就当作还没有进度，而不是把别人的步数搬过来。 */
-    fun stepsFor(promptId: String?): Pair<Int, Int>? {
-        if (promptId.isNullOrBlank()) return null
-        if (framePromptId != null && framePromptId != promptId) return null
-        return _stepProgress.value
-    }
-
-    /**
      * 收到第一帧就认定这次运行带预览，并替用户把画面打开（除非他这轮亲手关过）。
      * 冷启动走的就是这条路：没有任何人调用过 begin()，状态得从帧本身长出来。
      */
@@ -149,6 +146,7 @@ object H3SamplingPreviewState {
     fun begin(attached: Boolean) {
         _frame.value = null
         framePromptId = null
+        labelledAt = 0L
         _stepProgress.value = null
         userHidCurrentRun = false
         seenExecuting = JobRegistry.queueState.value.executingOwnerId == H3_OWNER_ID
@@ -169,6 +167,8 @@ object H3SamplingPreviewState {
         seenExecuting = false
         userHidCurrentRun = false
         _frame.value = null
+        framePromptId = null
+        labelledAt = 0L
         _stepProgress.value = null
         _attached.value = false
         _visible.value = false

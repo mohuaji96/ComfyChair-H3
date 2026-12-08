@@ -679,6 +679,9 @@
     <string name="h3_burst_queue_burst_prefix">[Burst]</string>
     <string name="h3_burst_queue_queued_desc">Queued · %1$d segment(s)</string>
     <string name="h3_burst_live_preview">Live Preview</string>
+    <!-- Step count arrives before the first frame does; the card says so instead of staying blank. -->
+    <string name="h3_burst_live_waiting">Waiting for the first frame</string>
+    <string name="h3_burst_live_steps">Step %1$d of %2$d</string>
     <string name="h3_burst_task_meta">%1$s · %2$d segment(s)</string>
     <string name="h3_burst_task_running_segment">Running segment %1$d of %2$d</string>
     <!-- Queueing and generating are timed apart: waiting in line and running on the card are two different things -->
@@ -692,7 +695,7 @@
     <string name="h3_burst_ago_hour">%1$d h ago</string>
     <string name="h3_burst_ago_day">%1$d d ago</string>
     <string name="h3_burst_state_unconfirmed">%1$s · showing the last reading</string>
-    <string name="h3_burst_task_paused_segment">Paused at segment %1$d of %2$d</string>
+    <string name="h3_burst_task_paused_segment">Paused at segment %1$d of %2$d</string><string name="h3_burst_task_pausing_segment">Segment %1$d of %2$d · pauses after this one</string><string name="h3_burst_task_paused_done">Paused · %1$d of %2$d segments done · tap Resume to carry on</string><string name="h3_burst_zoom_title">%1$s · segment %2$d of %3$d</string>
     <string name="h3_burst_task_all_done">All %1$d segments finished</string>
     <string name="h3_burst_sync_failed">Progress sync failed: %1$s (showing the last reading)</string>
     <string name="h3_burst_sync_unreachable">the server did not answer</string>
@@ -715,6 +718,8 @@
     <string name="h3_burst_err_gone">The server no longer has this task</string>
     <string name="h3_burst_err_control_refused">The server refused that request: %1$s</string>
     <string name="h3_burst_err_control_gone">This task no longer exists on the server</string>
+    <string name="h3_burst_err_chain_gone">The server no longer has this chain (its record was cleaned, or the plugin restarted)</string>
+    <string name="h3_burst_note_chain_gone">The server no longer has this chain: its record was cleaned, or the plugin restarted. Only Copy and Resubmit Snapshot can still work.</string>
     <string name="h3_burst_note_needs_review">One segment finished without a confirmed result; check it on the server</string>
     <string name="h3_burst_note_missing_chain">The server has no record of this chain; it may not have been submitted</string>
     <string name="h3_burst_note_conflict">A different plan already holds this task number. The chain on the server stays as it is; start a new burst task to run these settings</string>
@@ -725,7 +730,7 @@
     <string name="h3_burst_status_stopped">Stopped</string>
     <string name="h3_burst_btn_pause">Pause</string>
     <string name="h3_burst_btn_resume">Resume</string>
-    <string name="h3_burst_btn_stop">Stop</string>
+    <string name="h3_burst_btn_stop">Stop</string><string name="h3_burst_stop_title">Stop this burst</string><string name="h3_burst_stop_msg">The current segment is still sampling. Waiting lets it finish and keeps its clip; stopping now interrupts it and that segment is discarded.</string><string name="h3_burst_stop_after_segment">Stop after this segment</string><string name="h3_burst_stop_now">Stop now</string>
     <string name="h3_burst_btn_retry">Resubmit Snapshot</string>
     <string name="h3_burst_btn_remove_record">Remove Record</string>
     <string name="h3_burst_btn_view_result">View Results</string>

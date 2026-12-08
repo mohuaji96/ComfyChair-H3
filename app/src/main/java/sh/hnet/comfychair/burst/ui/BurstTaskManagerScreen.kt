@@ -1,7 +1,6 @@
 package sh.hnet.comfychair.burst.ui
 
 import android.widget.Toast
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -12,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,8 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -30,12 +28,38 @@ import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.ui.components.H3SamplingPreviewState
+import sh.hnet.comfychair.ui.components.H3SamplingPreviewThumb
+import sh.hnet.comfychair.ui.components.H3SamplingPreviewZoom
 import sh.hnet.comfychair.workflow.H3RelayClient
 import java.text.SimpleDateFormat
 import java.util.*
 
 /** 还在动、或者用户刚按了停止/暂停还没落地的几种状态。 */
 private val IN_FLIGHT_STATUSES = setOf("running", "queued", "paused", "submitting", "pausing", "stopping")
+
+/**
+ * 手上这一帧，算不算这条连拍的采样预览。
+ *
+ * 只看一件事：这条链当前这一段是不是在跑。**不比任务号。**
+ *
+ * 号在这条路上天生对不齐，比了就等于永远不收：
+ *
+ * - 帧上的号来自 websocket 的 `execution_start`，是「此刻谁在采样」；
+ * - 记录上的号来自五秒一次的进度轮询，是「上一次读到的谁在采样」；
+ * - 段与段之间、刚提交的头几秒，记录上的号还是空的或停上一段；
+ * - 服务器自己的默认预览帧（二进制那条路）根本不带号。
+ *
+ * 于是同一份帧数据，H3 页不看号，一直有画面；连拍卡片比号，一直空着。
+ *
+ * 连拍引擎本身串行：一条链同一时刻只有一段在采样，所以「在跑」就足以认定画面是它的。
+ * 代价是电脑上同时跑别的任务时，可能短暂画到别人的中间帧——比一张白卡要好。
+ * [currentPromptId] 与 [framePromptId] 保留在签名里，是因为调用点手上就有这两个值，
+ * 也是给以后要多链并行留的位置。
+ */
+internal object BurstPreviewMatch {
+    fun accepts(taskRunning: Boolean, currentPromptId: String?, framePromptId: String?): Boolean =
+        taskRunning
+}
 
 /** 要重跑哪一段：任务 + 段号。 */
 private data class RetryRequest(val task: BurstTaskSnapshot, val index: Int)
@@ -50,7 +74,8 @@ fun BurstTaskManagerScreen(
     onBack: () -> Unit,
     onPauseTask: (String) -> Unit,
     onResumeTask: (String) -> Unit,
-    onStopTask: (String) -> Unit,
+    /** 停止：taskId 与「是否连本段一起中断」。 */
+    onStopTask: (String, Boolean) -> Unit,
     onRetryTask: (String) -> Unit,
     onViewResult: (BurstTaskSnapshot) -> Unit,
     /** 重跑某一段：taskId, 段号, 模式（target_only / target_and_following）。 */
@@ -247,7 +272,7 @@ fun BurstTaskManagerScreen(
                             task = task,
                             onPause = { onPauseTask(task.id) },
                             onResume = { onResumeTask(task.id) },
-                            onStop = { onStopTask(task.id) },
+                            onStop = { hard -> onStopTask(task.id, hard) },
                             onRetry = { onRetryTask(task.id) },
                             onDelete = {
                                 deleteOutputs = false
@@ -280,7 +305,7 @@ fun BurstTaskManagerScreen(
                             task = task,
                             onPause = { onPauseTask(task.id) },
                             onResume = { onResumeTask(task.id) },
-                            onStop = { onStopTask(task.id) },
+                            onStop = { hard -> onStopTask(task.id, hard) },
                             onRetry = { onRetryTask(task.id) },
                             onDelete = {
                                 deleteOutputs = false
@@ -482,7 +507,8 @@ private fun TaskCard(
     task: BurstTaskSnapshot,
     onPause: () -> Unit,
     onResume: () -> Unit,
-    onStop: () -> Unit,
+    /** 停止：参数是「是否连本段一起中断」。false = 等本段出片再停，true = 立刻停、本段作废。 */
+    onStop: (Boolean) -> Unit,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onViewResult: () -> Unit,
@@ -494,13 +520,20 @@ private fun TaskCard(
     onArchive: () -> Unit,
     onDetail: () -> Unit
 ) {
-    // 这一页手上是一条具体记录，知道它当前那一段的任务号；全局那一帧要按号认领才用。
-    // 以前直接把全局帧画上来，服务端在跑别人的任务时，这条连拍也把人家当自己的预览。
+    // 这一页手上是一条具体记录，知道它当前那一段的任务号；全局那一帧要按号认领才用——
+    // 但认领地比「两个号必须相等」松一档，原因见 BurstPreviewMatch。
     val anyFrame by H3SamplingPreviewState.frame.collectAsState()
-    val previewFrame = anyFrame?.takeIf { it.promptId != null && it.promptId == task.currentPromptId }
+    // 点缩略图放大：弹窗挂在卡片内，开着时它挡住了列表滚动，不存在被回收的风险。
+    var zoomed by remember(task.id) { mutableStateOf(false) }
+    // 停止的那一问：段还在跑时必须二选一，别替人决定要不要扔掉已经跑了几分钟的那一段。
+    var stopAsk by remember(task.id) { mutableStateOf(false) }
+    val running = task.status == "running"
+    val previewFrame = anyFrame?.takeIf {
+        BurstPreviewMatch.accepts(running, task.currentPromptId, it.promptId)
+    }
     val anyStepProgress by H3SamplingPreviewState.stepProgress.collectAsState()
     val liveStepProgress =
-        if (anyFrame?.promptId != null && anyFrame?.promptId != task.currentPromptId) null
+        if (anyFrame != null && !BurstPreviewMatch.accepts(running, task.currentPromptId, anyFrame?.promptId)) null
         else anyStepProgress
 
     val timeFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
@@ -584,8 +617,15 @@ private fun TaskCard(
                             stringResource(R.string.h3_burst_task_running_segment, task.currentSegment, task.segments.size)
                         }
                     }
-                    task.status == "paused" && task.currentSegment > 0 ->
-                        stringResource(R.string.h3_burst_task_paused_segment, task.currentSegment, task.segments.size)
+                    // 暂停请求已经送到、本段还在跑：这是「点了暂停但画面还在动」的那几秒，
+                    // 说清楚点的是什么、什么时候生效，否则像没点上。
+                    task.status == "pausing" && task.currentSegment > 0 ->
+                        stringResource(R.string.h3_burst_task_pausing_segment, task.currentSegment, task.segments.size)
+                    task.status == "paused" -> {
+                        // 暂停落在段间，所以当前段号指着「下一段」；已完成的按它减一算。
+                        val done = (task.currentSegment - 1).coerceIn(0, task.segments.size)
+                        stringResource(R.string.h3_burst_task_paused_done, done, task.segments.size)
+                    }
                     task.status == "completed" || task.status == "done" ->
                         stringResource(R.string.h3_burst_task_all_done, task.segments.size)
                     task.status == "failed" ->
@@ -659,8 +699,41 @@ private fun TaskCard(
                 )
             }
 
-            val liveBmp = previewFrame?.bitmap
-            if (task.status == "running" && liveBmp != null) {
+            // 服务端已经没有这条链了：卡片自己说清楚，别让人一条条点过去都是同一句拒绝。
+            if (task.serverMissing) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f))
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(14.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.h3_burst_note_chain_gone),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            val liveFrame = previewFrame
+            val liveSteps = liveStepProgress
+            // 步数和画面分开判：步数往往比第一帧先到，以前绑在「有帧」上，于是一起看不到。
+            val hasLiveSteps = (liveSteps?.second ?: 0) > 0
+            if (task.status == "running" && (liveFrame != null || hasLiveSteps)) {
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
@@ -670,26 +743,34 @@ private fun TaskCard(
                         .padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        bitmap = liveBmp.asImageBitmap(),
-                        contentDescription = stringResource(R.string.h3_burst_live_preview),
-                        modifier = Modifier
-                            .size(60.dp)
-                            .clip(RoundedCornerShape(6.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                    Spacer(Modifier.width(12.dp))
+                    // 和 H3 页顶上那条预览用同一个画法：动图会动、视频会放。
+                    // 这里以前只画 `frame.bitmap`，服务器发 WebP 动图或 mp4 时它是空的，卡片就一片空白。
+                    if (liveFrame != null) {
+                        H3SamplingPreviewThumb(
+                            frame = liveFrame,
+                            modifier = Modifier.size(width = 96.dp, height = 64.dp),
+                            onClick = { zoomed = true },
+                            zoomHint = true
+                        )
+                        Spacer(Modifier.width(12.dp))
+                    }
                     Column {
                         Text(
-                            text = stringResource(R.string.h3_burst_live_preview),
+                            text = stringResource(
+                                if (liveFrame != null) R.string.h3_burst_live_preview
+                                else R.string.h3_burst_live_waiting
+                            ),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        val steps = liveStepProgress
-                        if (steps != null && steps.second > 0) {
+                        if (hasLiveSteps && liveSteps != null) {
                             Text(
-                                text = "${steps.first} / ${steps.second} 步",
+                                text = stringResource(
+                                    R.string.h3_burst_live_steps,
+                                    liveSteps.first,
+                                    liveSteps.second
+                                ),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -714,16 +795,19 @@ private fun TaskCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 when (task.status) {
+                    // 排队中的链没有段在 GPU 上，停就是撤掉，没什么可选的。
                     "queued" -> {
-                        OutlinedButton(onClick = onStop) {
+                        OutlinedButton(onClick = { onStop(false) }) {
                             Text(stringResource(R.string.h3_burst_btn_stop))
                         }
                     }
+                    // 段在跑的时候「停止」是两件事：留着本段，或者连同本段一起掐掉。问一句，
+                    // 别替人决定要不要扔掉已经跑了几分钟的那一段。
                     "running" -> {
                         Button(onClick = onPause) {
                             Text(stringResource(R.string.h3_burst_btn_pause))
                         }
-                        OutlinedButton(onClick = onStop) {
+                        OutlinedButton(onClick = { stopAsk = true }) {
                             Text(stringResource(R.string.h3_burst_btn_stop))
                         }
                     }
@@ -746,17 +830,26 @@ private fun TaskCard(
                             )
                         }
                     }
+                    // 已暂停时没有段在跑，停就是直接停掉剩下的。
                     "paused" -> {
                         Button(onClick = onResume) {
                             Text(stringResource(R.string.h3_burst_btn_resume))
                         }
-                        OutlinedButton(onClick = onStop) {
+                        OutlinedButton(onClick = { onStop(false) }) {
                             Text(stringResource(R.string.h3_burst_btn_stop))
                         }
                     }
                     "completed", "done" -> {
-                        Button(onClick = onViewResult) {
-                            Text(stringResource(R.string.h3_burst_btn_view_result))
+                        // 服务器上已经没有这条链时，「查看结果」点开只会是空的：这个位置
+                        // 留给唯一还有用的事——拿本地快照重新交一次。
+                        if (task.serverMissing) {
+                            Button(onClick = onRetry) {
+                                Text(stringResource(R.string.h3_burst_btn_retry))
+                            }
+                        } else {
+                            Button(onClick = onViewResult) {
+                                Text(stringResource(R.string.h3_burst_btn_view_result))
+                            }
                         }
                     }
                     else -> {
@@ -788,27 +881,81 @@ private fun TaskCard(
             ) {
                 // 不再按状态置灰：链在跑的时候点它会说明为什么不行，比一个点不动也说不出
                 // 原因的灰按钮有用。
-                TextButton(onClick = onRetrySegment) {
-                    Text(stringResource(R.string.h3_burst_btn_retry_segment))
+                //
+                // 服务器上已经没有这条链是唯一的例外：重跑本段、归档、明细都是现读服务端的，
+                // 留着它们等于留三个只会说「没有这条链」的按钮。这里只留还能用的两个。
+                if (!task.serverMissing) {
+                    TextButton(onClick = onRetrySegment) {
+                        Text(stringResource(R.string.h3_burst_btn_retry_segment))
+                    }
                 }
                 TextButton(onClick = onCopy) {
                     Text(stringResource(R.string.h3_burst_btn_copy_project))
                 }
-                TextButton(onClick = onArchive) {
-                    Text(
-                        stringResource(
-                            if (task.archived) R.string.h3_burst_btn_unarchive else R.string.h3_burst_btn_archive
+                if (!task.serverMissing) {
+                    TextButton(onClick = onArchive) {
+                        Text(
+                            stringResource(
+                                if (task.archived) R.string.h3_burst_btn_unarchive else R.string.h3_burst_btn_archive
+                            )
                         )
-                    )
+                    }
                 }
                 TextButton(
                     onClick = onDelete,
                     colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) { Text(stringResource(R.string.h3_burst_btn_delete_chain)) }
-                TextButton(onClick = onDetail) {
-                    Text(stringResource(R.string.h3_burst_btn_detail))
+                if (!task.serverMissing) {
+                    TextButton(onClick = onDetail) {
+                        Text(stringResource(R.string.h3_burst_btn_detail))
+                    }
                 }
             }
         }
+    }
+
+    // 点缩略图放大。标题带上「哪条链 · 第几段」：这一页的预览按「在跑就认」取帧，
+    // 电脑上同时跑别的任务时可能画到别人的中间帧，没有这一行就分不清。
+    val zoomFrame = previewFrame
+    if (zoomed && zoomFrame != null) {
+        H3SamplingPreviewZoom(
+            frame = zoomFrame,
+            stepText = liveStepProgress?.let {
+                stringResource(R.string.h3_burst_live_steps, it.first, it.second)
+            } ?: stringResource(R.string.h3_burst_live_preview),
+            title = stringResource(
+                R.string.h3_burst_zoom_title,
+                task.name.ifBlank { stringResource(R.string.h3_burst_untitled_task) },
+                task.currentSegment.coerceAtLeast(1),
+                task.segments.size.coerceAtLeast(1)
+            ),
+            onDismiss = { zoomed = false }
+        )
+    }
+
+    if (stopAsk) {
+        AlertDialog(
+            onDismissRequest = { stopAsk = false },
+            title = { Text(stringResource(R.string.h3_burst_stop_title)) },
+            text = { Text(stringResource(R.string.h3_burst_stop_msg)) },
+            // 默认那一个不丢东西：本段已经跑了几分钟，等它出片再停是正常形态。
+            confirmButton = {
+                TextButton(onClick = {
+                    stopAsk = false
+                    onStop(false)
+                }) { Text(stringResource(R.string.h3_burst_stop_after_segment)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    stopAsk = false
+                    onStop(true)
+                }) {
+                    Text(
+                        stringResource(R.string.h3_burst_stop_now),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        )
     }
 }
