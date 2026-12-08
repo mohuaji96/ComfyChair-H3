@@ -1,0 +1,5 @@
+v0.9.8.8382.667-h3
+Updates:
+- The three-dot result menu in the preview moved under the eye button in the top-right corner; the top-left corner now holds only the source thumbnail, so the two no longer compete for it, and the open menu runs right-aligned instead of off the edge
+- The five everyday generation screens gain "Restore workflow defaults" at the bottom of the options panel: size, steps, sampling, seed, upscale and batch go back to what the workflow carries, while the prompts, media and the chosen model stay as they are; it asks first, and a running job is not affected
+- The burst project editor gains the same restore: the project's duration, ratio, megapixels and steps, model and advanced settings, the project's and each segment's attached models, and each segment's duration all go back to the defaults, while segment text, media and segment order stay untouched

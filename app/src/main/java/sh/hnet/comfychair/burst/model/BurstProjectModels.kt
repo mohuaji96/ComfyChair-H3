@@ -3,6 +3,14 @@ package sh.hnet.comfychair.burst.model
 import java.util.UUID
 
 /**
+ * 项目级 LoRA 预置的空槽数，与 H3 主屏一致。
+ *
+ * 新建项目与恢复默认参数共用这一个数：名字留空的条目在提交前就被滤掉，空槽只是给一个
+ * 能直接填的位置，不会变成一次空加载。
+ */
+const val BLANK_LORA_SLOTS = 2
+
+/**
  * 连拍项目完整实体。
  *
  * 每个项目拥有独立的公共素材库、工作流参考图槽位映射、视频分段列表与默认参数。

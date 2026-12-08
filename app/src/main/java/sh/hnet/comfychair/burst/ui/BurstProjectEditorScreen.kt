@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,6 +90,7 @@ import sh.hnet.comfychair.burst.model.BurstAsset
 import sh.hnet.comfychair.burst.model.BurstChainPlan
 import sh.hnet.comfychair.burst.model.BurstLoRA
 import sh.hnet.comfychair.burst.model.BurstProject
+import sh.hnet.comfychair.burst.model.BurstProjectDefaults
 import sh.hnet.comfychair.burst.model.BurstSegment
 import sh.hnet.comfychair.burst.model.ContinuationMode
 import sh.hnet.comfychair.burst.model.DeclarationState
@@ -195,6 +197,8 @@ fun BurstProjectEditorScreen(
     var showWorkflowPicker by remember { mutableStateOf(false) }
     var showModels by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
+    // 恢复默认会一次改掉整个项目的参数，点错很难手工撤回，所以先问一句
+    var showRestoreDefaults by remember { mutableStateOf(false) }
     var customParam by remember { mutableStateOf<H3CommonParam?>(null) }
     var customText by remember { mutableStateOf("") }
 
@@ -1429,6 +1433,27 @@ fun BurstProjectEditorScreen(
                 }
             }
 
+            // Card 6b: 恢复默认参数。收尾动作，放在参数区最后，不进高级设置里当又一项设置。
+            item {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    TextButton(onClick = { showRestoreDefaults = true }) {
+                        Text(
+                            stringResource(R.string.label_restore_workflow_defaults),
+                            fontSize = 12.sp
+                        )
+                    }
+                    Text(
+                        stringResource(R.string.h3_burst_restore_defaults_hint),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
             // Card 7: 提交前检查
             item {
                 EditorCard(title = stringResource(R.string.h3_burst_preflight_title)) {
@@ -1508,6 +1533,23 @@ fun BurstProjectEditorScreen(
                 segmentToRename = null
             },
             onDismiss = { segmentToRename = null }
+        )
+    }
+
+    // Dialog: 恢复默认参数
+    if (showRestoreDefaults) {
+        BurstConfirmDialog(
+            title = stringResource(R.string.label_restore_workflow_defaults),
+            message = stringResource(R.string.h3_burst_restore_defaults_confirm),
+            confirmText = stringResource(R.string.button_restore),
+            onConfirm = {
+                markTouched(BurstProjectDefaults.restore(project, spec))
+                showRestoreDefaults = false
+                Toast.makeText(
+                    context, context.getString(R.string.msg_restore_workflow_defaults_done), Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDismiss = { showRestoreDefaults = false }
         )
     }
 

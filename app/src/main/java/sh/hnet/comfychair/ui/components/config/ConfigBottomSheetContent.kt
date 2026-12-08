@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -146,6 +147,9 @@ fun ConfigBottomSheetContent(
     modifier: Modifier = Modifier,
     // Opens the workflow's node values in the editor: the last row, for values the sheet doesn't show
     onOpenNodeValues: (() -> Unit)? = null,
+    // Sends this workflow's parameters back to the workflow's own defaults: the row after the node values, as a
+    // closing action rather than another setting
+    onResetDefaults: (() -> Unit)? = null,
     // Custom fields (spec §18.6): a last section, after LoRA
     customFields: List<CustomFieldEntry> = emptyList(),
     customValues: Map<String, String> = emptyMap(),
@@ -276,6 +280,9 @@ fun ConfigBottomSheetContent(
         onOpenNodeValues?.let { open ->
             item(key = "node-values") { NodeValuesRow(open) }
         }
+        onResetDefaults?.let { reset ->
+            item(key = "reset-defaults") { ResetDefaultsRow(reset) }
+        }
     }
     }
 }
@@ -293,6 +300,24 @@ private fun NodeValuesRow(onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(stringResource(R.string.label_all_node_values))
+    }
+}
+
+/**
+ * "Restore workflow defaults": back to the parameters this workflow carries. Plain — no arrow, no accent — because
+ * it changes values rather than opening anything, and it never looks like the way forward.
+ */
+@Composable
+private fun ResetDefaultsRow(onClick: () -> Unit) {
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = groupShapes(0, 1),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        supportingContent = { Text(stringResource(R.string.desc_restore_workflow_defaults)) },
+        leadingContent = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(stringResource(R.string.label_restore_workflow_defaults))
     }
 }
 

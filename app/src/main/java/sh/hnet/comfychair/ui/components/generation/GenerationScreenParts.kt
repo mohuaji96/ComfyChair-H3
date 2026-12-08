@@ -24,8 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -81,6 +83,7 @@ import sh.hnet.comfychair.ui.components.GenerationButton
 import sh.hnet.comfychair.ui.components.HiddenResultState
 import sh.hnet.comfychair.ui.components.HideResultButton
 import sh.hnet.comfychair.ui.components.PreviewCurtain
+import sh.hnet.comfychair.ui.components.PreviewHandleInset
 import sh.hnet.comfychair.ui.components.PromptLibraryDialog
 import sh.hnet.comfychair.ui.components.PromptPresetDialog
 import sh.hnet.comfychair.ui.components.reportDockBelow
@@ -325,7 +328,7 @@ fun ColumnScope.GenerationPreviewArea(
                 onHide = { PreviewCurtain.hide(context, workspace) },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(10.dp)
+                    .padding(PreviewHandleInset)
             )
         }
     }
@@ -631,6 +634,8 @@ fun GenerationOptionsSheet(
         }
         Unit
     }
+    // Restoring defaults changes a whole panel at once and can't be undone by hand, so it asks first
+    var confirmReset by remember { mutableStateOf(false) }
     val callbacks = remember(viewModel) { extraCallbacks(generationCallbacks(viewModel)) }
     val config = remember(state, callbacks) { buildConfig(callbacks) }
     // The workflow's custom fields with their inputs' definitions (spec §18.6)
@@ -661,11 +666,30 @@ fun GenerationOptionsSheet(
             workflowId = state.selectedWorkflowId,
             modifier = Modifier.navigationBarsPadding(),
             onOpenNodeValues = openNodeValues,
+            onResetDefaults = { confirmReset = true },
             customFields = customFields,
             customValues = state.customValues,
             customErrors = state.customErrors,
             onCustomFieldChange = viewModel::onCustomFieldChange,
             fieldLabels = fieldLabels
+        )
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text(stringResource(R.string.label_restore_workflow_defaults)) },
+            text = { Text(stringResource(R.string.msg_restore_workflow_defaults_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    viewModel.resetWorkflowValues()
+                    AppErrors.notify(context, R.string.msg_restore_workflow_defaults_done)
+                }) { Text(stringResource(R.string.button_restore)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.button_cancel)) }
+            }
         )
     }
 }

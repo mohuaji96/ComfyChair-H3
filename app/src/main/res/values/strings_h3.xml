@@ -576,7 +576,7 @@
     <string name="h3_burst_move_down">Move Down</string>
     <string name="h3_burst_default_params_title">Project Default Parameters</string>
     <string name="h3_burst_default_params_sub">Inherited by new segments</string>
-    <string name="h3_burst_default_params_help">These three apply to the whole chain; a segment only sets its own duration. Models and advanced values live in the two cards below.</string>
+    <string name="h3_burst_default_params_help">These three apply to the whole chain; a segment only sets its own duration. Models and advanced values live in the two cards below.</string><string name="h3_burst_restore_defaults_hint">Sets the parameters back to what the workflow carries — segment text, media and the workflow itself stay</string><string name="h3_burst_restore_defaults_confirm">This project goes back to the parameters the workflow carries: duration, ratio, megapixels and steps, model and advanced settings (acceleration, sampling, seed), the project and per-segment attached models, and each segment’s duration. Segment text, segment order and names, media and its switches, how segments join, auto-written tail declarations, the project name and the workflow stay as they are. Submitted and running tasks are not affected.</string>
     <string name="h3_burst_overview_title">Project Overview</string>
     <string name="h3_burst_overview_assets">Project Assets</string>
     <string name="h3_burst_overview_slots">Reference Slots</string>

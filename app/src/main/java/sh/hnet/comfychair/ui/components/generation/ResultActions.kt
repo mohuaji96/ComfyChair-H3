@@ -68,6 +68,9 @@ import androidx.compose.ui.unit.lerp
 import kotlinx.coroutines.launch
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.cache.MediaCache
+import sh.hnet.comfychair.ui.components.PreviewHandleGap
+import sh.hnet.comfychair.ui.components.PreviewHandleInset
+import sh.hnet.comfychair.ui.components.PreviewHandleSize
 import sh.hnet.comfychair.cache.MediaCacheKey
 import sh.hnet.comfychair.ui.components.MetadataBottomSheet
 import sh.hnet.comfychair.ui.components.SourceMedia
@@ -183,8 +186,8 @@ fun resultSendActions(onUseAsSource: UseAsSource, output: GenerationOutput, load
     else imageSendActions(onUseAsSource, loadImage)
 
 /**
- * Actions for the result shown in the preview: one small round toggle FAB in the top-start corner, level with the
- * curtain's eye on the other side, that opens a menu downward. The send actions come first, then Details, Share and
+ * Actions for the result shown in the preview: one small round toggle FAB in the top-end corner, directly under the
+ * curtain's eye, that opens a menu downward and to the left. The send actions come first, then Details, Share and
  * Save. While open, a light scrim covers the preview only; tapping it or Back closes the menu.
  *
  * @param resultNumber Position of the result among several, for the content description
@@ -233,23 +236,24 @@ fun BoxScope.ResultActionsMenu(
         scope.launch { action() }
     }
 
-    // Top-start, level with the curtain's eye on the other side. The stock menu only grows
-    // upward from its button, so it is drawn here instead: same capsule button, same colours,
-    // same rhythm, only the direction reversed.
+    // Top-end, directly under the curtain's eye, clear of the source thumbnail in the other corner.
+    // The stock menu only grows upward from its button, so it is drawn here instead: same capsule
+    // button, same colours, same rhythm, only the direction reversed.
     Column(
         modifier = modifier
-            .align(Alignment.TopStart)
-            .padding(10.dp),
-        horizontalAlignment = Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .align(Alignment.TopEnd)
+            // Eye inset + eye diameter + gap: the two handles line up on the same right edge
+            .padding(top = PreviewHandleInset + PreviewHandleSize + PreviewHandleGap, end = PreviewHandleInset),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(PreviewHandleGap)
     ) {
         ToggleFloatingActionButton(
             checked = expanded,
             onCheckedChange = { expanded = it },
             // Standard toggle FAB colours (primary container, primary when open), so it stands out on any image
-            containerSize = { 48.dp },
+            containerSize = { PreviewHandleSize },
             // Circle when closed, rounded square when open
-            containerCornerRadius = { progress -> lerp(24.dp, 14.dp, progress) },
+            containerCornerRadius = { progress -> lerp(PreviewHandleSize / 2, 14.dp, progress) },
             // A toggle: TalkBack announces its expanded state itself
             modifier = Modifier.semantics { contentDescription = description }
         ) {
@@ -271,8 +275,8 @@ fun BoxScope.ResultActionsMenu(
             val secondaryContainer = MaterialTheme.colorScheme.secondaryContainer
             val secondaryContent = MaterialTheme.colorScheme.onSecondaryContainer
             Column(
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(PreviewHandleGap)
             ) {
                 sendActions.forEach { action ->
                     ResultActionItem(
@@ -284,7 +288,7 @@ fun BoxScope.ResultActionsMenu(
                     )
                 }
                 // Secondary group, separated from the send actions by a small gap
-                if (sendActions.isNotEmpty()) Spacer(Modifier.height(6.dp))
+                if (sendActions.isNotEmpty()) Spacer(Modifier.height(PreviewHandleGap))
                 media.loadDetails?.let { load ->
                     ResultActionItem(
                         icon = Icons.Rounded.Info,

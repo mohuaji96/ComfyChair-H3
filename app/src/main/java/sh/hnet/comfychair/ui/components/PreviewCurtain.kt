@@ -88,6 +88,16 @@ fun HiddenResultState(onRestore: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
+ * The preview's corner handles — the curtain's eye and the result menu — share these two values, so moving or
+ * resizing one never leaves the other out of line.
+ */
+internal val PreviewHandleInset = 10.dp
+internal val PreviewHandleSize = 48.dp
+
+/** Gap between the eye and whatever sits directly below it in the top-right corner. */
+internal val PreviewHandleGap = 6.dp
+
+/**
  * The curtain's handle, sitting in the preview's top-right corner. Translucent so it stays legible
  * on a bright photo without covering much of it.
  */
@@ -97,7 +107,7 @@ fun HideResultButton(onHide: () -> Unit, modifier: Modifier = Modifier) {
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
         shadowElevation = 2.dp,
-        modifier = modifier
+        modifier = modifier.size(PreviewHandleSize)
     ) {
         IconButton(onClick = onHide) {
             Icon(

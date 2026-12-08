@@ -576,7 +576,7 @@
     <string name="h3_burst_move_down">下移</string>
     <string name="h3_burst_default_params_title">项目默认参数</string>
     <string name="h3_burst_default_params_sub">新建分段时继承</string>
-    <string name="h3_burst_default_params_help">三项按整条链生效；分段只单独设时长。模型与高级参数在下面两张卡里。</string>
+    <string name="h3_burst_default_params_help">三项按整条链生效；分段只单独设时长。模型与高级参数在下面两张卡里。</string><string name="h3_burst_restore_defaults_hint">只恢复参数，分段正文、素材与所选工作流原样保留</string><string name="h3_burst_restore_defaults_confirm">这个项目的参数会回到工作流自带的默认值：时长、比例、像素量与步数，模型与高级设置（加速、采样、种子），项目与各段的附加模型，以及每段的时长。分段正文、段落顺序与名字、素材及相关开关、衔接方式、自动代写尾帧声明、项目名与所选工作流都不动。已提交在跑的任务不受影响。</string>
     <string name="h3_burst_overview_title">项目概览</string>
     <string name="h3_burst_overview_assets">项目素材</string>
     <string name="h3_burst_overview_slots">参考图槽位</string>

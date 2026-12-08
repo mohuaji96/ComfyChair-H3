@@ -257,6 +257,39 @@ abstract class BaseGenerationViewModel<UiState> : ViewModel() {
         storage.saveValues(serverId, workflowId, params.toWorkflowValues(storage.loadValues(serverId, workflowId)))
     }
 
+    /**
+     * Send this workflow's values back to what the workflow itself carries (the app's own when the template has none),
+     * and store that, so a later visit finds it too.
+     *
+     * Only parameters move: the prompts stay as typed, and a model the user picked stays picked — the template has no
+     * opinion on model choices. The attached LoRA chains do go back to nothing, since they are part of the parameters
+     * and were added on top of the workflow. Custom fields keep their values: those are the user's own fields and may
+     * hold text they would not want replaced.
+     */
+    fun resetWorkflowValues() {
+        val workflowId = currentParams.selectedWorkflowId.takeIf { it.isNotEmpty() } ?: return
+        val current = currentParams
+        // The parameters the template carries, without this device's stored values in the way. The model lists the
+        // params already carry are used, so a list that has not arrived yet cannot wipe the current choice.
+        val reset = current.withWorkflow(
+            workflowId = workflowId,
+            workflowName = current.selectedWorkflow,
+            placeholders = WorkflowManager.getWorkflowPlaceholders(workflowId),
+            saved = null,
+            defaults = WorkflowManager.getWorkflowDefaultsById(workflowId),
+            options = { fieldKey -> WorkflowManager.getNodeSpecificOptionsForField(workflowId, fieldKey) },
+            fallback = fallbackParams,
+            customFields = WorkflowManager.getWorkflowById(workflowId)?.customFields.orEmpty()
+        ).copy(
+            positivePrompt = current.positivePrompt,
+            negativePrompt = current.negativePrompt,
+            customValues = current.customValues
+        )
+        updateParams(save = false) { reset }
+        saveWorkflowValues(reset)
+        saveConfiguration()
+    }
+
     /** Switch to another workflow: keep the current one's values, then load the new one's. */
     protected fun switchWorkflow(workflowId: String, workflowName: String) {
         saveWorkflowValues()
