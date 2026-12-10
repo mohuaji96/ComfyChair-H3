@@ -11,6 +11,10 @@ data class WorkflowValues(
     // Generation parameters (nullable = use workflow default)
     val width: Int? = null,
     val height: Int? = null,
+
+    // 尺寸弹窗的偏好：对齐倍数（8/16/32/64）与点比例时保住的边。null = 用默认
+    val sizeStep: Int? = null,
+    val sizeKeepWidth: Boolean? = null,
     val steps: Int? = null,
     val cfg: Float? = null,
     val samplerName: String? = null,
@@ -70,6 +74,8 @@ data class WorkflowValues(
             return WorkflowValues(
                 width = json.optInt("width").takeIf { it > 0 },
                 height = json.optInt("height").takeIf { it > 0 },
+                sizeStep = json.optInt("sizeStep", 0).takeIf { it > 0 },
+                sizeKeepWidth = if (json.has("sizeKeepWidth")) json.optBoolean("sizeKeepWidth") else null,
                 steps = json.optInt("steps").takeIf { it > 0 },
                 cfg = json.optDouble("cfg").takeIf { !it.isNaN() }?.toFloat(),
                 samplerName = json.optString("samplerName").takeIf { it.isNotEmpty() },
@@ -115,6 +121,8 @@ data class WorkflowValues(
             return JSONObject().apply {
                 values.width?.let { put("width", it) }
                 values.height?.let { put("height", it) }
+                values.sizeStep?.let { put("sizeStep", it) }
+                values.sizeKeepWidth?.let { put("sizeKeepWidth", it) }
                 values.steps?.let { put("steps", it) }
                 values.cfg?.let { put("cfg", it.toDouble()) }
                 values.samplerName?.let { put("samplerName", it) }

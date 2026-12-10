@@ -753,7 +753,7 @@ class StoryGenerator(
         return weight
     }
 
-    fun compose(rawPicks: Map<String, StoryPick>, detail: Boolean, dialogue: Boolean): String {
+    fun compose(rawPicks: Map<String, StoryPick>, detail: Boolean, dialogue: Boolean, pov: Boolean = false): String {
         // 池子里已经没有的词（删掉的、被排除的）不要拼进句子。
         val picks = rawPicks.mapValues { (key, pick) ->
             // 被眼睛关掉的格子一律当空：界面上已经变灰，正文里不能再照念。
@@ -1022,6 +1022,9 @@ class StoryGenerator(
         picks[STYLE]?.value?.takeIf { it.isNotEmpty() }?.let { tail += "画风：$it" }
         // 只给下游一个「这条要说话」的标记，台词内容交给技能按分镜写。
         if (dialogue) tail += "有中文台词"
+        // 第一人称同样只是一个交代，正文一个字不动：机位由下游按体态算，剧本层只声明这个前提。
+        // 场上没有男的（单人档、两女档）就没有「他的眼睛」，这句不成立，开关在界面上也是灰的。
+        if (pov && story.male.isNotEmpty()) tail += "男方第一人称视角"
         // 空段整段不出：没穿、没男主、没女二时不留空行。
          out = out.split("\n").map { it.trim() }
              .filter { it.isNotBlank() && it != "。" && it != "，" }

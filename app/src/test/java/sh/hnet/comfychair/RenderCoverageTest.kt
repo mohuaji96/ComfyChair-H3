@@ -33,8 +33,8 @@ class RenderCoverageTest {
     private val spokenElsewhere = setOf("maleBody", "penis")
 
     /** Categories whose words only speak once a man is in frame. */
-    // maleFace 只由男性句子渲染，测试时要先把人数设成含男性。
-    private val needsAMan = setOf("maleHand", "maleFace")
+    // maleHand 只由男性句子渲染，测试时要先把人数设成含男性。
+    private val needsAMan = setOf("maleHand")
 
     /** 第三个人的动作只在三人场景出现。 */
     private val needsThree = setOf("partnerAct")

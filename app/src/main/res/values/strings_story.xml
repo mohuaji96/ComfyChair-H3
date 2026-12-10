@@ -11,6 +11,8 @@
     <string name="st_header_counts">%1$d items · %2$d words</string>
     <string name="st_header_hint">Tap an item to lock or ignore</string>
     <string name="st_toggle_dialogue">Dialogue</string>
+    <string name="st_toggle_pov">His first person</string>
+    <string name="st_pov_needs_man">Needs a man in the scene</string>
 
     <!-- Section head and field rows -->
     <string name="st_lock">Lock</string>

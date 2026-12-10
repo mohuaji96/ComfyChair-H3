@@ -18,15 +18,32 @@ data class RequiredField(
 )
 
 /**
+ * The link a value is taken over from: the node and output currently feeding it. Taking the value over breaks this
+ * one link; it is kept so the takeover can be undone, restoring the value's source.
+ */
+data class FieldLink(
+    val nodeId: String,
+    val outputIndex: Int,
+    val nodeName: String
+)
+
+/**
  * A candidate node that could fulfill a required field.
+ *
+ * [linkedFrom] is set for a value a link feeds: choosing the candidate takes it over (the link is replaced by the
+ * field's value), rather than filling a value that already stands on its own.
  */
 data class FieldCandidate(
     val nodeId: String,
     val nodeName: String,       // Display title from _meta or class_type
     val classType: String,
     val inputKey: String,
-    val currentValue: Any?
-)
+    val currentValue: Any?,
+    val linkedFrom: FieldLink? = null
+) {
+    /** True when choosing this candidate replaces a link with the field's value. */
+    val requiresTakeover: Boolean get() = linkedFrom != null
+}
 
 /**
  * Mapping state for a single field (required or optional).
@@ -113,6 +130,13 @@ data class WorkflowMappingState(
                                     put("classType", candidate.classType)
                                     put("inputKey", candidate.inputKey)
                                     put("currentValue", candidate.currentValue?.toString() ?: "")
+                                    candidate.linkedFrom?.let { link ->
+                                        put("linkedFrom", JSONObject().apply {
+                                            put("nodeId", link.nodeId)
+                                            put("outputIndex", link.outputIndex)
+                                            put("nodeName", link.nodeName)
+                                        })
+                                    }
                                 })
                             }
                         })
@@ -150,7 +174,14 @@ data class WorkflowMappingState(
                             nodeName = candidateJson.getString("nodeName"),
                             classType = candidateJson.getString("classType"),
                             inputKey = candidateJson.getString("inputKey"),
-                            currentValue = candidateJson.optString("currentValue", "").ifEmpty { null }
+                            currentValue = candidateJson.optString("currentValue", "").ifEmpty { null },
+                            linkedFrom = candidateJson.optJSONObject("linkedFrom")?.let { link ->
+                                FieldLink(
+                                    nodeId = link.optString("nodeId"),
+                                    outputIndex = link.optInt("outputIndex", 0),
+                                    nodeName = link.optString("nodeName")
+                                )
+                            }
                         )
                     }
 

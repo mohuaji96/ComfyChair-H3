@@ -11,6 +11,8 @@
     <string name="st_header_counts">%1$d 项 · %2$d 词</string>
     <string name="st_header_hint">点每项可锁定或忽略</string>
     <string name="st_toggle_dialogue">台词</string>
+    <string name="st_toggle_pov">男方第一人称</string>
+    <string name="st_pov_needs_man">需要场上有男方</string>
 
     <!-- Section head and field rows -->
     <string name="st_lock">锁定</string>

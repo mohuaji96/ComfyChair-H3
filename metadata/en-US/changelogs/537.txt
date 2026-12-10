@@ -1,0 +1,34 @@
+v0.9.8.8382.668-h3
+
+Takeovers:
+- Values a node's link feeds (size, seed, steps) can be taken over at import: on sets them, off leaves the graph as it was
+- A takeover can be undone, keeping the original link; values left to a node show greyed in All fields
+- A size that can't be worked out is left empty, with a note
+- Nodes the app doesn't know (quality, strength, bit depth, scale) can be added as fields in one tap
+- Such a node's options show the app's own words; what's sent back stays original
+
+First-person view:
+- Three half-sentence lens words became two: First-person view and First-person looking down
+- Picking one puts a lens statement at the head of the prompt: the lens is his eyes, level with them, looking out along his line of sight
+- His sentence stands aside: only what is visible in frame is described
+- With no man in the scene the word never reaches the prompt; it excludes framings that crop people out
+
+Story composer:
+- A His first person switch next to Dialogue adds one note to the closing line only, leaving the script untouched
+- Camera position comes from the pose downstream; the script only declares the premise
+- With no man on stage the switch is greyed and explains why; older saves read as off
+
+Catalogue rules corrected:
+- 45 never-together entries still spelled renamed words and had stopped working: 10 now name the current word, 35 were dropped
+- A full-body shot could be drawn with a peeking framing (eyes only, through the wardrobe gap); now it cannot
+- The everyday library had no never-together rules at all; a full-body front shot and a close-up could both appear
+- 22 stale words cleared from the framing, setting, gaze and posture tables, plus an old-word mapping pointing nowhere
+- 12 entries asked for a garment the library no longer has; 29 such conditions were removed
+- A deleted category was still listed in the output order and body-region tables; an empty rule went too
+
+Size popup:
+- Picking a ratio left no chip lit: 16:9 at 1024 tall snaps to 1824×1024, no longer equal to 16:9; it is recognised now, while a hand-typed 1080×1921 still is not
+- A step control (8/16/32/64) picks the grid the filled side lands on, remembered per workflow
+- A typed size is snapped when you leave the field, and says so; never while you type
+- Keep width or keep height is remembered per workflow too
+- A computed side now stops at 4096, the range the field accepts

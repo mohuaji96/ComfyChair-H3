@@ -30,7 +30,10 @@ import sh.hnet.comfychair.util.WorkflowJsonAnalyzer
 import sh.hnet.comfychair.viewmodel.base.GenerationParams
 import sh.hnet.comfychair.viewmodel.base.ModelSlot
 import sh.hnet.comfychair.workflow.ComfyUiExporter
+import sh.hnet.comfychair.workflow.FieldLink
 import sh.hnet.comfychair.workflow.Subgraphs
+import sh.hnet.comfychair.workflow.TakeoverValues
+import sh.hnet.comfychair.workflow.Takeovers
 import sh.hnet.comfychair.workflow.TemplateKeyRegistry
 import sh.hnet.comfychair.workflow.WorkflowGraphPreparation
 
@@ -772,12 +775,20 @@ object WorkflowManager {
 
         // Extract original values before replacing with placeholders to create defaults
         val extractedDefaults = mutableMapOf<String, Any>()
+        val takenOver = mutableMapOf<String, Pair<String, FieldLink>>()
         fieldMappings.forEach { (fieldKey, mapping) ->
             val (nodeId, inputKey) = mapping
             val nodeJson = nodesJson.optJSONObject(nodeId)
             if (nodeJson != null) {
                 val inputsJson = nodeJson.optJSONObject("inputs")
                 if (inputsJson != null && inputsJson.has(inputKey)) {
+                    // A value a link feeds: choosing it takes that one link over, starting from what the node feeding
+                    // it would send. Kept so the takeover can be undone, back to that link.
+                    val link = takeoverOf(fieldKey, inputKey, inputsJson, nodesJson, extractedDefaults)
+                    if (link != null) {
+                        takenOver[fieldKey] = inputKey to link
+                        return@forEach
+                    }
                     val originalValue = inputsJson.get(inputKey)
                     // Only capture numeric and string values as defaults (not model names, but include prompts and params)
                     // Skip placeholder strings - they should be replaced with actual defaults by ViewModels
@@ -861,7 +872,12 @@ object WorkflowManager {
             negativePrompt = extractedDefaults["negative_text"] as? String,
             megapixels = (extractedDefaults["megapixels"] as? Number)?.toFloat(),
             length = (extractedDefaults["length"] as? Number)?.toInt(),
-            frameRate = (extractedDefaults["frame_rate"] as? Number)?.toInt()
+            frameRate = (extractedDefaults["frame_rate"] as? Number)?.toInt(),
+            // Values a link fed, taken over: the workflow's own default becomes what that link sent
+            seed = (extractedDefaults["seed"] as? Number)?.toLong(),
+            denoise = (extractedDefaults["denoise"] as? Number)?.toFloat(),
+            batchSize = (extractedDefaults["batch_size"] as? Number)?.toInt(),
+            scaleBy = (extractedDefaults["scale_by"] as? Number)?.toFloat()
         )
 
         // Create wrapped JSON with metadata and defaults
@@ -895,6 +911,8 @@ object WorkflowManager {
             if (keptFields.isNotEmpty()) put(CustomFields.FIELDS_KEY, CustomFields.toJson(keptFields))
             if (isWrapped && json.has(CustomFields.LABELS_KEY)) put(CustomFields.LABELS_KEY, json.getJSONObject(CustomFields.LABELS_KEY))
             if (isWrapped && json.has(Subgraphs.KEY)) put(Subgraphs.KEY, json.getJSONObject(Subgraphs.KEY))
+            // The links taken values came from: undoing a takeover sets them back
+            if (takenOver.isNotEmpty()) put(Takeovers.KEY, Takeovers.toJson(takenOver))
             // Store field mappings for reference
             if (fieldMappings.isNotEmpty()) {
                 put("fieldMappings", JSONObject().apply {
@@ -981,12 +999,18 @@ object WorkflowManager {
 
         // Extract original values before replacing with placeholders to create defaults
         val extractedDefaults = mutableMapOf<String, Any>()
+        val takenOver = mutableMapOf<String, Pair<String, FieldLink>>()
         fieldMappings.forEach { (fieldKey, mapping) ->
             val (nodeId, inputKey) = mapping
             val nodeJson = nodesJson.optJSONObject(nodeId)
             if (nodeJson != null) {
                 val inputsJson = nodeJson.optJSONObject("inputs")
                 if (inputsJson != null && inputsJson.has(inputKey)) {
+                    val link = takeoverOf(fieldKey, inputKey, inputsJson, nodesJson, extractedDefaults)
+                    if (link != null) {
+                        takenOver[fieldKey] = inputKey to link
+                        return@forEach
+                    }
                     val originalValue = inputsJson.get(inputKey)
                     // Skip placeholder strings - they should be replaced with actual defaults by ViewModels
                     if (originalValue is Number || (originalValue is String && fieldKey in listOf(
@@ -1067,7 +1091,12 @@ object WorkflowManager {
             negativePrompt = extractedDefaults["negative_text"] as? String,
             megapixels = (extractedDefaults["megapixels"] as? Number)?.toFloat(),
             length = (extractedDefaults["length"] as? Number)?.toInt(),
-            frameRate = (extractedDefaults["frame_rate"] as? Number)?.toInt()
+            frameRate = (extractedDefaults["frame_rate"] as? Number)?.toInt(),
+            // Values a link fed, taken over: the workflow's own default becomes what that link sent
+            seed = (extractedDefaults["seed"] as? Number)?.toLong(),
+            denoise = (extractedDefaults["denoise"] as? Number)?.toFloat(),
+            batchSize = (extractedDefaults["batch_size"] as? Number)?.toInt(),
+            scaleBy = (extractedDefaults["scale_by"] as? Number)?.toFloat()
         )
 
         // Create wrapped JSON with original metadata preserved
@@ -1095,6 +1124,8 @@ object WorkflowManager {
             if (isWrapped && json.has(CustomFields.FIELDS_KEY)) put(CustomFields.FIELDS_KEY, json.getJSONArray(CustomFields.FIELDS_KEY))
             if (isWrapped && json.has(CustomFields.LABELS_KEY)) put(CustomFields.LABELS_KEY, json.getJSONObject(CustomFields.LABELS_KEY))
             if (isWrapped && json.has(Subgraphs.KEY)) put(Subgraphs.KEY, json.getJSONObject(Subgraphs.KEY))
+            // The links taken values came from: undoing a takeover sets them back
+            if (takenOver.isNotEmpty()) put(Takeovers.KEY, Takeovers.toJson(takenOver))
             if (fieldMappings.isNotEmpty()) {
                 put("fieldMappings", JSONObject().apply {
                     fieldMappings.forEach { (fieldKey, mapping) ->
@@ -1972,6 +2003,29 @@ object WorkflowManager {
      */
     private fun isPlaceholder(value: Any?): Boolean {
         return value is String && value.startsWith("{{") && value.endsWith("}}")
+    }
+
+    /**
+     * The link feeding [inputKey], when that value is taken over rather than filled as it stands: its starting value
+     * comes from what the source node would send, kept in [defaults] as the workflow's own default.
+     *
+     * Null for a value with no link (mapped as usual), and for a field whose value a link never feeds (a prompt, a
+     * model, an option list).
+     */
+    private fun takeoverOf(
+        fieldKey: String,
+        inputKey: String,
+        inputsJson: JSONObject,
+        nodesJson: JSONObject,
+        defaults: MutableMap<String, Any>
+    ): FieldLink? {
+        if (!TakeoverValues.isTakeoverField(fieldKey)) return null
+        val link = TakeoverValues.linkOf(inputsJson, inputKey) ?: return null
+        val source = nodesJson.optJSONObject(link.nodeId)
+        val name = source?.optJSONObject("_meta")?.optString("title").orEmpty()
+            .ifEmpty { source?.optString("class_type").orEmpty() }
+        TakeoverValues.deriveFrom(source ?: JSONObject(), fieldKey)?.let { defaults[fieldKey] = it }
+        return link.copy(nodeName = name)
     }
 
 }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -116,6 +117,7 @@ fun StoryComposerScreen(onBack: () -> Unit) {
     var picks by remember { mutableStateOf<Map<String, StoryPick>>(emptyMap()) }
     var detail by rememberSaveable { mutableStateOf(true) }
     var dialogue by rememberSaveable { mutableStateOf(false) }
+    var pov by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
@@ -138,6 +140,7 @@ fun StoryComposerScreen(onBack: () -> Unit) {
             picks = generator.migrate(saved.picks)
             detail = saved.detail
             dialogue = saved.dialogue
+            pov = saved.pov
             lockedSections = saved.lockedSections
         } else if (picks.isEmpty()) {
             // 第一次进来：人数先给「一男一女」并锁住，省得每次换一条都换设定。
@@ -154,12 +157,17 @@ fun StoryComposerScreen(onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(picks, detail, dialogue, lockedSections) {
-        if (picks.isNotEmpty()) stateStore.save(StoryState(picks, detail, dialogue, lockedSections))
+    LaunchedEffect(picks, detail, dialogue, pov, lockedSections) {
+        if (picks.isNotEmpty()) stateStore.save(StoryState(picks, detail, dialogue, pov, lockedSections))
     }
 
-    val composed = remember(picks, detail, dialogue, generator) {
-        generator.compose(picks, detail, dialogue)
+    // 场上有没有男的：第一人称那一项拿这个判，没有就置灰。
+    val maleOnStage = library.casts[picks[StoryGenerator.CAST]?.value.orEmpty()]
+        ?.male.orEmpty().isNotEmpty()
+    // 开关点不了时要说的那句话，先在这里取出来：点击回调里拿不到资源。
+    val povNeedsMan = stringResource(R.string.st_pov_needs_man)
+    val composed = remember(picks, detail, dialogue, pov, generator) {
+        generator.compose(picks, detail, dialogue, pov)
     }
 
     /** 锁住的段里所有分项，交给 randomize 原样放行。 */
@@ -257,6 +265,13 @@ fun StoryComposerScreen(onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TogglePill(stringResource(R.string.st_toggle_dialogue), dialogue) { dialogue = it }
+                // 第一人称需要「他的眼睛」：场上没男的时候这一项不成立，直接置灰。
+                TogglePill(
+                    label = stringResource(R.string.st_toggle_pov),
+                    on = pov,
+                    enabled = maleOnStage,
+                    onToggle = { if (maleOnStage) pov = it else say(povNeedsMan) }
+                )
                 Spacer(Modifier.weight(1f))
             }
 
@@ -710,19 +725,26 @@ private fun StoryHeader(
 }
 
 @Composable
-private fun TogglePill(label: String, on: Boolean, onToggle: (Boolean) -> Unit) {
+private fun TogglePill(
+    label: String,
+    on: Boolean,
+    enabled: Boolean = true,
+    onToggle: (Boolean) -> Unit
+) {
+    // 不成立的开关不能看上去跟别人一样：整个读图降一档，点下去只给一句说明。
+    val dim = if (enabled) 1f else 0.42f
     Surface(
         // 开启态落到主题容器上，换主题就能一眼看出来；关闭态保持中性白 + 细边。
-        color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        color = if (on && enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(10.dp),
-        border = if (on) BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        border = if (on && enabled) BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
         else BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.clickable { onToggle(!on) }
+        modifier = Modifier.graphicsLayer(alpha = dim).clickable { onToggle(!on) }
     ) {
         Text(
             label,
             style = MaterialTheme.typography.labelMedium,
-            color = if (on) MaterialTheme.colorScheme.onPrimaryContainer
+            color = if (on && enabled) MaterialTheme.colorScheme.onPrimaryContainer
             else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )

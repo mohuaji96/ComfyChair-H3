@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,6 +54,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -101,15 +104,34 @@ internal val CommonSizes: List<Pair<Int, Int>> = listOf(
     1080 to 1920, 1920 to 1080, 2048 to 2048
 )
 
-// The width and height fields step by 8, so a computed side is snapped to that grid.
+// The width and height fields step by 8 unless the user picks a wider multiple.
 private const val SIZE_ALIGN = 8
+
+/**
+ * 倍数档位。对齐要求是模型的属性，不是全局偏好：经典图模型按 8 排，新的图模型多为 16，
+ * 视频与放大常按 32，拼接翻倍按 64。
+ */
+internal val SizeSteps = listOf(8, 16, 32, 64)
+
+/** 默认档就是原来写死的那个 8：不选就等于现状。 */
+internal const val SIZE_STEP_DEFAULT = SIZE_ALIGN
+
 private const val SIZE_MIN = 16
-private const val SIZE_MAX = 16384
+
+/**
+ * 上限跟输入框的校验口径对齐（那个是 1..4096）。
+ *
+ * 软件算出来的边必须是能填回输入框的数，否则「宽 4096 点 9:16」会当场在高度上报超出范围，
+ * 等于自己算一个自己不肯收的值。
+ */
+private const val SIZE_MAX = 4096
 private const val SIZE_DEFAULT_SIDE = 1024
 
-/** 这条边对齐到 8 的格子并夹进允许范围；算出来的边都要过这一道。 */
-internal fun snapSide(value: Int): Int =
-    ((value.toDouble() / SIZE_ALIGN).roundToInt() * SIZE_ALIGN).coerceIn(SIZE_MIN, SIZE_MAX)
+/** 这条边对齐到 [step] 的格子并夹进允许范围；算出来的边都要过这一道。 */
+internal fun snapSide(value: Int, step: Int = SIZE_ALIGN): Int {
+    val unit = if (step >= 1) step else SIZE_ALIGN
+    return ((value.toDouble() / unit).roundToInt() * unit).coerceIn(SIZE_MIN, SIZE_MAX)
+}
 
 /** 竖向、横向还是方形。有一边说不出来就返回 null，界面就不写方向。 */
 internal enum class SizeOrientation { PORTRAIT, LANDSCAPE, SQUARE }
@@ -121,10 +143,57 @@ internal fun orientationOf(width: Int, height: Int): SizeOrientation? = when {
     else -> SizeOrientation.SQUARE
 }
 
-/** 这组数字正好是哪一个比例；不在名单上（比如 1080×1921）就返回 null。 */
-internal fun ratioOf(width: Int, height: Int): SizeRatio? =
-    if (width <= 0 || height <= 0) null
-    else SizeRatios.firstOrNull { it.width * height == it.height * width }
+/**
+ * 这组数字正好是哪一个比例；认不出来就返回 null。
+ *
+ * 先按严格相等认。认不到再反算一次：对齐到格子以后，比例算出来的那一对数字本来就不会再
+ * 严格等于比例——16:9 拿 1024 的当高，应该是 1820.4，被挪到 1824，于是 1824×1024 谁也认不出，
+ * 八个比例一个都不亮、读数里也只剩「横向」。
+ *
+ * 反算只从踩在格子上的那一边出发。手输的 1080×1921 差一个像素，宽在格子上、高不在，用宽反算
+ * 出来是 1920，对不上，仍旧当没选中，不替玩家认领一个他没点的比例。
+ *
+ * 只从格上的边出发还有一层用处：换到更大的倍数以后，保住的那一边可能整条腿悬在格子外面
+ * （1080 不是 16 的整数倍）。这时另一边仍然在格子上，反算出来的宽 1088 对不上 1080，
+ * 于是这一组不亮——它本来就该被拉进格子里，见 [pulledToStep]。
+ */
+internal fun ratioOf(width: Int, height: Int, step: Int = SIZE_ALIGN): SizeRatio? {
+    if (width <= 0 || height <= 0) return null
+    SizeRatios.firstOrNull { it.width * height == it.height * width }?.let { return it }
+    val widthOnGrid = width % step == 0
+    val heightOnGrid = height % step == 0
+    if (!widthOnGrid && !heightOnGrid) return null
+    return SizeRatios.firstOrNull { candidate ->
+        (widthOnGrid &&
+            snapSide((width.toDouble() * candidate.height / candidate.width).roundToInt(), step) == height) ||
+            (heightOnGrid &&
+                snapSide((height.toDouble() * candidate.width / candidate.height).roundToInt(), step) == width)
+    }
+}
+
+/**
+ * 换倍数档时把两个数字一起拉进新格子；本来就齐就返回 null，一个数字都不动。
+ *
+ * 只落格保住的那一边是不够的：倍数从 8 拨到 16，1080 不是 16 的整数倍，它悬在两个格子中间，
+ * 无论另一边怎么算这一组都读不出比例。所以保住的那一边也得先落格，另一边再按原来的宽高比重算。
+ */
+internal fun pulledToStep(
+    width: Int,
+    height: Int,
+    step: Int,
+    keepWidth: Boolean = true
+): Pair<Int, Int>? {
+    if (width <= 0 || height <= 0) return null
+    val unit = if (step >= 1) step else SIZE_ALIGN
+    if (width % unit == 0 && height % unit == 0) return null
+    return if (keepWidth) {
+        val pulledWidth = snapSide(width, unit)
+        pulledWidth to snapSide((pulledWidth.toDouble() * height / width).roundToInt(), unit)
+    } else {
+        val pulledHeight = snapSide(height, unit)
+        snapSide((pulledHeight.toDouble() * width / height).roundToInt(), unit) to pulledHeight
+    }
+}
 
 /**
  * 锁定宽高比例时，改了一边，另一边该是多少。
@@ -132,10 +201,16 @@ internal fun ratioOf(width: Int, height: Int): SizeRatio? =
  * [refWidth]/[refHeight] 是改之前那一对（选中的比例优先），算不出来就返回 null——宁可不动，
  * 也不要拿「上次碰巧配成对的一组数字」去猜一个更离谱的值。
  */
-internal fun partnerSide(typed: Int, refWidth: Int, refHeight: Int, typedIsWidth: Boolean): Int? {
+internal fun partnerSide(
+    typed: Int,
+    refWidth: Int,
+    refHeight: Int,
+    typedIsWidth: Boolean,
+    step: Int = SIZE_ALIGN
+): Int? {
     if (typed <= 0 || refWidth <= 0 || refHeight <= 0) return null
     val factor = if (typedIsWidth) refHeight.toDouble() / refWidth else refWidth.toDouble() / refHeight
-    return snapSide((typed * factor).roundToInt())
+    return snapSide((typed * factor).roundToInt(), step)
 }
 
 /**
@@ -143,10 +218,15 @@ internal fun partnerSide(typed: Int, refWidth: Int, refHeight: Int, typedIsWidth
  * typed and 9:16 picked, this answers 1080×1920. The typed side is kept exactly as it stands, only
  * the side the app fills is aligned to the grid the fields step on.
  */
-internal fun sizeFromAnchor(anchor: Int, ratio: SizeRatio, keepWidth: Boolean): Pair<Int, Int> {
+internal fun sizeFromAnchor(
+    anchor: Int,
+    ratio: SizeRatio,
+    keepWidth: Boolean,
+    step: Int = SIZE_ALIGN
+): Pair<Int, Int> {
     val base = if (anchor > 0) anchor else SIZE_DEFAULT_SIDE
     val factor = if (keepWidth) ratio.height.toDouble() / ratio.width else ratio.width.toDouble() / ratio.height
-    val filled = ((base * factor / SIZE_ALIGN).roundToInt() * SIZE_ALIGN).coerceIn(SIZE_MIN, SIZE_MAX)
+    val filled = snapSide((base * factor).roundToInt(), step)
     return if (keepWidth) base to filled else filled to base
 }
 
@@ -177,8 +257,12 @@ fun ParameterChips(state: CommonGenerationState, viewModel: BaseGenerationViewMo
                 heightText = state.height,
                 widthError = state.widthError,
                 heightError = state.heightError,
+                sizeStep = state.sizeStep,
+                keepWidth = state.sizeKeepWidth,
                 onWidth = viewModel::onWidthChange,
-                onHeight = viewModel::onHeightChange
+                onHeight = viewModel::onHeightChange,
+                onKeepWidth = viewModel::onSizeKeepWidthChange,
+                onStep = viewModel::onSizeStepChange
             )
         }
     } else if (caps.hasMegapixels) {
@@ -284,12 +368,13 @@ private fun SeedChip(state: CommonGenerationState, viewModel: BaseGenerationView
 /**
  * 尺寸弹窗：先给读数，再按比例点，最后填数字。
  *
- * 四块各答一个问题：
+ * 五块各答一个问题：
  * - 头上一行是读数：现在多大、什么形状，不用去数两个输入框；
  * - 画面比例是「换个形状」，点一下只改被填的那一边；
  * - 计算基准说清点比例时保住哪一边。以前这句是一行小字提示（「以宽度为准 · 点比例只改高度」），
  *   现在做成能点的开关：提示是读的，开关是用的；
- * - 锁定宽高比例管手输：勾上以后改一边，另一边跟着算。
+ * - 锁定宽高比例管手输：勾上以后改一边，另一边跟着算；
+ * - 倍数管「对齐到几」：算出来的边按它落格，手输的数字打完才对齐（不边打边改）。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -298,37 +383,74 @@ private fun SizePanel(
     heightText: String,
     widthError: String?,
     heightError: String?,
+    sizeStep: Int,
+    keepWidth: Boolean,
     onWidth: (String) -> Unit,
-    onHeight: (String) -> Unit
+    onHeight: (String) -> Unit,
+    onKeepWidth: (Boolean) -> Unit,
+    onStep: (Int) -> Unit
 ) {
     val width = widthText.toIntOrNull() ?: 0
     val height = heightText.toIntOrNull() ?: 0
-    val ratio = ratioOf(width, height)
-    // 基准边：一开场跟着「上一次填的那一边」——只填了宽度就是宽度，只填了高度就是高度。
-    var keepWidth by remember { mutableStateOf(!(height > 0 && width <= 0)) }
+    val step = if (sizeStep in SizeSteps) sizeStep else SIZE_STEP_DEFAULT
+    val ratio = ratioOf(width, height, step)
     var lockAspect by remember { mutableStateOf(false) }
-    val lockLabel = stringResource(R.string.size_lock_aspect)
+    // 手输对齐过之后给一句说明：数字被改过，就得说清改成什么了。
+    var alignedNote by remember { mutableStateOf<String?>(null) }
+     val alignedText = stringResource(R.string.size_step_aligned, step)
+     val lockLabel = stringResource(R.string.size_lock_aspect)
+
+     // 倍数换档以后，原来合法的数字可能整条腿悬在新格子外面：1080 不是 16 的整数倍，落在两个
+     // 格子中间，这时无论另一边怎么算这一组都读不出比例。打开弹窗时也走一次，把老版本存下来的
+     // 悬空数字一并拉齐；本来就齐就什么都不动。
+     LaunchedEffect(step) {
+         val pulled = pulledToStep(width, height, step, keepWidth) ?: return@LaunchedEffect
+         onWidth(pulled.first.toString())
+         onHeight(pulled.second.toString())
+         alignedNote = alignedText
+     }
+
 
     // 锁比例时，改这一边，另一边跟着走。基准优先用选中的比例；这组数字不在名单上（1080×1921）
     // 就退回它自己的宽高比，仍然不猜。打字打到一半（"1"、"19"）不去动另一边：那不是尺寸，是过程。
-    fun appliedWidth(text: String) {
-        onWidth(text)
-        if (!lockAspect) return
-        val typed = text.toIntOrNull() ?: return
-        if (typed < SIZE_MIN) return
+    fun followPartner(typed: Int, typedIsWidth: Boolean) {
+        if (!lockAspect || typed < SIZE_MIN) return
         val refWidth = ratio?.width ?: width
         val refHeight = ratio?.height ?: height
-        partnerSide(typed, refWidth, refHeight, typedIsWidth = true)?.let { onHeight(it.toString()) }
+        partnerSide(typed, refWidth, refHeight, typedIsWidth, step)?.let {
+            if (typedIsWidth) onHeight(it.toString()) else onWidth(it.toString())
+        }
+    }
+
+    fun appliedWidth(text: String) {
+        onWidth(text)
+        alignedNote = null
+        text.toIntOrNull()?.let { followPartner(it, typedIsWidth = true) }
     }
 
     fun appliedHeight(text: String) {
         onHeight(text)
-        if (!lockAspect) return
+        alignedNote = null
+        text.toIntOrNull()?.let { followPartner(it, typedIsWidth = false) }
+    }
+
+    /** 离开输入框才对齐：边打边改会把 1024 打成 1056，看着像软件自己乱跳。 */
+    fun committedWidth(text: String) {
         val typed = text.toIntOrNull() ?: return
-        if (typed < SIZE_MIN) return
-        val refWidth = ratio?.width ?: width
-        val refHeight = ratio?.height ?: height
-        partnerSide(typed, refWidth, refHeight, typedIsWidth = false)?.let { onWidth(it.toString()) }
+        val snapped = snapSide(typed, step)
+        if (snapped == typed) return
+        onWidth(snapped.toString())
+        followPartner(snapped, typedIsWidth = true)
+        alignedNote = alignedText
+    }
+
+    fun committedHeight(text: String) {
+        val typed = text.toIntOrNull() ?: return
+        val snapped = snapSide(typed, step)
+        if (snapped == typed) return
+        onHeight(snapped.toString())
+        followPartner(snapped, typedIsWidth = false)
+        alignedNote = alignedText
     }
 
     // 弹窗浮在生成栏上面，纵向每省一行都是给画面留的：基准并进「画面比例」那一行，段间距收到 8，
@@ -340,7 +462,7 @@ private fun SizePanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionLabel(stringResource(R.string.label_aspect_ratio), modifier = Modifier.weight(1f))
                 // 这个开关只管点比例时保住哪一边，本来就不必单独占一行。
-                SizeBaseToggle(keepWidth = keepWidth) { keepWidth = it }
+                SizeBaseToggle(keepWidth = keepWidth, onChange = onKeepWidth)
             }
             // 两行四个，不滚动：七个以上的比例挤进一行，滑出去的那几个看着像按钮被切掉了。
             SizeRatioRows.forEach { ratios ->
@@ -351,10 +473,15 @@ private fun SizePanel(
                             selected = shape == ratio,
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                val anchor = if (keepWidth) width else height
-                                val (nextWidth, nextHeight) = sizeFromAnchor(anchor, shape, keepWidth)
+                                val raw = if (keepWidth) width else height
+                                // 保住的那一边也要先落格：不落格的话，1080 配 16 的倍数点 16:9
+                                // 还是算出 1080×608，这一组永远读不出比例。手输的数字已经在离框时
+                                // 对齐过，这里再落一次是幂等的。
+                                val anchor = if (raw >= SIZE_MIN) snapSide(raw, step) else raw
+                                val (nextWidth, nextHeight) = sizeFromAnchor(anchor, shape, keepWidth, step)
                                 onWidth(nextWidth.toString())
                                 onHeight(nextHeight.toString())
+                                alignedNote = if (anchor != raw) alignedText else null
                             }
                         )
                     }
@@ -368,51 +495,88 @@ private fun SizePanel(
                 value = widthText,
                 error = widthError,
                 onValueChange = ::appliedWidth,
+                onCommit = ::committedWidth,
                 modifier = Modifier.weight(1f)
             )
-            SizeSwapButton { onWidth(heightText); onHeight(widthText) }
+            SizeSwapButton {
+                onWidth(heightText)
+                onHeight(widthText)
+                alignedNote = null
+            }
             SizeSideField(
                 label = stringResource(R.string.label_height),
                 value = heightText,
                 error = heightError,
                 onValueChange = ::appliedHeight,
+                onCommit = ::committedHeight,
                 modifier = Modifier.weight(1f)
             )
         }
+        alignedNote?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
-        // 勾自己画：Material 的 Checkbox 自带 48dp 触摸目标，塞进这一行会把行高顶到 48。
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(24.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .clickable { lockAspect = !lockAspect }
-                .semantics { contentDescription = lockLabel }
-        ) {
-            Box(
+        // 倍数和锁定是同一类事（都在管数字怎么来），挤一行，不再多占一段。
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(26.dp)) {
+            // 勾自己画：Material 的 Checkbox 自带 48dp 触摸目标，塞进这一行会把行高顶到 48。
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .size(16.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (lockAspect) MaterialTheme.colorScheme.primary else Color.Transparent)
-                    .border(
-                        width = 1.dp,
-                        color = if (lockAspect) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                        shape = RoundedCornerShape(4.dp)
-                    ),
-                contentAlignment = Alignment.Center
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { lockAspect = !lockAspect }
+                    .semantics { contentDescription = lockLabel }
             ) {
-                if (lockAspect) {
-                    Icon(
-                        Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(12.dp)
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (lockAspect) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        .border(
+                            width = 1.dp,
+                            color = if (lockAspect) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            shape = RoundedCornerShape(4.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (lockAspect) {
+                        Icon(
+                            Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(lockLabel, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+            Text(
+                text = stringResource(R.string.size_step_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+            Spacer(Modifier.width(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                SizeSteps.forEach { candidate ->
+                    SizeStepChip(
+                        step = candidate,
+                        selected = candidate == step,
+                        onClick = {
+                            onStep(candidate)
+                            alignedNote = null
+                        }
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
-            Text(lockLabel, style = MaterialTheme.typography.labelMedium)
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), thickness = 0.5.dp)
@@ -539,9 +703,12 @@ private fun SizeSideField(
     value: String,
     error: String?,
     onValueChange: (String) -> Unit,
+    onCommit: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val borderColor = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline
+    // 只有这一次真的改过才在离开时对齐：只是点进来看一眼就走，别把预设的数字也改了。
+    var edited by remember { mutableStateOf(false) }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             text = label,
@@ -550,7 +717,10 @@ private fun SizeSideField(
         )
         BasicTextField(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = {
+                edited = true
+                onValueChange(it)
+            },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 textAlign = TextAlign.Center,
@@ -567,6 +737,12 @@ private fun SizeSideField(
                 .height(34.dp)
                 .border(1.dp, borderColor, RoundedCornerShape(10.dp))
                 .padding(horizontal = 6.dp)
+                .onFocusChanged { state ->
+                    if (!state.isFocused && edited) {
+                        edited = false
+                        onCommit(value)
+                    }
+                }
         )
         if (error != null) {
             Text(
@@ -630,6 +806,30 @@ private fun SizeRatioChip(
         RatioGlyph(ratio, content, glyphSize = 12.dp)
         Spacer(Modifier.width(4.dp))
         Text(ratio.label, style = MaterialTheme.typography.labelSmall, color = content, maxLines = 1)
+    }
+}
+
+/** 一档倍数：22dp 高的小格，四档并排在锁定开关右边。 */
+@Composable
+private fun SizeStepChip(step: Int, selected: Boolean, onClick: () -> Unit) {
+    val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val hint = stringResource(R.string.size_step_cd)
+    Box(
+        modifier = Modifier
+            .height(22.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .border(
+                width = 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "$hint $step" }
+            .padding(horizontal = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("$step", style = MaterialTheme.typography.labelSmall, color = content, maxLines = 1)
     }
 }
 

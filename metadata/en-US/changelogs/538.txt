@@ -1,0 +1,8 @@
+v0.9.8.8382.669-h3
+
+- Tapping an aspect ratio lit no chip at all: both numbers had to sit exactly on the step grid, and a width of 1080 sits between 1072 and 1088 at a step of sixteen, so the pair could not be read as any ratio. One side on the grid is now enough, and the other is recomputed from it
+- Changing the step now pulls both numbers into the new grid instead of leaving one hanging: 1080 becomes 1088 at a step of sixteen, the other side is recomputed from the same shape, and the readout says which multiple it was aligned to
+- Picking a ratio now tidies the side it keeps before filling the other: 16:9 at a step of sixteen from 1080 gives 1088 by 608 rather than 1080 by 608
+- Numbers saved by older versions can sit off a wider grid; opening the size popup now pulls them in once, touching only the sides that are not on the grid
+- A typed pair is still never claimed as a ratio: 1080 by 1921 does not light 9:16, one pixel off is one pixel off
+- Four new unit tests cover a pair off the grid, pulling into a wider step, a pair already on the grid, and picking a ratio

@@ -36,10 +36,15 @@ class MaleClauseTest {
             val picks = mutableMapOf("people.count" to TagPick("一男一女", locked = true))
             engine.randomize(picks)
             val text = engine.compose(picks)
+            // 第一人称取景抽中时，他的第三人称整段让位给机位句，只剩画框下缘那一截——
+            // 那种稿子本来就不该有「他是一名…」。
+            val pov = text.contains("镜头就是他的眼睛")
             val clause = Regex("他是一名[^。]*。|画面里有一名男性。").find(text)?.value
-            assertTrue("male clause missing in: $text", clause != null)
-            hers.forEach { word ->
-                assertFalse("male clause borrowed $word: $clause", clause!!.contains(word))
+            assertTrue("male clause missing in: $text", clause != null || pov)
+            if (clause != null) {
+                hers.forEach { word ->
+                    assertFalse("male clause borrowed $word: $clause", clause.contains(word))
+                }
             }
         }
     }

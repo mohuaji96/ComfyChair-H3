@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -51,8 +53,10 @@ import sh.hnet.comfychair.model.CustomField
 import sh.hnet.comfychair.model.FieldTarget
 import sh.hnet.comfychair.ui.components.settings.groupShapes
 import sh.hnet.comfychair.ui.components.shared.boldNamesResource
+import sh.hnet.comfychair.ui.components.shared.fieldNameLabel
 import sh.hnet.comfychair.workflow.FieldMappingState
 import sh.hnet.comfychair.workflow.FieldPick
+import sh.hnet.comfychair.viewmodel.FieldSuggestion
 
 /*
  * Map fields (spec §10.3): one field at a time on a card above the toolbar, the full list in a sheet.
@@ -73,7 +77,9 @@ fun FieldMappingCard(
     modifier: Modifier = Modifier,
     pick: FieldPick? = null,
     pickFieldName: String? = null,
-    onCancelPick: () -> Unit = {}
+    onCancelPick: () -> Unit = {},
+    // Turning a taken value off puts its link back: the field stops controlling it
+    onClearField: (String) -> Unit = {}
 ) {
     if (pick != null) {
         PickCard(pickFieldName, onCancelPick, modifier)
@@ -133,7 +139,36 @@ fun FieldMappingCard(
                         .padding(end = 8.dp)
                 )
             }
+            TakeoverRow(current, onClearField)
         }
+    }
+}
+
+/**
+ * A value a node's link feeds: taking it over is what makes it adjustable here, so the switch says so and turning it
+ * off puts the link back.
+ */
+@Composable
+private fun TakeoverRow(field: FieldMappingState, onClearField: (String) -> Unit) {
+    val candidate = field.selectedCandidate ?: return
+    val source = candidate.linkedFrom?.nodeName?.takeIf { it.isNotBlank() } ?: return
+    if (!candidate.requiresTakeover) return
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
+        Text(
+            stringResource(R.string.desc_takeover_from, source),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
+        Switch(
+            checked = true,
+            onCheckedChange = { on -> if (!on) onClearField(field.field.fieldKey) },
+            modifier = Modifier.semantics {
+                contentDescription = source
+            }
+        )
     }
 }
 
@@ -187,6 +222,11 @@ private fun PickCard(fieldName: String?, onCancel: () -> Unit, modifier: Modifie
 @Composable
 private fun MatchText(field: FieldMappingState) {
     val (text, color) = when {
+        // A taken value says where it comes from: the node whose link the field replaces
+        field.selectedCandidate?.requiresTakeover == true -> stringResource(
+            R.string.label_taken_over_from,
+            field.selectedCandidate?.linkedFrom?.nodeName.orEmpty()
+        ) to MaterialTheme.colorScheme.onPrimaryContainer
         field.selectedCandidate != null -> field.selectedCandidate!!.nodeName to MaterialTheme.colorScheme.onPrimaryContainer
         field.candidates.isEmpty() -> stringResource(R.string.msg_no_matching_nodes) to
             if (field.isRequiredField) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
@@ -210,7 +250,12 @@ fun AllFieldsSheet(
     customFields: List<CustomField> = emptyList(),
     targetLabel: (FieldTarget) -> String = { "${it.nodeId} – ${it.input}" },
     onEditCustomField: (fieldId: String) -> Unit = {},
-    onAddField: () -> Unit = {}
+    onAddField: () -> Unit = {},
+    // Mapping the candidate at this index (a value a node's link feeds, taken over by turning its switch on)
+    onMapCandidate: (String, Int) -> Unit = { _, _ -> },
+    // Values this workflow offers as new fields (a node the app doesn't know), and adding one by its name
+    suggestions: List<FieldSuggestion> = emptyList(),
+    onAddSuggestedField: (nodeId: String, input: String, name: String) -> Unit = { _, _, _ -> }
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(
@@ -245,6 +290,35 @@ fun AllFieldsSheet(
                     }
                 }
             }
+            // Values a node still controls: named like a field but fed by a link, so this app can't change them until
+            // the field takes them over. Listed greyed, each with the node and a switch
+            val linked = fields.filter { field ->
+                !field.isMapped && field.candidates.any { it.requiresTakeover }
+            }
+            if (linked.isNotEmpty()) {
+                item(key = "title_linked") {
+                    Column(Modifier.padding(top = 16.dp, bottom = 8.dp)) {
+                        Text(
+                            stringResource(R.string.section_linked_values),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            stringResource(R.string.desc_linked_values),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                item(key = "group_linked") {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        linked.forEachIndexed { index, field ->
+                            LinkedRow(field, index, linked.size, onMapCandidate)
+                        }
+                    }
+                }
+            }
             // Custom fields (spec §18.3): each opens Edit field; Add a field picks a value on the graph. Shown with
             // none too (then only Add a field)
             item(key = "title_custom") {
@@ -275,6 +349,32 @@ fun AllFieldsSheet(
                     }
                 }
             }
+            // Values the app could offer as fields: a node the app doesn't know carries numbers and short lists of
+            // their own, which a switch adds with its current value as the default
+            if (suggestions.isNotEmpty()) {
+                item(key = "title_suggested") {
+                    Column(Modifier.padding(top = 16.dp, bottom = 8.dp)) {
+                        Text(
+                            stringResource(R.string.section_suggested_fields),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            stringResource(R.string.desc_suggested_fields),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                item(key = "group_suggested") {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        suggestions.forEachIndexed { index, suggestion ->
+                            SuggestedRow(suggestion, index, suggestions.size, onAddSuggestedField)
+                        }
+                    }
+                }
+            }
             // Add a field apart from the fields: an action, not one of them
             item(key = "add_field") {
                 // A lone action that creates something: a tonal button (the editor then asks for the value)
@@ -291,6 +391,63 @@ fun AllFieldsSheet(
                 }
             }
         }
+    }
+}
+
+/** A value the workflow could offer as a field: its name, what it holds now, and a switch that adds it. */
+@Composable
+private fun SuggestedRow(
+    suggestion: FieldSuggestion,
+    index: Int,
+    count: Int,
+    onAdd: (nodeId: String, input: String, name: String) -> Unit
+) {
+    val label = fieldNameLabel(suggestion.input)
+    SegmentedListItem(
+        onClick = { onAdd(suggestion.nodeId, suggestion.input, label) },
+        shapes = groupShapes(index, count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        supportingContent = { Text(stringResource(R.string.label_value_changed, suggestion.value)) },
+        leadingContent = { Icon(Icons.Rounded.RadioButtonUnchecked, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        trailingContent = {
+            Switch(
+                checked = false,
+                onCheckedChange = { on -> if (on) onAdd(suggestion.nodeId, suggestion.input, label) },
+                modifier = Modifier.semantics { contentDescription = label }
+            )
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(label)
+    }
+}
+
+/** A value a node controls: its name, the node, and a switch that takes it over (making it adjustable here). */
+@Composable
+private fun LinkedRow(
+    field: FieldMappingState,
+    index: Int,
+    count: Int,
+    onMapCandidate: (String, Int) -> Unit
+) {
+    val candidateIndex = field.candidates.indexOfFirst { it.requiresTakeover }
+    val source = field.candidates.getOrNull(candidateIndex)?.linkedFrom?.nodeName.orEmpty()
+    SegmentedListItem(
+        onClick = { onMapCandidate(field.field.fieldKey, candidateIndex) },
+        shapes = groupShapes(index, count),
+        colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        supportingContent = { Text(stringResource(R.string.label_taken_over_from, source)) },
+        leadingContent = { Icon(Icons.Rounded.RadioButtonUnchecked, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+        trailingContent = {
+            Switch(
+                checked = false,
+                onCheckedChange = { on -> if (on) onMapCandidate(field.field.fieldKey, candidateIndex) },
+                modifier = Modifier.semantics { contentDescription = source }
+            )
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(field.field.displayName, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

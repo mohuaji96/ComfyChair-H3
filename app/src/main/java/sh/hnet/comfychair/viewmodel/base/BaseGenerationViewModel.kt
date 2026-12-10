@@ -346,6 +346,13 @@ abstract class BaseGenerationViewModel<UiState> : ViewModel() {
         updateParams(save = error == null) { it.copy(height = height, heightError = error) }
     }
 
+    /** 尺寸弹窗的对齐倍数：只管软件算出来的边与手输打完后的对齐，不是要发给服务器的值。 */
+    fun onSizeStepChange(step: Int) =
+        updateParams { it.copy(sizeStep = if (step >= 1) step else it.sizeStep) }
+
+    /** 点比例时保住哪一边：宽为准还是高为准。 */
+    fun onSizeKeepWidthChange(keepWidth: Boolean) = updateParams { it.copy(sizeKeepWidth = keepWidth) }
+
     fun onMegapixelsChange(megapixels: String) {
         val error = ValidationUtils.validateMegapixels(megapixels, applicationContext)
         updateParams(save = error == null) { it.copy(megapixels = megapixels, megapixelsError = error) }

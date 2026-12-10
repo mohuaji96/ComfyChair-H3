@@ -186,10 +186,10 @@ fun ChoiceMenu(
                         DropdownMenuItem(
                             text = {
                                 if (note.isNullOrBlank()) {
-                                    Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(optionLabel(node.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 } else {
                                     Column {
-                                        Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(optionLabel(node.name), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
                                             note,
                                             style = MaterialTheme.typography.labelSmall,

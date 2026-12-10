@@ -10,6 +10,8 @@ data class StoryState(
     val picks: Map<String, StoryPick>,
     val detail: Boolean,
     val dialogue: Boolean,
+    /** 尾部交代：男方第一人称视角。老存档没有这一项，按关处理。 */
+    val pov: Boolean = false,
     /** 整段锁住的段名（人物/男主/场景与穿着/过程/其它）。 */
     val lockedSections: Set<String> = emptySet()
 )
@@ -48,6 +50,7 @@ class StoryStateStore(context: Context, profile: ContentProfile) {
                 picks = upgrade(picks),
                 detail = root.optBoolean("detail", true),
                 dialogue = root.optBoolean("dialogue", false),
+                pov = root.optBoolean("pov", false),
                 lockedSections = buildSet {
                     for (i in 0 until (locked?.length() ?: 0)) {
                         locked.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
@@ -117,6 +120,7 @@ class StoryStateStore(context: Context, profile: ContentProfile) {
         val root = JSONObject().apply {
             put("detail", state.detail)
             put("dialogue", state.dialogue)
+            put("pov", state.pov)
             put("picks", picks)
             put("locked_sections", org.json.JSONArray(state.lockedSections.toList()))
         }

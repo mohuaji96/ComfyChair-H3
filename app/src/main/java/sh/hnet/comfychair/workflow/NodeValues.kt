@@ -33,11 +33,37 @@ fun nodeValuesEqual(a: Any?, b: Any?, type: String): Boolean {
     }
 }
 
+/**
+ * A node input's definition, including a dynamic combo's own inputs: the server names those "combo.input", under the
+ * option they belong to rather than as an input of the node (an upscaler's "resize_type.scale").
+ */
+fun inputDefinitionOf(node: WorkflowNode, nodeDefinition: NodeTypeDefinition?, name: String): InputDefinition? {
+    val inputs = nodeDefinition?.inputs ?: return null
+    inputs.find { it.name == name }?.let { return it }
+    val parent = name.substringBeforeLast('.', "")
+    val child = name.substringAfterLast('.', "")
+    if (parent.isEmpty() || child.isEmpty() || child == name) return null
+    val combo = inputs.find { it.name == parent } ?: return null
+    val chosen = (node.inputs[parent] as? InputValue.Literal)?.value?.toString()
+    val children = combo.dynamicOptions?.get(chosen) ?: combo.dynamicOptions?.values?.flatten()
+    return children?.find { it.name == child }
+}
+
 /** Inputs the user can change here: literal values that the app doesn't fill in and that aren't connections. */
 fun editableInputNames(node: WorkflowNode, nodeDefinition: NodeTypeDefinition?): List<String> {
     val definitions = nodeDefinition?.inputs?.filter { !it.forceInput && it.type in EDITABLE_TYPES }
     val names = definitions?.takeIf { it.isNotEmpty() }?.map { it.name } ?: node.inputs.keys.toList()
-    return names.filter { name ->
+    // A dynamic combo's own inputs ("combo.input"), which the chosen option adds and the node holds next to the
+    // combo: an upscaler's multiplier is one, and the definition lists it under the combo, not as an input of its own
+    val dynamic = nodeDefinition?.inputs.orEmpty()
+        .filter { it.type == DYNAMIC_COMBO_TYPE }
+        .flatMap { combo ->
+            val chosen = (node.inputs[combo.name] as? InputValue.Literal)?.value?.toString()
+            combo.dynamicOptions?.get(chosen).orEmpty()
+                .filter { !it.forceInput && it.type in EDITABLE_TYPES }
+                .map { "${combo.name}.${it.name}" }
+        }
+    return (names + dynamic).filter { name ->
         when (val value = node.inputs[name]) {
             is InputValue.Connection -> false
             is InputValue.Literal -> !TemplateKeyRegistry.isAppManagedValue(value.value)
@@ -57,7 +83,7 @@ fun appManagedInputs(node: WorkflowNode): List<Pair<String, String>> =
 fun changedInputNames(node: WorkflowNode, nodeDefinition: NodeTypeDefinition?, edits: Map<String, Any>?): Set<String> {
     if (edits.isNullOrEmpty()) return emptySet()
     return edits.filter { (name, edit) ->
-        val definition = nodeDefinition?.inputs?.find { it.name == name }
+        val definition = inputDefinitionOf(node, nodeDefinition, name)
         val original = workflowValueOf(node, definition, name)
         val type = definition?.type ?: when (original) {
             is Int, is Long -> "INT"

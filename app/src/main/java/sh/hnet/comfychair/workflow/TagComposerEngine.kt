@@ -1292,7 +1292,14 @@ class TagComposerEngine(
             used += GRADE
             blocks += listOf(styleLine)
         }
-        blocks += SECTION_HEAD.filter { it != MOOD && it != GRADE }.mapNotNull { take(it) }
+        // 第一人称的取景不是一个词而是一句话：词只是名词，模型会当标签忽略掉，机位由它自己补。
+        // 没有男方时这一格整类不成立，词也要从取景文字里剔掉，免得留下一句无主的镜头。
+        val povWord = POV_WORDS.firstOrNull { it in byCategory[CAMERA].orEmpty() }
+            ?.takeIf { malePresent }
+        blocks += SECTION_HEAD.filter { it != MOOD && it != GRADE }.mapNotNull { id ->
+            val text = take(id) ?: return@mapNotNull null
+            if (id == CAMERA) cameraClause(text, povWord, byCategory[PENIS]) else text
+        }
         // 乳房 / 腰腹 / 臀部 / 腿 are four ways of saying the same thing, so only three may
         // speak. Choosing which one to drop has to happen after knowing what is actually there:
         // counting every member first spent the whole budget on the three absent ones and threw
@@ -1394,13 +1401,12 @@ class TagComposerEngine(
 
         val act = mutableListOf<String>()
         SECTION_ACT_PRE.forEach { take(it)?.let(act::add) }
-        // 这两格由 maleSentence 自己渲染。不先 take 掉的话，下面的 rest 兜底会把它们
+        // 这一格由 maleSentence 自己渲染。不先 take 掉的话，下面的 rest 兜底会把它
         // 再拼一遍到她的段落里，同一个词就出现两次。
-        take(MALE_FACE)
         take(MALE_FEATURE)
         // 男方单独成句：混在她的动作串里，逗号会把「她」和「他」连成一个人。
         // 位置仍在主戏之前——放在动词后面，模型会把他随手摆在任意位置。
-        val maleText = maleSentence(byCategory, picks)
+        val maleText = maleSentence(byCategory, picks, povWord)
         val mainAct = mutableListOf<String>()
         SECTION_ACT_MAIN.forEach { take(it)?.let(mainAct::add) }
         blocks += act
@@ -1585,7 +1591,37 @@ class TagComposerEngine(
         return if (nounLed.any { phrase.startsWith(it) }) "她的$phrase" else "她$phrase"
     }
 
-    private fun maleSentence(byCategory: Map<String, String>, picks: Map<String, TagPick>): String? {
+    /**
+     * 第一人称的取景段。
+     *
+     * 词条本身只是名词（第一人称视角），模型把它当标签，机位照样由它自己补一个正常角度。
+     * 实测有效的写法是把镜头位置和画框边界都写成描述，并且留在原位置——取景在整段最前，
+     * 排在三十几个外貌描述之后等于没写。
+     *
+     * 画框那一句是替代男方整段的：第一人称里他这个人不在画面中，只有贴着镜头的一截入画。
+     */
+    private fun cameraClause(text: String, povWord: String?, organ: String?): String {
+        if (povWord == null) {
+            // 画面里没有男人，这一格不成立：词剔掉，其余取景词照旧。
+            return POV_WORDS.fold(text) { acc, word -> acc.replace("$word，", "").replace(word, "") }
+                .trim('，')
+        }
+        val look = if (povWord == POV_LOOK_DOWN) {
+            "镜头就是他的眼睛，镜头齐他的眼睛高度，向下俯看"
+        } else {
+            "镜头就是他的眼睛，镜头齐他的眼睛高度，从他的视线看出去"
+        }
+        // 收在句号上：这一句替代了男方整段，后面跟的还是取景的其余词（广角、场地），
+        // 用逗号连下去会读成两回事。
+        val edge = if (organ.isNullOrEmpty()) {
+            "画面下缘只露出他自己的一小段身体和他的器官。"
+        } else {
+            "画面下缘只露出他自己的一小段身体和$organ。"
+        }
+        return text.replace(povWord, "$povWord，$look。$edge")
+    }
+
+    private fun maleSentence(byCategory: Map<String, String>, picks: Map<String, TagPick>, pov: String? = null): String? {
         val people = byCategory[PEOPLE].orEmpty()
         if (!people.contains("男")) return null
 
@@ -1601,6 +1637,14 @@ class TagComposerEngine(
         val outfit = male["outfit"].orEmpty()
         val state = male["state"].orEmpty()
         val organ = byCategory[PENIS]
+
+        // 第一人称：他这个人不在画面中，只有贴着镜头那一截小臂可能入画。
+        // 方位、手部动作、他的脸都不再写——那三样写出来就是把第三人称的他塞进第一人称的画面。
+        // 他的器官不走这里，已经并进取景那一段的画框声明里。
+        if (pov != null) {
+            val arm = feature.split("，").filter { it.contains("臂") || it.contains("手") }
+            return if (arm.isEmpty()) null else "画面下缘能看见${arm.joinToString("，")}。"
+        }
 
         // His hands were the one thing the library never described, so the model invented
         // them. Both slots are worded as verb-first fragments (揉着她的乳房), which is what
@@ -1668,14 +1712,8 @@ class TagComposerEngine(
             "私处特写", "下半身特写", "下半身在画外", "只拍到腰腹以下",
             "从腿间仰拍", "从裙摆下方的视角", "脚部特写", "臀部特写"
         ).any { shot.contains(it) }
-        // 他的脸 is a category the user can pick, lock or switch off. Only when it is off does the
-        // framing decide, so the default output stays exactly what it was.
-        val facePick = byCategory[MALE_FACE].orEmpty()
-        val face = when {
-            facePick.isNotEmpty() -> "$facePick。"
-            faceOff -> "他的脸不在画面中。"
-            else -> ""
-        }
+        // 他的脸 only the framing decides: the words that let the user declare it by hand are gone.
+        val face = if (faceOff) "他的脸不在画面中。" else ""
         // Where he stands, then what he is doing with his hands, then what shows of him.
         return "$who。他$stage$handPart$organPart。$face"
     }
@@ -2981,9 +3019,6 @@ class TagComposerEngine(
         private const val FLUIDS = "fluids"
         private const val CAMERA = "camera"
 
-        /** 他的脸 — optional category; when off, the framing decides as before. */
-        private const val MALE_FACE = "maleFace"
-
         /** 日常档的男方外貌单独成一个分类，成人档并进 maleBody.feature，两档都要取到。 */
         private const val MALE_FEATURE = "maleFeature"
 
@@ -3041,6 +3076,17 @@ class TagComposerEngine(
 
         /** Categories that only describe where the lens is, not what is in it. */
         private val FRAMING = setOf(CAMERA)
+
+        /**
+         * 男方第一人称的两个机位词：镜头就是他的眼睛，他本人不入画。
+         *
+         * 只有这两个词会把取景改写成一句话（见 cameraClause），也只有它们在词库里被
+         * maleOnly 挡住——女方视角不在这一套里。
+         */
+        private val POV_WORDS = listOf("第一人称视角", "第一人称低头俯视")
+
+        /** 低头俯视那一档：镜头仍在他的眼睛，只是朝下压。 */
+        private const val POV_LOOK_DOWN = "第一人称低头俯视"
 
         /**
          * Negations get their 穿/戴 verb, everything else starting with 无 is an adjective.
@@ -3181,7 +3227,7 @@ private val PROMPT_TIERS: List<List<String>> = listOf(
     // 反过来的话，她的表情和视线会接在男方那句后面，读起来全成了他在做。
     listOf(
         "pose", "headPose", "handAction", "expression", "gazeDir",
-        "maleFace", "maleBody", "maleHand", "penis", "sexAct", "partnerAct",
+        "maleBody", "maleHand", "penis", "sexAct", "partnerAct",
     ),
 )
 

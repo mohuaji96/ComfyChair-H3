@@ -98,6 +98,10 @@ interface CommonGenerationState {
     val modelsLoaded: Boolean
     val width: String
     val height: String
+    /** 尺寸对齐的倍数（8/16/32/64）：算出来的边落在它上面。按工作流各记各的。 */
+    val sizeStep: Int
+    /** 点比例时保住哪一边：宽为准还是高为准。也按工作流记住。 */
+    val sizeKeepWidth: Boolean
     val megapixels: String
     val length: String
     val fps: String

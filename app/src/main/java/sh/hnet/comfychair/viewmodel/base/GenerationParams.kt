@@ -73,6 +73,9 @@ data class GenerationParams(
     // Parameters
     override val width: String = "1024",
     override val height: String = "1024",
+    // 对齐倍数与点比例时保住的边：都是按工作流记的偏好，不是这个工作流要送出去的值
+    override val sizeStep: Int = 8,
+    override val sizeKeepWidth: Boolean = true,
     override val megapixels: String = "1.0",
     override val length: String = "33",
     override val fps: String = "16",
@@ -240,6 +243,9 @@ data class GenerationParams(
             filteredUpscaleMethods = options("upscale_method"),
             width = saved?.width?.toString() ?: defaults?.width?.toString() ?: fallback.width,
             height = saved?.height?.toString() ?: defaults?.height?.toString() ?: fallback.height,
+            // 这个工作流上次挑的倍数与基准边；没存过就用默认（8、宽度为准）
+            sizeStep = saved?.sizeStep?.takeIf { it > 0 } ?: fallback.sizeStep,
+            sizeKeepWidth = saved?.sizeKeepWidth ?: fallback.sizeKeepWidth,
             megapixels = saved?.megapixels?.toString() ?: defaults?.megapixels?.toString() ?: fallback.megapixels,
             length = saved?.length?.toString() ?: defaults?.length?.toString() ?: fallback.length,
             fps = saved?.frameRate?.toString() ?: defaults?.frameRate?.toString() ?: fallback.fps,
@@ -277,6 +283,8 @@ data class GenerationParams(
     fun toWorkflowValues(existing: WorkflowValues?): WorkflowValues = WorkflowValues(
         width = width.toIntOrNull(),
         height = height.toIntOrNull(),
+        sizeStep = sizeStep,
+        sizeKeepWidth = sizeKeepWidth,
         megapixels = megapixels.toFloatOrNull(),
         length = length.toIntOrNull(),
         frameRate = fps.toIntOrNull(),

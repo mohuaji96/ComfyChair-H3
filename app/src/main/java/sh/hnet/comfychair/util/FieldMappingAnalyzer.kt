@@ -5,11 +5,13 @@ import org.json.JSONObject
 import sh.hnet.comfychair.WorkflowType
 import sh.hnet.comfychair.workflow.FieldCandidate
 import sh.hnet.comfychair.workflow.FieldDisplayRegistry
+import sh.hnet.comfychair.workflow.FieldLink
 import sh.hnet.comfychair.workflow.FieldMappingState
 import sh.hnet.comfychair.workflow.InputValue
 import sh.hnet.comfychair.workflow.NodeTypeRegistry
 import sh.hnet.comfychair.workflow.SubgraphLevels
 import sh.hnet.comfychair.workflow.Subgraphs
+import sh.hnet.comfychair.workflow.TakeoverValues
 import sh.hnet.comfychair.workflow.TemplateKeyRegistry
 import sh.hnet.comfychair.workflow.WorkflowGraph
 import sh.hnet.comfychair.workflow.WorkflowMappingState
@@ -174,15 +176,28 @@ object FieldMappingAnalyzer {
             node.inputs.forEach { (inputName, inputValue) ->
                 // A free socket holds no value: no field's
                 if (inputValue !is InputValue.UnconnectedSlot && TemplateKeyRegistry.doesInputKeyMatchField(fieldKey, inputName)) {
-                    // A value linked from another node isn't the field's: mapping it would replace the link (e.g. a
-                    // width from a resolution node). A primitive node holding it is offered instead.
+                    // A value linked from another node: a primitive node holding it is offered first, then a node
+                    // passing a list on, and finally the link itself for a number the app fills — taking it over
+                    // replaces that one link with the field's value, which is how a size node's width becomes
+                    // adjustable at all. Text, models and option lists are never taken over.
+                    var linkedFrom: FieldLink? = null
                     val (target, targetKey) = when (inputValue) {
-                        is InputValue.Connection -> primitiveSource(nodesById[inputValue.sourceNodeId])
-                            ?: listSource(nodesById[inputValue.sourceNodeId], inputValue.outputIndex, nodeTypeRegistry)
-                            ?: return@forEach
+                        is InputValue.Connection -> {
+                            val source = nodesById[inputValue.sourceNodeId]
+                            primitiveSource(source)
+                                ?: listSource(source, inputValue.outputIndex, nodeTypeRegistry)
+                                ?: if (TakeoverValues.isTakeoverField(fieldKey) && source != null) {
+                                    linkedFrom = FieldLink(source.id, inputValue.outputIndex, source.title)
+                                    node to inputName
+                                } else {
+                                    return@forEach
+                                }
+                        }
                         else -> node to inputName
                     }
-                    val currentValue = (target.inputs[targetKey] as? InputValue.Literal)?.value
+                    val currentValue = linkedFrom?.let { linked ->
+                        TakeoverValues.deriveFrom(nodesById[linked.nodeId] ?: target, fieldKey)
+                    } ?: (target.inputs[targetKey] as? InputValue.Literal)?.value
 
                     if (TemplateKeyRegistry.doesValueMatchPlaceholder(fieldKey, currentValue) &&
                         directCandidates.none { it.nodeId == target.id && it.inputKey == targetKey }
@@ -193,7 +208,8 @@ object FieldMappingAnalyzer {
                                 nodeName = target.title,
                                 classType = target.classType,
                                 inputKey = targetKey,
-                                currentValue = currentValue
+                                currentValue = currentValue,
+                                linkedFrom = linkedFrom
                             )
                         )
                     }

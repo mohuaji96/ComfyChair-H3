@@ -952,6 +952,7 @@ fun WorkflowEditorScreen(
                 pick = uiState.fieldPick,
                 pickFieldName = uiState.fieldPick?.fieldId?.let { id -> uiState.graph?.customFields?.find { it.id == id }?.name },
                 onCancelPick = viewModel::cancelFieldPick,
+                onClearField = { viewModel.clearFieldMapping(it) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -976,7 +977,13 @@ fun WorkflowEditorScreen(
                     onAddField = {
                         showAllFields = false
                         viewModel.startFieldPick(null)
-                    }
+                    },
+                    onMapCandidate = { key, index -> viewModel.updateFieldMapping(key, index) },
+                    // Counted from the graph as it stands: a value the app could offer as a field
+                    suggestions = remember(uiState.graph, uiState.nodeDefinitions, uiState.mappingState) {
+                        viewModel.fieldSuggestions()
+                    },
+                    onAddSuggestedField = { nodeId, input, name -> viewModel.createCustomField(nodeId, input, name) }
                 )
             }
         }

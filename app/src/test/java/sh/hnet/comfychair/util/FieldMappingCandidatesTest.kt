@@ -1,10 +1,13 @@
 package sh.hnet.comfychair.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import sh.hnet.comfychair.workflow.InputValue
 import sh.hnet.comfychair.workflow.NodeCategory
 import sh.hnet.comfychair.workflow.NodeTypeRegistry
+import sh.hnet.comfychair.workflow.TakeoverValues
 import sh.hnet.comfychair.workflow.WorkflowGraph
 import sh.hnet.comfychair.workflow.WorkflowNode
 
@@ -23,15 +26,77 @@ class FieldMappingCandidatesTest {
     ).map { it.nodeId to it.inputKey }
 
     @Test
-    fun valueLinkedFromAnotherNodeIsNoCandidate() {
+    fun valueLinkedFromANodeWithNoNumberIsOfferedToTakeOver() {
         val resolution = node("49", "ResolutionSelector", "megapixels" to InputValue.Literal(1))
         val latent = node(
             "5", "EmptyLatentImage",
             "width" to InputValue.Connection("49", 0),
             "height" to InputValue.Literal(1024)
         )
-        assertEquals(emptyList<Pair<String, String>>(), candidates("width", resolution, latent))
+        // The link is offered (choosing it takes that one link over), but the source holds no number to start from
+        val taken = FieldMappingAnalyzer.findCandidatesForField(
+            "width",
+            WorkflowGraph(name = "", description = "", nodes = listOf(resolution, latent), edges = emptyList(), templateVariables = emptySet()),
+            emptyMap(),
+            NodeTypeRegistry()
+        ).single()
+        assertEquals("5" to "width", taken.nodeId to taken.inputKey)
+        assertEquals("49", taken.linkedFrom?.nodeId)
+        assertEquals(null, taken.currentValue)
         assertEquals(listOf("5" to "height"), candidates("height", resolution, latent))
+    }
+
+    @Test
+    fun onlyNumbersAreTakenOver() {
+        // Text, models and option lists belong to the graph: breaking their link would leave them empty
+        assertTrue(TakeoverValues.isTakeoverField("width"))
+        assertTrue(TakeoverValues.isTakeoverField("seed"))
+        assertFalse(TakeoverValues.isTakeoverField("positive_text"))
+        assertFalse(TakeoverValues.isTakeoverField("ckpt_name"))
+        assertFalse(TakeoverValues.isTakeoverField("sampler_name"))
+    }
+
+    @Test
+    fun aSizeNodesRatioGivesTheTakenValuesStart() {
+        val size = node(
+            "76", "GoohaiRatioAndResolution",
+            "比例" to InputValue.Literal("9:16"),
+            "模式" to InputValue.Literal("固定短边"),
+            "固定边像素" to InputValue.Literal(555),
+            "长边最小" to InputValue.Literal(512),
+            "长边最大" to InputValue.Literal(2048),
+            "倍数取整" to InputValue.Literal(16)
+        )
+        val latent = node(
+            "68", "EmptySD3LatentImage",
+            "width" to InputValue.Connection("76", 1),
+            "height" to InputValue.Connection("76", 2)
+        )
+        assertEquals(listOf("68" to "width"), candidates("width", size, latent))
+        assertEquals(listOf("68" to "height"), candidates("height", size, latent))
+        assertEquals(544, TakeoverValues.deriveFrom(size, "width"))
+        assertEquals(976, TakeoverValues.deriveFrom(size, "height"))
+    }
+
+    @Test
+    fun aSeedNodeGivesTheTakenSeedsStart() {
+        val seeds = node(
+            "75", "AdvancedSeedGenerator",
+            "mode" to InputValue.Literal("random"),
+            "seed" to InputValue.Literal(130810137258124L)
+        )
+        val sampler = node("73", "KSamplerAdvanced", "noise_seed" to InputValue.Connection("75", 0))
+        // The seed node's own seed comes first (a value standing on its own); the sampler's linked one is the takeover
+        assertEquals(listOf("75" to "seed", "73" to "noise_seed"), candidates("seed", seeds, sampler))
+        val taken = FieldMappingAnalyzer.findCandidatesForField(
+            "seed",
+            WorkflowGraph(name = "", description = "", nodes = listOf(seeds, sampler), edges = emptyList(), templateVariables = emptySet()),
+            emptyMap(),
+            NodeTypeRegistry()
+        ).single { it.requiresTakeover }
+        assertEquals("75", taken.linkedFrom?.nodeId)
+        assertEquals(130810137258124L, taken.currentValue)
+        assertEquals(130810137258124L, TakeoverValues.deriveFrom(seeds, "seed"))
     }
 
     @Test

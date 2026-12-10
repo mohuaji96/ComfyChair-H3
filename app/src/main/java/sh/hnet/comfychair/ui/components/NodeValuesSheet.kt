@@ -78,6 +78,7 @@ import sh.hnet.comfychair.ui.components.settings.groupShapes
 import sh.hnet.comfychair.ui.components.shared.ChoiceMenu
 import sh.hnet.comfychair.ui.components.shared.ExpandableTooltip
 import sh.hnet.comfychair.ui.components.shared.NumericStepperField
+import sh.hnet.comfychair.ui.components.shared.optionLabel
 import sh.hnet.comfychair.ui.components.shared.TooltipLabel
 import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.util.Obfuscator
@@ -90,6 +91,7 @@ import sh.hnet.comfychair.workflow.WorkflowNode
 import sh.hnet.comfychair.workflow.appManagedInputs
 import sh.hnet.comfychair.workflow.changedInputNames
 import sh.hnet.comfychair.workflow.editableInputNames
+import sh.hnet.comfychair.workflow.inputDefinitionOf
 import sh.hnet.comfychair.workflow.nodeValuesEqual
 import sh.hnet.comfychair.workflow.workflowValueOf
 
@@ -133,7 +135,7 @@ fun NodeValuesSheetContent(
     val editableInputs = remember(node, nodeDefinition, currentEdits, subgraph) {
         // An instance's values shown from inside first, in its order (spec §19.6)
         editableInputNames(node, nodeDefinition).sortedBy { if (subgraph != null && Subgraphs.isPromotedKey(it)) 0 else 1 }.map { name ->
-            val definition = nodeDefinition?.inputs?.find { it.name == name }
+            val definition = inputDefinitionOf(node, nodeDefinition, name)
             val original = workflowValueOf(node, definition, name)
             EditableInput(name, definition, currentEdits[name] ?: original, original, subgraph?.labels?.get(name) ?: Subgraphs.displayName(name))
         }
@@ -453,7 +455,7 @@ private fun EnumEditor(
             modifier = Modifier.onSizeChanged { fieldWidth = with(density) { it.width.toDp() } }
         ) {
             OutlinedTextField(
-                value = value,
+                value = optionLabel(value),
                 onValueChange = {},
                 readOnly = true,
                 singleLine = true,

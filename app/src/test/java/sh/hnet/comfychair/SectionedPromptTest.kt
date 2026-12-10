@@ -65,7 +65,10 @@ class SectionedPromptTest {
                 // clause rather than every mention, and keep the bare 男人 from doubling up.
                 val clause = Regex("他是一名[^。]*男性|画面里有一名男性").findAll(text).count()
                 val bare = Regex("男人").findAll(text).count()
-                assertTrue("$people stated him $clause + $bare times: $text", clause == 1 && bare <= 1)
+                // 第一人称取景：他整段让位，只由机位句交代镜头的眼睛是他的，画框里留一截。
+                val pov = text.contains("镜头就是他的眼睛")
+                val ok = if (pov) clause == 0 && bare == 0 else clause == 1 && bare <= 1
+                assertTrue("$people stated him $clause + $bare times: $text", ok)
             }
         }
     }

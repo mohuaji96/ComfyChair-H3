@@ -77,12 +77,18 @@ class ChangelogTest {
     fun `this version's changelog exists and names this version`() {
         val file = File("../metadata/en-US/changelogs/${BuildConfig.VERSION_CODE}.txt")
         assertTrue("missing ${file.path}", file.isFile)
-        val changelog = Changelog.parse(file.readText())
+        val text = file.readText()
+        val changelog = Changelog.parse(text)
         assertEquals(BuildConfig.VERSION_NAME.removePrefix("v"), changelog.version)
         // 500 是 F-Droid 商店列表的展示上限，不是本项目更新说明的上限：这个包走 GitHub 与
-        // 共享盘分发，App 内的更新说明也按全文显示。卡着它只会逼着把变化删掉，于是这一条只
-        // 守一个宽松的上界——防的是整段复制粘贴造成的重复。
-        assertTrue("更新说明疑似重复，长度 ${file.readText().length}", file.readText().length <= 2000)
+        // 共享盘分发，App 内的更新说明也按全文显示，卡着它只会逼着把变化删掉。
+        //
+        // 这一条真正要防的是「整段复制粘贴造成的重复」，所以按重复行查，而不是拿总字数当代理：
+        // 一个版本攒下几段真变化时，总字数只会一直涨，而重复行一条都不该有。总长仍留一个宽松
+        // 上界，为的是一整段被贴两遍那种情况。
+        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        assertEquals("更新说明里有重复行", lines.size, lines.distinct().size)
+        assertTrue("更新说明疑似重复，长度 ${text.length}", text.length <= 4000)
         assertTrue(changelog.itemCount > 0)
     }
 }

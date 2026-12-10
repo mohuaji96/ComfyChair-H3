@@ -66,6 +66,7 @@ import sh.hnet.comfychair.workflow.WorkflowParser
 import sh.hnet.comfychair.workflow.WorkflowSerializer
 import sh.hnet.comfychair.workflow.changedInputNames
 import sh.hnet.comfychair.workflow.getEffectiveDefault
+import sh.hnet.comfychair.workflow.inputDefinitionOf
 import sh.hnet.comfychair.workflow.nodeCategoryOf
 import sh.hnet.comfychair.workflow.sortInputsForLayout
 import sh.hnet.comfychair.workflow.workflowValueOf
@@ -2770,9 +2771,47 @@ class WorkflowEditorViewModel : ViewModel() {
 
     /** A value's field type from its node's definition (a list by its options), null for an input that isn't a value. */
     fun fieldValueTypeOf(nodeId: String, input: String): FieldValueType? {
-        val node = mutableGraph?.nodes?.find { it.id == nodeId } ?: return null
-        val definition = _uiState.value.nodeDefinitions[node.classType]?.inputs?.find { it.name == input } ?: return null
+        val definition = definitionOf(nodeId, input) ?: return null
         return FieldValueType.of(definition.type, definition.options)
+    }
+
+    /**
+     * The definition of a node's input, including a dynamic combo's own inputs: the server names those "combo.input"
+     * once the option they belong to is chosen (a super-resolution node's "resize_type.scale"), so they are looked up
+     * under the combo they follow, among the chosen option's inputs.
+     */
+    fun definitionOf(nodeId: String, input: String): InputDefinition? {
+        val node = mutableGraph?.nodes?.find { it.id == nodeId } ?: return null
+        return inputDefinitionOf(node, _uiState.value.nodeDefinitions[node.classType], input)
+    }
+
+    /**
+     * Values a workflow could offer as fields, for a node the app doesn't know: each one's own number, switch or short
+     * choice list (never a model, a file, a prompt or a long list), not already a field's, so the import can list them
+     * as things to add. A dynamic combo itself is left out — its own inputs are the ones worth having.
+     */
+    fun fieldSuggestions(): List<FieldSuggestion> {
+        val graph = mutableGraph ?: return emptyList()
+        val mapped = _uiState.value.mappingState?.fieldMappings.orEmpty().mapNotNull { it.selectedCandidate }
+            .map { it.nodeId to it.inputKey }.toSet()
+        return graph.nodes.flatMap { node ->
+            val inputs = _uiState.value.nodeDefinitions[node.classType]?.inputs.orEmpty()
+            node.inputs.keys.sorted().mapNotNull { input ->
+                val definition = definitionOf(node.id, input) ?: return@mapNotNull null
+                when {
+                    definition.dynamicOptions != null -> return@mapNotNull null
+                    definition.forceInput || definition.socketless -> return@mapNotNull null
+                    definition.options != null && definition.options.size > MAX_SUGGESTED_OPTIONS -> return@mapNotNull null
+                    !literalIsOwnValue(node.id, input) -> return@mapNotNull null
+                    customFieldOf(node.id, input) != null -> return@mapNotNull null
+                    (node.id to input) in mapped -> return@mapNotNull null
+                }
+                val value = literalOf(node.id, input) ?: return@mapNotNull null
+                if (value !is Number && value !is Boolean && value !is String) return@mapNotNull null
+                if (value is String && value.length > MAX_SUGGESTED_TEXT) return@mapNotNull null
+                FieldSuggestion(nodeId = node.id, nodeName = node.title, input = input, value = value.toString())
+            }
+        }
     }
 
     /** Custom fields another value could join: the same type (lists: the same options), not the one it's in. */
@@ -2785,10 +2824,7 @@ class WorkflowEditorViewModel : ViewModel() {
         }
     }
 
-    private fun optionsOf(nodeId: String, input: String): List<String>? {
-        val node = mutableGraph?.nodes?.find { it.id == nodeId } ?: return null
-        return _uiState.value.nodeDefinitions[node.classType]?.inputs?.find { it.name == input }?.options
-    }
+    private fun optionsOf(nodeId: String, input: String): List<String>? = definitionOf(nodeId, input)?.options
 
     /**
      * Whether [name] is taken by another field of this workflow: a custom field other than [exceptFieldId], or a
@@ -4635,5 +4671,19 @@ class WorkflowEditorViewModel : ViewModel() {
 // A switch's output of matched type (COMFY_MATCHTYPE_V3)
 private const val MATCH_TYPE_PREFIX = "COMFY_MATCHTYPE"
 
+/** The longest choice list still worth offering as a field: longer ones are model, file and prompt lists. */
+private const val MAX_SUGGESTED_OPTIONS = 12
+
+/** The longest text still worth offering as a field: longer ones are prompts and file paths. */
+private const val MAX_SUGGESTED_TEXT = 60
+
 /** Input types that are values (widgets) in ComfyUI, apart from lists. */
 private val VALUE_INPUT_TYPES = setOf("INT", "FLOAT", "STRING", "BOOLEAN")
+
+/** A value a workflow could offer as a field: a node's own number, switch or short choice list, and what it holds now. */
+data class FieldSuggestion(
+    val nodeId: String,
+    val nodeName: String,
+    val input: String,
+    val value: String
+)
