@@ -9,6 +9,7 @@ import sh.hnet.comfychair.ComfyUIClient
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.burst.model.BurstAsset
+import sh.hnet.comfychair.burst.model.BurstAudio
 import sh.hnet.comfychair.burst.model.BurstChainPlan
 import sh.hnet.comfychair.burst.model.DeclarationState
 import sh.hnet.comfychair.burst.model.BurstProject
@@ -65,6 +66,58 @@ object BurstTaskCoordinator {
             deferred.await()
             serverName
         }
+
+    /**
+     * 这条音频在 [serverId] 那台服务器上的文件名；没传过就传一次。
+     *
+     * 音频走的还是同一个 `/upload/image`：ComfyUI 那个口收任何输入文件，靠扩展名和 MIME
+     * 判断怎么存。这里必须把 MIME 一起带上，不能沿用默认的 image/png —— 否则服务器那边
+     * 会把一条音频登记成一张图，音频加载节点按图片去解就整段失败。
+     */
+    suspend fun uploadAudioIfNeeded(
+        context: Context,
+        client: ComfyUIClient,
+        audio: BurstAudio,
+        serverId: String? = null
+    ): String? =
+        withContext(Dispatchers.IO) {
+            audio.serverFileNameOn(serverId)?.let { return@withContext it }
+            val file = File(audio.localUri)
+            if (!file.exists() || file.length() == 0L) return@withContext null
+            val bytes = file.readBytes()
+            // 扩展名沿用原文件；连扩展名都没有的，用 m4a —— H3 那边对这个容器最宽容。
+            val ext = file.extension.lowercase().ifBlank { "m4a" }
+            val uploadName = "burst_audio_${UUID.randomUUID().toString().take(8)}.${ext}"
+            var serverName: String? = null
+            val deferred = CompletableDeferred<Boolean>()
+            client.uploadImage(
+                bytes,
+                uploadName,
+                overwrite = false,
+                returnFullPath = true,
+                mimeType = audioMime(ext)
+            ) { ok, name, _, _ ->
+                if (ok && name != null) {
+                    serverName = name
+                    deferred.complete(true)
+                } else {
+                    deferred.complete(false)
+                }
+            }
+            deferred.await()
+            serverName
+        }
+
+    /** 按扩展名给一个音频 MIME；认不出的按 mp3 报，服务器那边主要看文件名。 */
+    private fun audioMime(ext: String): String = when (ext) {
+        "mp3" -> "audio/mpeg"
+        "wav" -> "audio/wav"
+        "m4a" -> "audio/mp4"
+        "aac" -> "audio/aac"
+        "flac" -> "audio/flac"
+        "ogg", "opus" -> "audio/ogg"
+        else -> "audio/mpeg"
+    }
 
     /**
      * @param chainId the id an earlier attempt used, when this is a retry. Reusing it is what
@@ -174,6 +227,58 @@ object BurstTaskCoordinator {
             runCatching { store.rememberServerNames(project.id, serverId, assetMap) }
         }
 
+        // 1.8 音频：这条链真正会用到的几条，先查漏、再查装不下，最后才上传。
+        // 音频有一处与图不同：图装不下整条提交会被拒，音频同理，报出来的是「哪一条被挤出去」。
+        val audioLimit = spec.audioSlots.size
+        val usedAudioIds = buildSet {
+            addAll(project.publicAudioIds)
+            project.segments.forEach { addAll(it.ownAudioIds) }
+        }
+        val knownAudios = project.audios.map { it.id }.toSet()
+        val orphanAudios = usedAudioIds - knownAudios
+        if (orphanAudios.isNotEmpty()) {
+            return@withContext Result.failure(
+                Exception(context.getString(R.string.h3_burst_err_orphan_audios, orphanAudios.size))
+            )
+        }
+        val audioNameOf = project.audios.associateBy({ it.id }, { it.fileName.ifBlank { it.id } })
+        val audioOverflow = project.segments.mapIndexedNotNull { idx, seg ->
+            val plan = BurstChainPlan.audioPlan(
+                segment = seg,
+                publicNames = project.publicAudioIds,
+                ownNames = seg.ownAudioIds,
+                limit = audioLimit
+            )
+            if (plan.fits) null
+            else context.getString(
+                R.string.h3_burst_err_audios_overflow_segment,
+                idx + 1,
+                plan.dropped.joinToString("、") { audioNameOf[it] ?: it },
+                audioLimit
+            )
+        }
+        if (audioOverflow.isNotEmpty()) {
+            return@withContext Result.failure(
+                Exception(context.getString(R.string.h3_burst_err_audios_overflow, audioOverflow.joinToString("\n")))
+            )
+        }
+
+        val audioMap = mutableMapOf<String, String>()
+        val failedAudios = mutableListOf<String>()
+        project.audios.filter { it.id in usedAudioIds }.forEach { audio ->
+            val serverName = uploadAudioIfNeeded(context, client, audio, serverId)
+            if (serverName != null) audioMap[audio.id] = serverName
+            else failedAudios.add(audio.fileName.ifBlank { audio.id })
+        }
+        if (failedAudios.isNotEmpty()) {
+            return@withContext Result.failure(
+                Exception(context.getString(R.string.h3_burst_err_audio_upload_failed, failedAudios.joinToString("、")))
+            )
+        }
+        projectStore?.let { store ->
+            runCatching { store.rememberAudioServerNames(project.id, serverId, audioMap) }
+        }
+
         // 2. 逐段渲染整图
         //
         // 采样预览和 H3 工作区用同一套判定：设置里关了就不带节点，开着就去问节点自己能不能用。
@@ -201,8 +306,17 @@ object BurstTaskCoordinator {
         val builtSegments = mutableListOf<H3RelayClient.Segment>()
         // 公共素材只按它在名单里的顺序排一次，每段复用同一份名字表。
         val publicNames = project.publicAssetIds.mapNotNull { assetMap[it] }
+        // 公共音频同理：顺序就是音频位顺序，第一路是 ref_audio_1。
+        val publicAudioNames = project.publicAudioIds.mapNotNull { audioMap[it] }
         project.segments.forEachIndexed { idx, seg ->
             val ownNames = seg.ownAssetIds.mapNotNull { assetMap[it] }
+            // 这一段挂哪几条音频；没给的位置由 H3Plan 自己断开，不会把工作流自带的那条捎进去。
+            val audioNames = BurstChainPlan.audioPlan(
+                segment = seg,
+                publicNames = publicAudioNames,
+                ownNames = seg.ownAudioIds.mapNotNull { audioMap[it] },
+                limit = audioLimit
+            ).names
             val manualTailName = seg.manualVideoUri?.let { assetMap[it] }
             val distinct = BurstChainPlan.referencePlan(
                 segment = seg,
@@ -249,6 +363,7 @@ object BurstTaskCoordinator {
                 seconds = seg.durationSeconds.toDouble(),
                 steps = project.defaultParams.steps,
                 references = distinct,
+                refAudios = audioNames,
                 extraLoras = mergedLoras,
                 extras = BurstChainPlan.typedExtras(spec, project.extras)
             )

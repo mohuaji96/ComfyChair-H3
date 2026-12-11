@@ -224,6 +224,58 @@ class BurstProjectStoreTest {
     }
 
     @Test
+    fun `reference audio survives a save and reload with its length and server name`() {
+        var project = store.createBlankProject("音频")
+        val (withAudio, audio) = store.addAudio(project, "/tmp/voice.m4a", "voice.m4a", 3.2)
+        project = withAudio
+        project = store.setPublicAudios(project, listOf(audio.id), 3)
+        val (withSeg, seg) = store.addSegment(project)
+        project = store.updateSegment(withSeg, seg.copy(usePublicAudios = false, ownAudioIds = listOf(audio.id)))
+        project = project.copy(
+            audios = project.audios.map { it.withServerFileName("srv1", "burst_audio_x.m4a") }
+        )
+        store.saveProject(project)
+
+        val reloaded = BurstProjectJson.parseProject(BurstProjectJson.serializeProject(project))
+        assertEquals(1, reloaded.audios.size)
+        assertEquals(listOf(audio.id), reloaded.publicAudioIds)
+        assertEquals(3.2, reloaded.audios[0].durationSeconds, 0.0001)
+        assertEquals("burst_audio_x.m4a", reloaded.audios[0].serverFileNameOn("srv1"))
+        assertEquals(listOf(audio.id), reloaded.segments[0].ownAudioIds)
+        // 段级开关必须一起回来：少了它，这一段会突然开始沿用公共音频。
+        assertFalse(reloaded.segments[0].usePublicAudios)
+    }
+
+    @Test
+    fun `deleting a recording clears it from the public row and every segment`() {
+        var project = store.createBlankProject("删音频")
+        val (withAudio, audio) = store.addAudio(project, "/tmp/a.m4a", "a.m4a", 2.0)
+        project = store.setPublicAudios(withAudio, listOf(audio.id), 3)
+        val (withSeg, seg) = store.addSegment(project)
+        project = store.updateSegment(withSeg, seg.copy(ownAudioIds = listOf(audio.id)))
+
+        val cleaned = store.removeAudio(project, audio.id)
+        assertTrue(cleaned.audios.isEmpty())
+        assertTrue(cleaned.publicAudioIds.isEmpty())
+        assertTrue(cleaned.segments[0].ownAudioIds.isEmpty())
+        // 分段本身不删：用户删的是一条录音，不是这一段的稿子。
+        assertEquals(1, cleaned.segments.size)
+    }
+
+    @Test
+    fun `copied project gets fresh audio ids so deleting one copy leaves the other intact`() {
+        var project = store.createBlankProject("音频副本")
+        val (withAudio, audio) = store.addAudio(project, "/tmp/a.m4a", "a.m4a", 2.0)
+        project = store.setPublicAudios(withAudio, listOf(audio.id), 3)
+
+        val copy = store.copyProject(project.id, "音频副本2")!!
+        assertNotEquals(audio.id, copy.audios[0].id)
+        assertEquals(listOf(copy.audios[0].id), copy.publicAudioIds)
+        // 文件不复制：同一个本地文件两处引用没问题，但 ID 必须各算各的。
+        assertEquals(audio.localUri, copy.audios[0].localUri)
+    }
+
+    @Test
     fun `declaration switch lives on the segment and defaults to off`() {
         val project = store.createBlankProject("尾帧声明开关")
         val (p1, seg) = store.addSegment(project)

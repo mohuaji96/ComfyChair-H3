@@ -131,6 +131,24 @@ class BurstProjectStore(private val rootDir: File) {
         saveProject(project.copy(assets = updated))
     }
 
+    /**
+     * 音频版的「这几条已经传过了」记录。
+     *
+     * 与图片分开一遍，因为两条链各有各的 id 表：混在一个方法里，一旦某条 id 两处都有，
+     * 就会把图片名写到音频头上。
+     */
+    fun rememberAudioServerNames(projectId: String, serverId: String?, names: Map<String, String>) = synchronized(lock) {
+        if (names.isEmpty() || serverId.isNullOrBlank()) return@synchronized
+        val project = loadProject(projectId) ?: return@synchronized
+        val updated = project.audios.map { audio ->
+            val serverName = names[audio.id] ?: return@map audio
+            if (audio.serverFileNameOn(serverId) == serverName) audio
+            else audio.withServerFileName(serverId, serverName)
+        }
+        if (updated == project.audios) return@synchronized
+        saveProject(project.copy(audios = updated))
+    }
+
     fun loadProject(id: String): BurstProject? = synchronized(lock) {
         val file = File(projectsDir, "$id.json")
         if (!file.exists()) return null
@@ -207,10 +225,19 @@ class BurstProjectStore(private val rootDir: File) {
 
         val newPublicIds = original.publicAssetIds.mapNotNull { assetIdMap[it] }
 
+        // 音频同样是深拷贝：文件不复制（同一个本地文件两处引用没关系），但 ID 必须换，
+        // 否则删掉其中一个项目的音频，另一个项目的引用会指向不存在的条目。
+        val audioIdMap = original.audios.associate { it.id to UUID.randomUUID().toString() }
+        val newAudios = original.audios.map { audio ->
+            audio.copy(id = audioIdMap[audio.id] ?: UUID.randomUUID().toString(), addedAt = now)
+        }
+        val newPublicAudioIds = original.publicAudioIds.mapNotNull { audioIdMap[it] }
+
         val newSegments = original.segments.map { seg ->
             seg.copy(
                 id = UUID.randomUUID().toString(),
                 ownAssetIds = seg.ownAssetIds.mapNotNull { assetIdMap[it] },
+                ownAudioIds = seg.ownAudioIds.mapNotNull { audioIdMap[it] },
                 referencedAssetIds = seg.referencedAssetIds.mapNotNull { assetIdMap[it] }.toSet(),
                 // 手动尾帧存的是素材 ID：跟着旧项目走的话，副本这一段永远找不到自己那张图。
                 manualVideoUri = seg.manualVideoUri?.let { assetIdMap[it] },
@@ -225,6 +252,8 @@ class BurstProjectStore(private val rootDir: File) {
             updatedAt = now,
             assets = newAssets,
             publicAssetIds = newPublicIds,
+            audios = newAudios,
+            publicAudioIds = newPublicAudioIds,
             // 封面同理：指向旧项目的素材 ID 就是个指向别人的号。
             coverAssetId = original.coverAssetId?.let { assetIdMap[it] },
             slots = emptyList(),
@@ -358,6 +387,101 @@ class BurstProjectStore(private val rootDir: File) {
         return updated
     }
 
+    // ---- 参考音频 ---------------------------------------------------------------
+
+    /**
+     * 加一条音频进项目素材库。
+     *
+     * [durationSeconds] 读不出来就传 0，界面只是少一个秒数，不拦提交：音频到底多长由服务器
+     * 那边解码时决定，这边记的只是给人看的一个数。
+     */
+    fun addAudio(
+        project: BurstProject,
+        localUri: String,
+        fileName: String,
+        durationSeconds: Double = 0.0
+    ): Pair<BurstProject, BurstAudio> {
+        val audio = BurstAudio(
+            id = UUID.randomUUID().toString(),
+            localUri = localUri,
+            fileName = fileName,
+            durationSeconds = durationSeconds,
+            addedAt = System.currentTimeMillis()
+        )
+        val updated = project.copy(audios = project.audios + audio)
+        saveProject(updated)
+        return updated to audio
+    }
+
+    /**
+     * 公共音频的名单就是顺序：下标 0 是第一路音频口。
+     *
+     * 与图片同理，只动名单不动文件：被截掉的音频仍在素材库里，脱离过的分段照旧能读。
+     */
+    fun setPublicAudios(project: BurstProject, audioIds: List<String>, capacity: Int): BurstProject {
+        val known = project.audios.map { it.id }.toSet()
+        val cleaned = audioIds.filter { it in known }.distinct().take(capacity.coerceAtLeast(0))
+        val updated = project.copy(publicAudioIds = cleaned)
+        saveProject(updated)
+        return updated
+    }
+
+    /** 从公共音频里去掉一条；分段仍可能引用它，所以文件不删。 */
+    fun detachPublicAudio(project: BurstProject, audioId: String): BurstProject {
+        val updated = project.copy(publicAudioIds = project.publicAudioIds - audioId)
+        saveProject(updated)
+        return updated
+    }
+
+    /** 换掉一条音频：ID 不变，引用它的分段跟着换。 */
+    fun replaceAudio(
+        project: BurstProject,
+        audioId: String,
+        newLocalUri: String,
+        newFileName: String,
+        durationSeconds: Double
+    ): BurstProject {
+        val updated = project.copy(
+            audios = project.audios.map { audio ->
+                if (audio.id == audioId) audio.copy(
+                    localUri = newLocalUri,
+                    fileName = newFileName,
+                    durationSeconds = durationSeconds,
+                    serverFileNames = emptyMap(),
+                    addedAt = System.currentTimeMillis()
+                ) else audio
+            }
+        )
+        saveProject(updated)
+        return updated
+    }
+
+    /** 这条音频被哪些公共位与分段引用。 */
+    fun checkAudioReferences(project: BurstProject, audioId: String): AssetReferences {
+        val positions = project.publicAudioIds.withIndex()
+            .filter { it.value == audioId }
+            .map { BurstSlot(slotIndex = it.index + 1, assetId = audioId) }
+        val refSegments = project.segments.filter {
+            it.ownAudioIds.contains(audioId) ||
+                (it.usePublicAudios && project.publicAudioIds.contains(audioId))
+        }
+        return AssetReferences(audioId, positions, refSegments)
+    }
+
+    /** 彻底删除一条音频：素材库、公共名单、各段自己的名单里一并去掉。 */
+    fun removeAudio(project: BurstProject, audioId: String): BurstProject {
+        val updated = project.copy(
+            audios = project.audios.filter { it.id != audioId },
+            publicAudioIds = project.publicAudioIds - audioId,
+            segments = project.segments.map { seg ->
+                if (seg.ownAudioIds.contains(audioId)) seg.copy(ownAudioIds = seg.ownAudioIds - audioId)
+                else seg
+            }
+        )
+        saveProject(updated)
+        return updated
+    }
+
     // ---- 视频分段管理 -----------------------------------------------------------
 
     /**
@@ -383,6 +507,10 @@ class BurstProjectStore(private val rootDir: File) {
                 // 新建段默认跟随公共素材；自己加的图不继承，跟着上一段走的只有时长、衔接与 LoRA。
                 usePublicAssets = true,
                 ownAssetIds = emptyList(),
+                // 音频同理：跟随公共音频，段级那条「换个人说话」不往下传，否则新段会莫名其妙
+                // 沿用上一段别人的声音。
+                usePublicAudios = true,
+                ownAudioIds = emptyList(),
                 loras = lastSeg.loras.map { it.copy(id = UUID.randomUUID().toString()) }
             )
         } else {

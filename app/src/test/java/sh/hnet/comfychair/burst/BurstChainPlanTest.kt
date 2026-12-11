@@ -304,6 +304,67 @@ class BurstChainPlanTest {
         assertNull(BurstChainPlan.declarationPicture(seg, 1, names))
     }
 
+    // ---- 参考音频 ---------------------------------------------------------------
+
+    @Test
+    fun publicAudioComesFirstAndSegmentAudioFollowsIt() {
+        val seg = BurstSegment(id = "s", prompt = "说话", usePublicAudios = true, ownAudioIds = listOf("a2"))
+        val plan = BurstChainPlan.audioPlan(
+            segment = seg,
+            publicNames = listOf("p1.m4a"),
+            ownNames = listOf("a2.wav"),
+            limit = 3
+        )
+        assertEquals(listOf("p1.m4a", "a2.wav"), plan.names)
+        assertTrue(plan.fits)
+    }
+
+    @Test
+    fun turningOffPublicAudioLeavesOnlyTheSegmentsOwn() {
+        // 「这一段换个人说话」：公共那条不再进名单，只留自己的。
+        val seg = BurstSegment(id = "s", usePublicAudios = false, ownAudioIds = listOf("a2"))
+        val plan = BurstChainPlan.audioPlan(
+            segment = seg,
+            publicNames = listOf("p1.m4a"),
+            ownNames = listOf("a2.wav"),
+            limit = 3
+        )
+        assertEquals(listOf("a2.wav"), plan.names)
+    }
+
+    @Test
+    fun theSameRecordingNeverTakesTwoAudioSlots() {
+        val seg = BurstSegment(id = "s", usePublicAudios = true, ownAudioIds = listOf("a1"))
+        val plan = BurstChainPlan.audioPlan(seg, listOf("same.m4a"), listOf("same.m4a"), 3)
+        assertEquals(listOf("same.m4a"), plan.names)
+    }
+
+    @Test
+    fun audioBeyondTheSlotsIsReportedByNameInsteadOfTrimmedSilently() {
+        // 音频口比图少得多，装不下是常事：必须说清是哪一条被挤出去。
+        val seg = BurstSegment(id = "s", usePublicAudios = true, ownAudioIds = listOf("a2", "a3"))
+        val plan = BurstChainPlan.audioPlan(
+            segment = seg,
+            publicNames = listOf("p1.m4a"),
+            ownNames = listOf("a2.wav", "a3.wav"),
+            limit = 2
+        )
+        assertEquals(listOf("p1.m4a", "a2.wav"), plan.names)
+        assertEquals(listOf("a3.wav"), plan.dropped)
+        assertTrue(!plan.fits)
+    }
+
+    @Test
+    fun aWorkflowWithNoAudioSocketGetsNothingAndSaysSo() {
+        val seg = BurstSegment(id = "s", usePublicAudios = true)
+        val plan = BurstChainPlan.audioPlan(seg, listOf("p1.m4a"), emptyList(), 0)
+        assertTrue(plan.names.isEmpty())
+        assertEquals(listOf("p1.m4a"), plan.dropped)
+        // 一条都没挂的段：没有音频口也不算错，不该报「被挤掉」。
+        val blank = BurstChainPlan.audioPlan(BurstSegment(id = "s2"), emptyList(), emptyList(), 0)
+        assertTrue(blank.fits)
+    }
+
     @Test
     fun onlyAutoTailClaimsAFrameAndOnlyWhenItIsThere() {
         val noTail = segment(mode = ContinuationMode.NO_TAIL, own = listOf("own.png"))

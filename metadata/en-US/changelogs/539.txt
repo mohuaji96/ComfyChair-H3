@@ -1,0 +1,13 @@
+v0.9.8.8382.670-h3
+
+Reference audio now works in the burst workspace, along with the constraint fixes the previous tag-library rewrite left behind.
+
+- Reference audio has the same two layers as reference images: one public timbre shared by the whole chain, plus an optional per-segment file for the segment that should switch voices.
+- Turn off "Use public audio" on a segment to run on its own file alone; leave everything empty and the public audio still applies to that segment.
+- How many files fit is decided by the workflow's own audio sockets, not a fixed three. The editor warns as soon as you go over, and submission names exactly which file would be squeezed out instead of dropping one quietly.
+- Audio carries the voice, not the words: what is said still has to be in the prompt, and the audio section says so. Its length never changes a segment's duration and is never trimmed.
+- Every entry shows its real length, or "length unknown" when it cannot be read. One file may be up to 64 MB, the same as the H3 screen. Backup, project copy and restore all carry the audio.
+- Thirty-one entries that describe male anatomy or penetration now carry the requires-a-man flag, so a three-woman selection no longer produces lines like "holding the base of his penis" with no man in frame.
+- The entry "penis shallowly inside her, her body still trembling" had a head count of one, which made a solo scene contradict itself; it is now two.
+- The duplicate-line problem between the two supporting-act slots reported last time does not exist: the draw already excludes the first slot's word and the composer drops a repeat again on the way out. My previous reading was wrong.
+- Total word count is unchanged at 2621. No performance or size impact.

@@ -54,6 +54,28 @@ object BurstProjectJson {
             project.publicAssetIds.forEach { publicArr.put(it) }
             put("publicAssetIds", publicArr)
 
+            // 音频与图片分开存放：字段名不同，老版本读到不认识的键会忽略，读回来照旧只有图。
+            val audiosArr = JSONArray()
+            project.audios.forEach { audio ->
+                audiosArr.put(JSONObject().apply {
+                    put("id", audio.id)
+                    put("localUri", audio.localUri)
+                    put("fileName", audio.fileName)
+                    if (audio.durationSeconds > 0) put("durationSeconds", audio.durationSeconds)
+                    if (audio.serverFileNames.isNotEmpty()) {
+                        put("serverFileNames", JSONObject().apply {
+                            audio.serverFileNames.forEach { (server, name) -> put(server, name) }
+                        })
+                    }
+                    put("addedAt", audio.addedAt)
+                })
+            }
+            put("audios", audiosArr)
+
+            val publicAudioArr = JSONArray()
+            project.publicAudioIds.forEach { publicAudioArr.put(it) }
+            put("publicAudioIds", publicAudioArr)
+
             val extrasObj = JSONObject()
             project.extras.forEach { (k, v) -> extrasObj.put(k, v) }
             put("extras", extrasObj)
@@ -88,6 +110,11 @@ object BurstProjectJson {
                     val ownAssetsArr = JSONArray()
                     seg.ownAssetIds.forEach { ownAssetsArr.put(it) }
                     put("ownAssetIds", ownAssetsArr)
+
+                    put("usePublicAudios", seg.usePublicAudios)
+                    val ownAudiosArr = JSONArray()
+                    seg.ownAudioIds.forEach { ownAudiosArr.put(it) }
+                    put("ownAudioIds", ownAudiosArr)
 
                     val lorasArr = JSONArray()
                     seg.loras.forEach { lora ->
@@ -159,6 +186,37 @@ object BurstProjectJson {
                         isAutoTailSlot = item.optBoolean("isAutoTailSlot", false)
                     )
                 )
+            }
+        }
+
+        val audios = mutableListOf<BurstAudio>()
+        root.optJSONArray("audios")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val localUri = item.optString("localUri")
+                if (localUri.isBlank()) continue
+                audios.add(
+                    BurstAudio(
+                        id = item.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        localUri = localUri,
+                        fileName = item.optString("fileName"),
+                        // 老记录没写长度就是 0：界面上只少一个秒数，不影响能不能提交。
+                        durationSeconds = item.optDouble("durationSeconds", 0.0),
+                        serverFileNames = item.optJSONObject("serverFileNames")?.let { map ->
+                            map.keys().asSequence()
+                                .mapNotNull { server -> map.optString(server).takeIf { it.isNotBlank() }?.let { server to it } }
+                                .toMap()
+                        } ?: emptyMap(),
+                        addedAt = item.optLong("addedAt", System.currentTimeMillis())
+                    )
+                )
+            }
+        }
+
+        val publicAudioIds = mutableListOf<String>()
+        root.optJSONArray("publicAudioIds")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                arr.optString(i).takeIf { it.isNotBlank() }?.let { publicAudioIds.add(it) }
             }
         }
 
@@ -243,6 +301,16 @@ object BurstProjectJson {
                         manualVideoUri = item.optString("manualVideoUri").takeIf { it.isNotBlank() },
                         referencedAssetIds = refAssets,
                         usePublicAssets = item.optBoolean("usePublicAssets", true),
+                        usePublicAudios = item.optBoolean("usePublicAudios", true),
+                        ownAudioIds = run {
+                            val own = mutableListOf<String>()
+                            item.optJSONArray("ownAudioIds")?.let { ownArr ->
+                                for (j in 0 until ownArr.length()) {
+                                    ownArr.optString(j).takeIf { it.isNotBlank() }?.let { own.add(it) }
+                                }
+                            }
+                            own
+                        },
                         ownAssetIds = run {
                             val own = mutableListOf<String>()
                             item.optJSONArray("ownAssetIds")?.let { ownArr ->
@@ -271,6 +339,8 @@ object BurstProjectJson {
             defaultParams = defaultParams,
             assets = assets,
             publicAssetIds = publicAssetIds,
+            audios = audios,
+            publicAudioIds = publicAudioIds,
             extras = extras,
             loras = projectLoras,
             declarationAuto = root.optBoolean("declarationAuto", true),

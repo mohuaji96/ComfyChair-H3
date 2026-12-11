@@ -63,6 +63,7 @@ fun BurstProjectCenterScreen(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.h3_burst_help_intro), fontSize = 13.sp, lineHeight = 19.sp)
                 Text(stringResource(R.string.h3_burst_help_assets), fontSize = 13.sp, lineHeight = 19.sp)
+                Text(stringResource(R.string.h3_burst_help_audio), fontSize = 13.sp, lineHeight = 19.sp)
                 Text(stringResource(R.string.h3_burst_help_segments), fontSize = 13.sp, lineHeight = 19.sp)
                 Text(stringResource(R.string.h3_relay_auto_tail), fontSize = 13.sp, lineHeight = 19.sp)
                 Text(stringResource(R.string.h3_burst_help_plugin), fontSize = 13.sp, lineHeight = 19.sp)

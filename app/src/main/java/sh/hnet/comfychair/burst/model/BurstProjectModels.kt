@@ -28,6 +28,10 @@ data class BurstProject(
     val assets: List<BurstAsset> = emptyList(),
     // 公共素材：整条链共用的参考图，顺序即参考位编号。旧项目的槽位映射在读取时折算到这里。
     val publicAssetIds: List<String> = emptyList(),
+    // 参考音频与参考图分开存：音频要带上真实长度，混在图片表里每一处遍历都得先过滤。
+    val audios: List<BurstAudio> = emptyList(),
+    // 公共音频：整条链共用的音色参考，顺序即音频位编号。
+    val publicAudioIds: List<String> = emptyList(),
     // 模型文件与高级参数，键是工作流里的「节点:输入」，只存改过的值，没改的留空沿用工作流。
     val extras: Map<String, String> = emptyMap(),
     // 项目级追加 LoRA，排在分段自己的 LoRA 前面。
@@ -96,6 +100,41 @@ data class BurstAsset(
 }
 
 /**
+ * 项目参考音频：给工作流的独立音频参考口喂音色。
+ *
+ * 与 [BurstAsset] 分开一套，理由有两条：音频必须带上真实长度（界面上要显示，也要提醒
+ * 「这条不会被裁，整条都当参考」），而图片表在十几处被当作参考图直接遍历，混进来就得
+ * 每一处都记得过滤，漏一处就是一张图变成一条音频去渲染。
+ */
+data class BurstAudio(
+    val id: String = UUID.randomUUID().toString(),
+    val localUri: String,
+    val fileName: String,
+    /**
+     * 这条音频有多长（秒），读不出来是 0。
+     *
+     * 只用来给人看和提示，绝不参与分段时长计算：成片多长由分段的秒数决定，音频只是被编码
+     * 成参考条件送进去，不会被裁剪，也不会把片子拉长。
+     */
+    val durationSeconds: Double = 0.0,
+    // 与图片素材同一套：换一台服务器就是另一个文件系统，只记一个名字会拿旧名字去渲染。
+    val serverFileNames: Map<String, String> = emptyMap(),
+    val addedAt: Long = System.currentTimeMillis()
+) {
+    /** 这条音频在 [serverId] 那台服务器上的文件名，没传过就是 null。 */
+    fun serverFileNameOn(serverId: String?): String? =
+        serverId?.takeIf { it.isNotBlank() }?.let { serverFileNames[it] }
+
+    fun withServerFileName(serverId: String?, name: String?): BurstAudio =
+        if (serverId.isNullOrBlank() || name.isNullOrBlank()) this
+        else copy(serverFileNames = serverFileNames + (serverId to name))
+
+    /** 界面上那一行「3.2 秒」；读不出来时不写假数字。 */
+    fun lengthLabel(): String =
+        if (durationSeconds > 0) String.format(java.util.Locale.US, "%.1fs", durationSeconds) else ""
+}
+
+/**
  * 参考图槽位映射：slotIndex 对应工作流 Picture 1..N。
  */
 data class BurstSlot(
@@ -125,6 +164,15 @@ data class BurstSegment(
     val usePublicAssets: Boolean = true,
     // 本段自己加的图，排在公共素材之后、尾帧之前。
     val ownAssetIds: List<String> = emptyList(),
+    /**
+     * 这一段是否沿用公共音频。
+     *
+     * 与图片那个开关分开：图片关掉是「这一段不用公共图」，音频关掉是「这一段换个人说话」。
+     * 两件事经常不同时发生 —— 人物照旧用公共图，只是这一句换了个声音。
+     */
+    val usePublicAudios: Boolean = true,
+    // 本段自己加的音频，排在公共音频之后。
+    val ownAudioIds: List<String> = emptyList(),
     val loras: List<BurstLoRA> = emptyList(),
     // 旧字段：段级步数与尺寸已并入项目默认参数，保留只为读得动老项目。
     val steps: Int = 20,

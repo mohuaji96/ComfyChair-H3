@@ -19,6 +19,36 @@ object BurstChainPlan {
         val fits: Boolean get() = dropped.isEmpty()
     }
 
+    /** 一段的参考音频名单，加上装不下而被挤出去的那几条。 */
+    data class Audios(val names: List<String>, val dropped: List<String>) {
+        val fits: Boolean get() = dropped.isEmpty()
+    }
+
+    /**
+     * 这一段最终提交的参考音频名单，顺序就是音频位顺序。
+     *
+     * 跟随公共音频时公共的排在前面，本段自己的接在后面；音色是全链同一个人，所以绝大多数
+     * 段只会用到公共那一条，段级留空就自动只带公共的。
+     *
+     * 音频口比图少得多（官方参考生视频满配也只有三路），所以装不下是常事，必须把被挤掉的
+     * 报出来。这里不裁不补：一个口都没开的工作流，名单直接全进 dropped，由提交那边决定
+     * 是拦下来还是提示。
+     */
+    fun audioPlan(
+        segment: BurstSegment,
+        publicNames: List<String>,
+        ownNames: List<String>,
+        limit: Int
+    ): Audios {
+        val merged = LinkedHashSet<String>()
+        if (segment.usePublicAudios) merged.addAll(publicNames)
+        merged.addAll(ownNames)
+        val names = merged.toList()
+        if (limit <= 0) return Audios(emptyList(), names)
+        if (names.size <= limit) return Audios(names, emptyList())
+        return Audios(names.take(limit), names.drop(limit))
+    }
+
     /**
      * 一段最终提交的参考图名单，顺序就是槽位顺序。
      *
