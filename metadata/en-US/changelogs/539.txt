@@ -1,13 +1,17 @@
 v0.9.8.8382.670-h3
 
-Reference audio now works in the burst workspace, along with the constraint fixes the previous tag-library rewrite left behind.
+Reference audio now works in the burst workspace, the H3 screen's audio section is fixed, and the constraint fixes the previous tag-library rewrite left behind are in.
 
-- Reference audio has the same two layers as reference images: one public timbre shared by the whole chain, plus an optional per-segment file for the segment that should switch voices.
-- Turn off "Use public audio" on a segment to run on its own file alone; leave everything empty and the public audio still applies to that segment.
-- How many files fit is decided by the workflow's own audio sockets, not a fixed three. The editor warns as soon as you go over, and submission names exactly which file would be squeezed out instead of dropping one quietly.
-- Audio carries the voice, not the words: what is said still has to be in the prompt, and the audio section says so. Its length never changes a segment's duration and is never trimmed.
-- Every entry shows its real length, or "length unknown" when it cannot be read. One file may be up to 64 MB, the same as the H3 screen. Backup, project copy and restore all carry the audio.
-- Thirty-one entries that describe male anatomy or penetration now carry the requires-a-man flag, so a three-woman selection no longer produces lines like "holding the base of his penis" with no man in frame.
-- The entry "penis shallowly inside her, her body still trembling" had a head count of one, which made a solo scene contradict itself; it is now two.
-- The duplicate-line problem between the two supporting-act slots reported last time does not exist: the draw already excludes the first slot's word and the composer drops a repeat again on the way out. My previous reading was wrong.
-- Total word count is unchanged at 2621. No performance or size impact.
+- Reference audio has two layers: one public timbre shared by the whole chain, plus an optional per-segment file for the segment that should switch voices; leave everything empty and the public audio still applies
+- A segment no longer has its own switch: its audio section shows exactly which files that segment will carry, reads "inherited from project" while it follows the public list, turns into "custom for segment" once you add or replace a file there, and "restore" puts it back on the public list
+- How many files fit is decided by the workflow's own audio sockets, not a fixed three; the editor warns as soon as you go over, and submission names exactly which file would be squeezed out instead of dropping one quietly
+- Audio carries the voice, not the words: what is said still has to be in the prompt, and the audio section says so; its length never changes a segment's duration and is never trimmed
+- Every entry shows its real length, or "length unknown" when it cannot be read; one file may be up to 64 MB, the same as the H3 screen
+- Backup, project copy and restore all carry the audio; a workflow with no audio sockets hides the whole audio section
+- The H3 screen now lists audio by the file's own name on your phone, Chinese names included, instead of the random name it was uploaded under
+- Workflows that load audio through the LoadAudio node are no longer blocked before submission: the file is uploaded on the spot and can never appear in the server's static option list, so the check used to reject it every time; that check is now skipped, and a name that really does not exist is still refused by the server
+- The bundled tag-library version went from 632 to 670 across all four files; it had not moved in a long time, so an update kept using the old copy already on the phone, and installing this version now runs the normal merge once
+- Thirty-one entries that describe male anatomy or penetration now carry the requires-a-man flag, so a three-woman selection no longer puts a man in frame out of nowhere
+- One penetration entry had a head count of one, which made a solo scene contradict itself; it is now two
+- The duplicate-line problem between the two supporting-act slots reported last time does not exist: the draw already excludes the first slot's word and the composer drops a repeat again on the way out
+- Total word count is unchanged at 2621; no performance or size impact
