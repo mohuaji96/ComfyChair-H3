@@ -41,7 +41,7 @@ class SupportAndStagingTest {
         val engine = soloEngine(library)
         val picks = mapOf(
             "people.count" to TagPick("五个女孩"),
-            "sexAct.act" to TagPick("被两人同时抚摸")
+            "sexAct.act" to TagPick("两只手同时在她身上游走抚摸")
         )
         val text = engine.compose(picks)
         val joined = listOf("扶着她的腰", "托着她的肩", "掌心停在她胸前", "按着她的腿", "贴着她")

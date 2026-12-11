@@ -47,7 +47,9 @@ class Audit590RegressionTest {
             assertFalse("「$it」画不出对应的画面，应已删除", it in acts)
         }
         assertEquals("深度插入与顶到底都不该再单独存在", 0, acts.count { it == "深度插入" || it == "顶到底" })
-        assertTrue("合并后应保留胯部撞到底", "胯部撞到底" in acts)
+        // 669 又把这条按「能不能画出来」改细了一次：撞到底的落点写成了臀上的接触，
+        // 守住的是「合并后仍有一条具体动作」，不是那个旧名字。
+        assertTrue("合并后应保留胯部撞到底", "胯部重重拍在她的臀上，撞到根部" in acts)
         assertEquals("sexAct 应为 188 条（新增 6 条单人展示动作）", 188, acts.size)
         val unmapped = acts.filter { it !in lib.anchors.of && it !in lib.anchors.addOn }
         assertTrue("改词后有动作没登记锚点：$unmapped", unmapped.isEmpty())
