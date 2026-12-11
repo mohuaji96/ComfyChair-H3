@@ -3041,6 +3041,11 @@ private fun H3TurboPipelineBody(
                         }
                     }
                 }
+                Text(
+                    stringResource(R.string.h3_interp_gpu_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

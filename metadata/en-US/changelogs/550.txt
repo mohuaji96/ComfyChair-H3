@@ -1,0 +1,8 @@
+v0.9.8.8382.671-h3
+
+Burst mode now picks assets through the same entry as the H3 screen, so you can walk into folders; frame interpolation states its GPU requirement.
+
+- Asset picking in the burst workspace uses the same system file picker as the H3 screen, so any folder can be browsed instead of only the images the gallery has indexed
+- Public and per-segment assets are picked one at a time; the multi-select entry is no longer used
+- Reaching the asset limit reports the limit on the spot, instead of picking a file that never gets added
+- The frame interpolation control states its GPU requirement (both screens match)

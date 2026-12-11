@@ -3,7 +3,6 @@ package sh.hnet.comfychair.burst.ui
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -367,67 +366,59 @@ fun BurstProjectEditorScreen(
         )
     }
 
+    // 与 H3 主屏的参考图入口用同一个契约：系统文件选择器，一次一张。
     val publicAddLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_REFS)
-    ) { uris: List<Uri> ->
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val results = withContext(Dispatchers.IO) {
-                uris.mapIndexed { i, uri -> importAsset(context, uri, project.assets.size + i + 1) }
-            }
-            val imported = results.mapNotNull { it.getOrNull() }
-            // 一张都没进来时，把第一句真实原因说出来；以前是静默无反应。
-            if (imported.isEmpty()) {
-                val reason = results.firstNotNullOfOrNull { it.exceptionOrNull()?.message }
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.h3_burst_import_failed, reason ?: ""),
-                    Toast.LENGTH_LONG
-                ).show()
-                return@launch
-            }
+            val imported = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) }
+                .getOrElse { error ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.h3_burst_import_failed, error.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
             markTouched(
                 project.copy(
                     assets = project.assets + imported,
-                    publicAssetIds = (project.publicAssetIds + imported.map { it.id }).take(MAX_REFS)
+                    publicAssetIds = project.publicAssetIds + imported.id
                 )
             )
-            val skipped = results.size - imported.size
-            Toast.makeText(
-                context,
-                if (skipped > 0) {
-                    context.getString(R.string.h3_burst_added_some, imported.size, skipped)
-                } else {
-                    context.getString(R.string.h3_burst_public_added, imported.size)
-                },
-                Toast.LENGTH_SHORT
-            ).show()
+            Toast.makeText(context, context.getString(R.string.h3_burst_public_added), Toast.LENGTH_SHORT).show()
         }
     }
 
+    /** 公共素材满了就停在门口：以前多选会静默丢掉多出来的那几张。 */
+    fun addPublicAsset() {
+        if (project.publicAssetIds.size >= MAX_REFS) {
+            Toast.makeText(context, context.getString(R.string.h3_refs_min_max, MAX_REFS), Toast.LENGTH_SHORT).show()
+            return
+        }
+        publicAddLauncher.launch("image/*")
+    }
+
     val ownAddLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickMultipleVisualMedia(MAX_REFS)
-    ) { uris: List<Uri> ->
-        val segmentId = pendingOwnSegmentId ?: return@rememberLauncherForActivityResult
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        val segmentId = pendingOwnSegmentId
         pendingOwnSegmentId = null
-        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
         val segment = project.segments.firstOrNull { it.id == segmentId } ?: return@rememberLauncherForActivityResult
         scope.launch {
-            val results = withContext(Dispatchers.IO) {
-                uris.mapIndexed { i, uri -> importAsset(context, uri, project.assets.size + i + 1) }
-            }
-            val imported = results.mapNotNull { it.getOrNull() }
-            if (imported.isEmpty()) {
-                val reason = results.firstNotNullOfOrNull { it.exceptionOrNull()?.message }
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.h3_burst_import_failed, reason ?: ""),
-                    Toast.LENGTH_LONG
-                ).show()
-                return@launch
-            }
+            val imported = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) }
+                .getOrElse { error ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.h3_burst_import_failed, error.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
             val index = project.segments.indexOf(segment)
-            val list = (visibleRefIds(segment) + imported.map { it.id }).toMutableList()
+            val list = (visibleRefIds(segment) + imported.id).toMutableList()
             val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
             markTouched(
                 project.copy(
@@ -440,8 +431,20 @@ fun BurstProjectEditorScreen(
         }
     }
 
+    /** 这一段的格子占满了就不再进选择器，与主屏加参照图同一套闸门。 */
+    fun addOwnAsset(segment: BurstSegment) {
+        val index = project.segments.indexOf(segment)
+        val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
+        if (visibleRefIds(segment).size >= cap) {
+            Toast.makeText(context, context.getString(R.string.h3_refs_min_max, cap), Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingOwnSegmentId = segment.id
+        ownAddLauncher.launch("image/*")
+    }
+
     val singlePickLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+        contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
         val target = pickTarget
         pickTarget = null
@@ -732,7 +735,7 @@ fun BurstProjectEditorScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.weight(1f)
                         )
-                        OutlinedButton(onClick = { publicAddLauncher.launch(imagePick()) }) {
+                        OutlinedButton(onClick = { addPublicAsset() }) {
                             Text(stringResource(R.string.h3_burst_add_asset))
                         }
                     }
@@ -766,7 +769,7 @@ fun BurstProjectEditorScreen(
                             selectedIndex = publicSelected,
                             canAdd = project.publicAssetIds.size < MAX_REFS,
                             onSelect = { publicSelected = it },
-                            onAdd = { publicAddLauncher.launch(imagePick()) }
+                            onAdd = { addPublicAsset() }
                         )
 
                         if (publicSelected in project.publicAssetIds.indices) {
@@ -791,8 +794,8 @@ fun BurstProjectEditorScreen(
                                         }
                                     } else null,
                                     stringResource(R.string.h3_burst_replace) to {
-                                        pickTarget = PickTarget.PublicReplace(id)
-                                        singlePickLauncher.launch(imagePick())
+                                         pickTarget = PickTarget.PublicReplace(id)
+                                         singlePickLauncher.launch("image/*")
                                     },
                                     stringResource(R.string.h3_burst_unuse) to {
                                         publicSelected = -1
@@ -987,14 +990,11 @@ fun BurstProjectEditorScreen(
                                         java.util.Collections.swap(list, index, index + 1)
                                         markTouched(project.copy(segments = renumber(list)))
                                     },
-                                    onAddRef = {
-                                        pendingOwnSegmentId = segment.id
-                                        ownAddLauncher.launch(imagePick())
-                                    },
-                                    onPickReplace = { position ->
-                                        pickTarget = PickTarget.SegmentReplace(segment.id, position)
-                                        singlePickLauncher.launch(imagePick())
-                                    },
+                                     onAddRef = { addOwnAsset(segment) },
+                                     onPickReplace = { position ->
+                                         pickTarget = PickTarget.SegmentReplace(segment.id, position)
+                                         singlePickLauncher.launch("image/*")
+                                     },
                                     onMutateCells = { transform -> mutateCells(index, segment, transform) },
                                     onToggleFollow = { follow ->
                                         val visible = visibleRefIds(segment)
@@ -1354,11 +1354,16 @@ fun BurstProjectEditorScreen(
                                                     selected = frameGen == optVal,
                                                     enabled = true,
                                                     modifier = Modifier.weight(1f)
-                                                ) { setExtra(turboKeys.frameGen, optVal) }
-                                            }
-                                        }
-                                    }
-                                }
+                                                 ) { setExtra(turboKeys.frameGen, optVal) }
+                                             }
+                                         }
+                                         Text(
+                                             stringResource(R.string.h3_interp_gpu_note),
+                                             style = MaterialTheme.typography.labelSmall,
+                                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                                         )
+                                     }
+                                 }
                             }
                         }
                     }
@@ -2031,9 +2036,6 @@ private const val ASSET_MAX_OUTPUT_BYTES = 6L * 1024 * 1024
 
 /** 抄一份原文的上限；比这还大就不该当参考图用。 */
 private const val ASSET_MAX_SOURCE_BYTES = 64L * 1024 * 1024
-
-/** 相册入口只收图片；系统没有相册选择器时会自己退回文件选择。 */
-private fun imagePick() = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
 
 /** 原文超过上限：这和「打不开」是两回事，换一张小的就能解决。 */
 private class SourceTooLarge : Exception()

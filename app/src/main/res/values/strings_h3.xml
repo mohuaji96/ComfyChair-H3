@@ -463,6 +463,7 @@
     <string name="h3_save_short">Save</string>
     <string name="h3_exact_size_title">Exact size</string>
     <string name="h3_interp_toggle">Frame Interpolation</string>
+    <string name="h3_interp_gpu_note">Requires an NVIDIA 40 series or newer GPU.</string>
     <string name="h3_presets_title">Presets</string>
     <string name="h3_second_pass_note">Second pass and latent upscaler models are preserved.</string>
     <string name="title_settings_appearance">Appearance &amp; Themes</string>
@@ -612,7 +613,6 @@
     <string name="h3_burst_new_project_name">Untitled burst project</string>
     <string name="h3_burst_status_failed">Failed</string>
     <string name="h3_burst_import_failed">That picture was not imported: %1$s</string>
-    <string name="h3_burst_added_some">Added %1$d; %2$d could not be read</string>
     <string name="h3_burst_unreadable">%1$d saved file(s) cannot be read. They are kept, not deleted; the list shows the rest.</string>
     <string name="h3_burst_view_no_server">Not connected to ComfyUI</string>
     <string name="h3_burst_view_empty">This chain has no videos on the server yet</string>
@@ -777,7 +777,7 @@
     <string name="h3_burst_public_sub">Shared by the whole chain · order is the number</string>
     <string name="h3_burst_public_help">This row is the chain\'s reference order; the first is P1. Replacing one file updates every segment that uses it.</string>
     <string name="h3_burst_public_count">%1$d of %2$d selected</string>
-    <string name="h3_burst_public_added">Added %1$d public assets</string>
+    <string name="h3_burst_public_added">Added to public assets</string>
     <string name="h3_burst_prepend">Earlier</string>
     <string name="h3_burst_append">Later</string>
     <string name="h3_burst_unuse">Skip</string>
