@@ -103,6 +103,12 @@ import sh.hnet.comfychair.ui.components.H3LabeledChoice
 import sh.hnet.comfychair.ui.components.H3LabeledField
 import sh.hnet.comfychair.ui.components.H3LabeledTextBox
 import sh.hnet.comfychair.ui.components.H3PanelTile
+import sh.hnet.comfychair.ui.components.H3PickedSource
+import sh.hnet.comfychair.ui.components.H3SourcePickerSheet
+import sh.hnet.comfychair.ui.components.serverInputKey
+import sh.hnet.comfychair.cache.MediaCache
+import sh.hnet.comfychair.util.ServerInputs
+import sh.hnet.comfychair.viewmodel.GalleryItem
 import sh.hnet.comfychair.ui.components.PromptBox
 import sh.hnet.comfychair.ui.components.H3SettingGroup
 import sh.hnet.comfychair.ui.components.H3SwitchRow
@@ -135,9 +141,16 @@ private const val MAX_REFS = 9
 /** 单条参考音频上限，与 H3 主屏的音频区同档。 */
 private val MAX_AUDIO_BYTES = 64L * 1024 * 1024
 
-/** 段内要替换的格子：记住段与位置，选完图再回填。 */
+/**
+ * 这一趟选图要落到哪儿。
+ *
+ * 四种去向共用同一个选择面板：往公共素材里加、换掉公共素材里的某一张、往某一段加、
+ * 换掉某一段的某一格。面板本身只负责交出一个来源，怎么落地由这里决定。
+ */
 private sealed interface PickTarget {
+    data object PublicAdd : PickTarget
     data class PublicReplace(val assetId: String) : PickTarget
+    data class SegmentAdd(val segmentId: String) : PickTarget
     data class SegmentReplace(val segmentId: String, val position: Int) : PickTarget
 }
 
@@ -188,8 +201,7 @@ fun BurstProjectEditorScreen(
 
     var assetToDelete by remember { mutableStateOf<BurstAsset?>(null) }
     var assetReferences by remember { mutableStateOf<AssetRefs?>(null) }
-    var pickTarget by remember { mutableStateOf<PickTarget?>(null) }
-    var pendingOwnSegmentId by remember { mutableStateOf<String?>(null) }
+
     /** 选完音频要挂到哪儿：null 表示挂公共音频，有值表示挂到这一段自己的音频。 */
     var pendingAudioSegmentId by remember { mutableStateOf<String?>(null) }
 
@@ -310,10 +322,10 @@ fun BurstProjectEditorScreen(
     }
 
     /** 换公共素材里的某一张：文件换掉，id 不变，脱离的分段跟着换。 */
-    suspend fun replaceAssetFile(assetId: String, uri: Uri) {
+    suspend fun replaceAssetFile(assetId: String, uri: Uri, preferredName: String? = null) {
         val old = project.assets.firstOrNull { it.id == assetId } ?: return
         // 换图走同一条校验：新图解码不通过就不换，旧图原样留着，比换成一个打不开的文件强。
-        val imported = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) }
+        val imported = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1, preferredName) }
             .getOrElse { error ->
                 Toast.makeText(
                     context,
@@ -340,8 +352,8 @@ fun BurstProjectEditorScreen(
     }
 
     /** 段内换一格：新建一张素材放到这个位置，位置前后不动。 */
-    suspend fun replaceCell(segmentId: String, position: Int, uri: Uri) {
-        val asset = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) }
+    suspend fun replaceCell(segmentId: String, position: Int, uri: Uri, preferredName: String? = null) {
+        val asset = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1, preferredName) }
             .getOrElse { error ->
                 Toast.makeText(
                     context,
@@ -366,29 +378,158 @@ fun BurstProjectEditorScreen(
         )
     }
 
-    // 与 H3 主屏的参考图入口用同一个契约：系统文件选择器，一次一张。
-    val publicAddLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val imported = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) }
-                .getOrElse { error ->
-                    Toast.makeText(
+    /**
+     * 选图统一先开主屏那张面板（H3SourcePickerSheet）：服务器已有素材、本例提取的帧、
+     * 历史生成都能直接挑，面板里最后一个「从设备」磁贴才落到系统文件选择器。
+     *
+     * 面板交回来的是三种形态之一，落到连拍这边都得先变成一份本地文件，再走同一条导入：
+     * 提取帧本来就在手机上；服务器素材与图库条目只有字节，读回来存一张 PNG 再导入。
+     */
+    var pickerTarget by remember { mutableStateOf<PickTarget?>(null) }
+    /** 「从设备」会先关面板再拉起系统选择器，这中间要记住这趟是给谁选的。 */
+    var albumTarget by remember { mutableStateOf<PickTarget?>(null) }
+
+    /**
+     * 交回来的一格落地。返回 false 表示这一次没落成（满了、读不出、导入失败），批量添加靠它
+     * 统计「几张进来了、几张没进来」，不再静默丢。
+     *
+     * [quiet] 给批量用：一张一句「已加入」弹 N 次会盖住最后那句汇总。
+     */
+    suspend fun applyPicked(
+        target: PickTarget,
+        uri: Uri,
+        preferredName: String?,
+        quiet: Boolean = false
+    ): Boolean {
+        return when (target) {
+            PickTarget.PublicAdd -> {
+                // 批量时前面几张已经把名单撑满，这一张就不再加了。
+                if (project.publicAssetIds.size >= MAX_REFS) return false
+                val imported = withContext(Dispatchers.IO) {
+                    importAsset(context, uri, project.assets.size + 1, preferredName)
+                }.getOrElse { error ->
+                    if (!quiet) Toast.makeText(
                         context,
                         context.getString(R.string.h3_burst_import_failed, error.message ?: ""),
                         Toast.LENGTH_LONG
                     ).show()
-                    return@launch
+                    return false
                 }
-            markTouched(
-                project.copy(
-                    assets = project.assets + imported,
-                    publicAssetIds = project.publicAssetIds + imported.id
+                markTouched(
+                    project.copy(
+                        assets = project.assets + imported,
+                        publicAssetIds = project.publicAssetIds + imported.id
+                    )
                 )
-            )
-            Toast.makeText(context, context.getString(R.string.h3_burst_public_added), Toast.LENGTH_SHORT).show()
+                if (!quiet) Toast.makeText(context, context.getString(R.string.h3_burst_public_added), Toast.LENGTH_SHORT).show()
+                true
+            }
+
+            is PickTarget.SegmentAdd -> {
+                val segment = project.segments.firstOrNull { it.id == target.segmentId } ?: return false
+                val index = project.segments.indexOf(segment)
+                val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
+                if (visibleRefIds(segment).size >= cap) return false
+                val imported = withContext(Dispatchers.IO) {
+                    importAsset(context, uri, project.assets.size + 1, preferredName)
+                }.getOrElse { error ->
+                    if (!quiet) Toast.makeText(
+                        context,
+                        context.getString(R.string.h3_burst_import_failed, error.message ?: ""),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return false
+                }
+                val list = (visibleRefIds(segment) + imported.id).toMutableList()
+                markTouched(
+                    project.copy(
+                        assets = project.assets + imported,
+                        segments = project.segments.map {
+                            if (it.id == segment.id) it.copy(ownAssetIds = list.distinct().take(cap), usePublicAssets = false) else it
+                        }
+                    )
+                )
+                true
+            }
+
+            is PickTarget.PublicReplace -> {
+                replaceAssetFile(target.assetId, uri, preferredName); true
+            }
+            is PickTarget.SegmentReplace -> {
+                replaceCell(target.segmentId, target.position, uri, preferredName); true
+            }
         }
+    }
+
+    val albumLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        val target = albumTarget
+        albumTarget = null
+        if (uri == null || target == null) return@rememberLauncherForActivityResult
+        scope.launch { applyPicked(target, uri, null) }
+    }
+
+    /**
+     * 把面板交回来的一格变成一份本地文件，好走同一条导入。
+     *
+     * 提取帧本来就在这台手机上，直接用；服务器素材与图库条目只有字节，先从缓存取回来存一张
+     * PNG。取不到（图库条目已被清掉、离线读不到 input）就返回 null，由调用方报一句实话。
+     */
+    suspend fun materializePick(filename: String, localPath: String?, item: GalleryItem?): File? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (localPath != null) {
+                    File(localPath).takeIf { it.isFile && it.length() > 0L }
+                } else {
+                    // 服务器素材按名字读 input 里的那份；图库条目按它自己的缓存键读 output 那份。
+                    val key = item?.toCacheKey() ?: serverInputKey(filename)
+                    val subfolder = item?.subfolder ?: ServerInputs.File(filename).subfolder
+                    val type = item?.type ?: ServerInputs.TYPE
+                    val bitmap = MediaCache.fetchImage(key, subfolder, type)
+                        ?: return@runCatching null
+                    val dir = File(context.cacheDir, "burst_pick").apply { mkdirs() }
+                    val staged = File(dir, "pick_${UUID.randomUUID().toString().take(8)}.png")
+                    val written = try {
+                        FileOutputStream(staged).use {
+                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                    if (written && staged.length() > 0L) staged else {
+                        staged.delete()
+                        null
+                    }
+                }
+            }.getOrNull()
+        }
+
+    /**
+     * 一次勾了好几张：按勾选顺序逐张落地，最后只报一句汇总。混合来源本来就会有的读不出来，
+     * 所以失败张数必须说，不能让人以为全进来了。
+     */
+    suspend fun addPickedBatch(target: PickTarget, sources: List<H3PickedSource>) {
+        var added = 0
+        var failed = 0
+        for (src in sources) {
+            val staged = materializePick(src.filename, src.localPath, src.item)
+            if (staged == null) {
+                failed++
+                continue
+            }
+            try {
+                if (applyPicked(target, Uri.fromFile(staged), src.filename, quiet = true)) added++ else failed++
+            } finally {
+                staged.delete()
+            }
+        }
+        val msg = if (failed == 0) {
+            context.getString(R.string.h3_pick_added, added)
+        } else {
+            context.getString(R.string.h3_pick_added_partial, added, failed)
+        }
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 
     /** 公共素材满了就停在门口：以前多选会静默丢掉多出来的那几张。 */
@@ -397,41 +538,10 @@ fun BurstProjectEditorScreen(
             Toast.makeText(context, context.getString(R.string.h3_refs_min_max, MAX_REFS), Toast.LENGTH_SHORT).show()
             return
         }
-        publicAddLauncher.launch("image/*")
+        pickerTarget = PickTarget.PublicAdd
     }
 
-    val ownAddLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        val segmentId = pendingOwnSegmentId
-        pendingOwnSegmentId = null
-        if (uri == null) return@rememberLauncherForActivityResult
-        val segment = project.segments.firstOrNull { it.id == segmentId } ?: return@rememberLauncherForActivityResult
-        scope.launch {
-            val imported = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1) }
-                .getOrElse { error ->
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.h3_burst_import_failed, error.message ?: ""),
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@launch
-                }
-            val index = project.segments.indexOf(segment)
-            val list = (visibleRefIds(segment) + imported.id).toMutableList()
-            val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
-            markTouched(
-                project.copy(
-                    assets = project.assets + imported,
-                    segments = project.segments.map {
-                        if (it.id == segmentId) it.copy(ownAssetIds = list.distinct().take(cap), usePublicAssets = false) else it
-                    }
-                )
-            )
-        }
-    }
-
-    /** 这一段的格子占满了就不再进选择器，与主屏加参照图同一套闸门。 */
+    /** 这一段的格子占满了就不再开面板，与主屏加参照图同一套闸门。 */
     fun addOwnAsset(segment: BurstSegment) {
         val index = project.segments.indexOf(segment)
         val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
@@ -439,22 +549,7 @@ fun BurstProjectEditorScreen(
             Toast.makeText(context, context.getString(R.string.h3_refs_min_max, cap), Toast.LENGTH_SHORT).show()
             return
         }
-        pendingOwnSegmentId = segment.id
-        ownAddLauncher.launch("image/*")
-    }
-
-    val singlePickLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        val target = pickTarget
-        pickTarget = null
-        if (uri == null || target == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            when (target) {
-                is PickTarget.PublicReplace -> replaceAssetFile(target.assetId, uri)
-                is PickTarget.SegmentReplace -> replaceCell(target.segmentId, target.position, uri)
-            }
-        }
+        pickerTarget = PickTarget.SegmentAdd(segment.id)
     }
 
     // 音频选择器：系统文件选择里只列音频。音频不在相册那一类里，所以不能复用图片那个入口。
@@ -636,6 +731,61 @@ fun BurstProjectEditorScreen(
         }
     )
 
+    // 选素材：与 H3 主屏同一个面板，四种去向共用一张，去向由 pickerTarget 决定。
+    pickerTarget?.let { target ->
+        // 只有「加」能多选，还剩几格就最多挑几张；换图是一次一格的活儿，仍走单选。
+        val remaining = when (target) {
+            PickTarget.PublicAdd -> MAX_REFS - project.publicAssetIds.size
+            is PickTarget.SegmentAdd -> {
+                val segment = project.segments.firstOrNull { it.id == target.segmentId }
+                if (segment == null) 1 else {
+                    val index = project.segments.indexOf(segment)
+                    val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
+                    cap - visibleRefIds(segment).size
+                }
+            }
+            else -> 1
+        }.coerceAtLeast(1)
+        val canMulti = target is PickTarget.PublicAdd || target is PickTarget.SegmentAdd
+        H3SourcePickerSheet(
+            title = stringResource(R.string.h3_pick_ref),
+            currentSelectedFile = null,
+            onDismiss = { pickerTarget = null },
+            onPickFromAlbum = {
+                pickerTarget = null
+                albumTarget = target
+                albumLauncher.launch("image/*")
+            },
+            maxPick = if (canMulti) remaining else 1,
+            onSelectFiles = if (canMulti) {
+                { sources ->
+                    pickerTarget = null
+                    scope.launch { addPickedBatch(target, sources) }
+                }
+            } else null,
+            onSelectFile = { filename, localPath, item ->
+                pickerTarget = null
+                scope.launch {
+                    val staged = materializePick(filename, localPath, item)
+                    if (staged == null) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.h3_msg_gallery_gone),
+                            Toast.LENGTH_LONG
+                        ).show()
+                        return@launch
+                    }
+                    try {
+                        applyPicked(target, Uri.fromFile(staged), filename)
+                    } finally {
+                        // 这里只是中转：像素已经抄进素材目录了，这份副本不用留。
+                        staged.delete()
+                    }
+                }
+            }
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -794,8 +944,7 @@ fun BurstProjectEditorScreen(
                                         }
                                     } else null,
                                     stringResource(R.string.h3_burst_replace) to {
-                                         pickTarget = PickTarget.PublicReplace(id)
-                                         singlePickLauncher.launch("image/*")
+                                         pickerTarget = PickTarget.PublicReplace(id)
                                     },
                                     stringResource(R.string.h3_burst_unuse) to {
                                         publicSelected = -1
@@ -992,8 +1141,7 @@ fun BurstProjectEditorScreen(
                                     },
                                      onAddRef = { addOwnAsset(segment) },
                                      onPickReplace = { position ->
-                                         pickTarget = PickTarget.SegmentReplace(segment.id, position)
-                                         singlePickLauncher.launch("image/*")
+                                         pickerTarget = PickTarget.SegmentReplace(segment.id, position)
                                      },
                                     onMutateCells = { transform -> mutateCells(index, segment, transform) },
                                     onToggleFollow = { follow ->
@@ -1335,11 +1483,24 @@ fun BurstProjectEditorScreen(
                                 // 5. 插帧倍数
                                 if (turboKeys.frameGen.isNotEmpty()) {
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            stringResource(R.string.h3_interp_toggle),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        // 显卡要求跟标题同一行，与 H3 主屏一致。
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                stringResource(R.string.h3_interp_toggle),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                stringResource(R.string.h3_interp_gpu_note),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1354,16 +1515,11 @@ fun BurstProjectEditorScreen(
                                                     selected = frameGen == optVal,
                                                     enabled = true,
                                                     modifier = Modifier.weight(1f)
-                                                 ) { setExtra(turboKeys.frameGen, optVal) }
-                                             }
-                                         }
-                                         Text(
-                                             stringResource(R.string.h3_interp_gpu_note),
-                                             style = MaterialTheme.typography.labelSmall,
-                                             color = MaterialTheme.colorScheme.onSurfaceVariant
-                                         )
-                                     }
-                                 }
+                                                ) { setExtra(turboKeys.frameGen, optVal) }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2103,7 +2259,16 @@ private fun copySource(
  * 素材目录，坏图要到提交时才炸，而且炸在服务器那一侧，屏幕上只看到一句不相干的拒绝。
  * 现在先落地、再量尺寸、再解码、再按上限缩放，先写临时文件再改名：中途失败不会留下半个文件。
  */
-private fun importAsset(context: android.content.Context, uri: Uri, ordinal: Int): Result<BurstAsset> =
+private fun importAsset(
+    context: android.content.Context,
+    uri: Uri,
+    ordinal: Int,
+    /**
+     * 面板交回来的素材自带名字：服务器素材是 input 里的文件名，图库条目是生成文件的文件名。
+     * 这类地址是临时文件（或根本没有名字可查），displayName 读不出真名，用它兜底。
+     */
+    preferredName: String? = null
+): Result<BurstAsset> =
     runCatching {
         val id = UUID.randomUUID().toString()
         val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
@@ -2151,7 +2316,8 @@ private fun importAsset(context: android.content.Context, uri: Uri, ordinal: Int
                 throw IllegalArgumentException(context.getString(R.string.h3_burst_err_no_space))
             }
 
-            val display = displayName(context, uri)
+            val display = preferredName?.takeIf { it.isNotBlank() }
+                ?: displayName(context, uri)
                 ?: context.getString(R.string.h3_burst_asset_fallback, ordinal)
             BurstAsset(id = id, localUri = dest.absolutePath, fileName = display)
         } finally {

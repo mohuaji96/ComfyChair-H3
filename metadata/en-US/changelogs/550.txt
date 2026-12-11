@@ -1,8 +1,13 @@
 v0.9.8.8382.671-h3
 
-Burst mode now picks assets through the same entry as the H3 screen, so you can walk into folders; frame interpolation states its GPU requirement.
+Burst mode now picks assets from the same sheet as the H3 screen; references can be picked several at a time; the frame interpolation GPU requirement moved next to its title.
 
-- Asset picking in the burst workspace uses the same system file picker as the H3 screen, so any folder can be browsed instead of only the images the gallery has indexed
-- Public and per-segment assets are picked one at a time; the multi-select entry is no longer used
-- Reaching the asset limit reports the limit on the spot, instead of picking a file that never gets added
-- The frame interpolation control states its GPU requirement (both screens match)
+- Asset picking in the burst workspace uses the same sheet as the H3 screen: all assets, ComfyUI assets, extracted frames and past generations in one grid, with from-device as the first tile
+- Adding a public asset, adding a reference to a segment and replacing a single cell all open that sheet, and what is picked becomes a project asset
+- ComfyUI assets and past generations are copied into the project on pick, with no detour through the phone first
+- Reference images support multi-select: the add entry on both the H3 video workspace and the burst workspace takes several at once, with the picked count and the cap shown at the bottom of the sheet
+- The cap follows the free slots left: occupied cells, cells set to not submit and the cell reserved for the continuation tail frame are all excluded
+- Picked images fill empty cells from the front, so gaps in the middle get filled automatically; when a mixed batch has unreadable items, their count is reported separately
+- Adding shows which image of how many is in flight, and images that fail to load are never dropped silently
+- The frame interpolation GPU requirement sits on the same line as its title, in parentheses, on both the main screen and the burst editor
+- The second-pass note about preserved models and workflow parameter mapping is removed

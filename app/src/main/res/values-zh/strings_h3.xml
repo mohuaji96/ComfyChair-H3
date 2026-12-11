@@ -463,9 +463,15 @@
     <string name="h3_save_short">保存</string>
     <string name="h3_exact_size_title">精确尺寸</string>
     <string name="h3_interp_toggle">插帧增强</string>
-    <string name="h3_interp_gpu_note">该功能仅支持 NVIDIA 40 系列及以上的显卡。</string>
+    <string name="h3_interp_gpu_note">（需 RTX 40 系列及以上显卡）</string>
     <string name="h3_presets_title">参数预设</string>
-    <string name="h3_second_pass_note">保留二采模型、Latent 放大模型及原有工作流参数映射。</string>
+    <string name="h3_pick_one_at_a_time">一次一张</string>
+    <string name="h3_pick_count">已选 %1$d / 最多 %2$d 张</string>
+    <string name="h3_pick_cancel">取消</string>
+    <string name="h3_pick_confirm">加入</string>
+    <string name="h3_pick_added">已加入 %1$d 张</string>
+    <string name="h3_pick_added_partial">已加入 %1$d 张，另有 %2$d 张没能读取</string>
+    <string name="h3_pick_importing">正在加入第 %1$d / %2$d 张…</string>
     <string name="title_settings_appearance">外观与主题</string>
     <string name="desc_settings_appearance">切换应用全局配色主题</string>
     <string name="desc_settings_appearance_note">全局采用 Material 3 Expressive 规范，五套浅色主题即时生效并持久保存。</string>

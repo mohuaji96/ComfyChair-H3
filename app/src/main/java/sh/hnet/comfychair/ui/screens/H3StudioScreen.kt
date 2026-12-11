@@ -127,6 +127,7 @@ import sh.hnet.comfychair.burst.ui.BurstWorkspaceModal
 import sh.hnet.comfychair.ui.components.UseAsSource
 import sh.hnet.comfychair.storage.LoraTriggerStore
 import sh.hnet.comfychair.ui.components.LoraTriggerField
+import sh.hnet.comfychair.ui.components.H3PickedSource
 import sh.hnet.comfychair.util.LoraTriggerAssembly
 import sh.hnet.comfychair.viewmodel.ContentType
 import sh.hnet.comfychair.viewmodel.GenerationViewModel
@@ -280,6 +281,8 @@ fun H3StudioContent(
     var editing by remember(workflowId) { mutableStateOf<H3NumberParam?>(null) }
     var editText by remember(workflowId) { mutableStateOf("") }
     var pendingSlot by remember { mutableStateOf<String?>(null) }
+    /** 从设备进的那一趟是不是「批量加参考图」：系统选择器只回一张，回来照样往前排。 */
+    var pendingBatchAdd by remember { mutableStateOf(false) }
     var sourcePickerSlot by remember { mutableStateOf<String?>(null) }
     /** Which reference-audio slot the picker is filling; -1 means no pick is in flight. */
     var pendingAudio by remember { mutableStateOf(-1) }
@@ -446,6 +449,98 @@ fun H3StudioContent(
         }
         draft = adjusted
         message = ""
+    }
+
+    /**
+     * 选项甲：从前往后填，遇到有图或「不提交」的格就跳过。
+     * 与逐个点在视觉上唯一的不同是，中间空着的格子会被自动补满，不需要再点一次。
+     */
+    fun placeReferences(names: List<String>) {
+        if (names.isEmpty()) return
+        val ceiling = minOf(refCapacity, H3Plan.refLimit(spec))
+        val refs = draft.refs.toMutableList()
+        while (refs.size < ceiling) refs += ""
+        var placed = 0
+        for (name in names) {
+            val slot = (0 until ceiling).firstOrNull { i ->
+                refs.getOrNull(i).isNullOrBlank() && i !in draft.disabledRefs
+            } ?: break
+            refs[slot] = name
+            placed++
+        }
+        if (placed == 0) return
+        update(draft.copy(refs = refs))
+        previewRevision++
+    }
+
+    /**
+     * 批量加图：一张一张换成服务器上的名字，全部换完再一次性排进空格。
+     *
+     * 先攒名字、最后才动草稿，是为了不让中途失败留下半边格子：能用的几张一起进，
+     * 读不出来的那几张按数量报一句实话。
+     */
+    fun addReferencesBatch(sources: List<H3PickedSource>) {
+        val live = ConnectionManager.clientOrNull ?: run {
+            message = context.getString(R.string.h3_msg_connect_first); return
+        }
+        if (sources.isEmpty()) return
+        busy = true
+        scope.launch {
+            val names = mutableListOf<String>()
+            sources.forEachIndexed { i, src ->
+                main.post {
+                    message = context.getString(R.string.h3_pick_importing, i + 1, sources.size)
+                }
+                val name = when {
+                    // 服务器素材：文件本来就在 input 里，按名字用
+                    src.item == null && src.localPath == null -> src.filename
+                    // 提取帧：文件只在这台手机上，读出来传上去
+                    src.localPath != null -> {
+                        val bytes = withContext(Dispatchers.IO) {
+                            runCatching { java.io.File(src.localPath).readBytes() }.getOrNull()
+                        }
+                        if (bytes == null || bytes.isEmpty()) null else withTimeoutOrNull(120_000) {
+                            uploadAwait(live, bytes, "h3_${UUID.randomUUID()}.png", "", false)
+                        }
+                    }
+                    // 图库图片：从缓存取字节，按缓存键的哈希取名传成 input 素材
+                    else -> {
+                        val picked = src.item
+                        if (picked == null) null else {
+                            val key = picked.toCacheKey()
+                            val bytes = withContext(Dispatchers.IO) {
+                                MediaCache.fetchImage(key, picked.subfolder, picked.type)?.let { b ->
+                                    val out = java.io.ByteArrayOutputStream()
+                                    b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                                    b.recycle()
+                                    out.toByteArray()
+                                }
+                            }
+                            if (bytes == null || bytes.isEmpty()) null else withTimeoutOrNull(120_000) {
+                                uploadAwait(
+                                    live, bytes,
+                                    "h3_ref_${key.keyString.hashCode().toUInt().toString(16)}.png",
+                                    "h3_refs", true
+                                )
+                            }
+                        }
+                    }
+                }
+                if (name != null) names += name
+                if (live !== ConnectionManager.clientOrNull) return@launch
+            }
+            val failed = sources.size - names.size
+            main.post {
+                busy = false
+                if (live !== ConnectionManager.clientOrNull) {
+                    message = context.getString(R.string.h3_msg_switched_upload)
+                    return@post
+                }
+                if (names.isNotEmpty()) placeReferences(names)
+                message = if (failed == 0) context.getString(R.string.h3_pick_added, names.size)
+                else context.getString(R.string.h3_pick_added_partial, names.size, failed)
+            }
+        }
     }
 
     /**
@@ -701,8 +796,47 @@ fun H3StudioContent(
     // ---- upload
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val slot = pendingSlot
+        val batching = pendingBatchAdd
+        pendingBatchAdd = false
         val target = ConnectionManager.clientOrNull
-        if (uri == null || slot == null || target == null) return@rememberLauncherForActivityResult
+        // 批量那趟没有具体格子（slot 为 null），所以这一条先于 slot 判，别把整张图丢掉。
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (batching) {
+            if (target == null) { message = context.getString(R.string.h3_msg_connect_first); return@rememberLauncherForActivityResult }
+            busy = true; message = context.getString(R.string.h3_msg_uploading_image)
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val raw = context.contentResolver.openInputStream(uri)!!.use { it.readNBytes(32 * 1024 * 1024 + 1) }
+                        require(raw.size <= 32 * 1024 * 1024) { context.getString(R.string.h3_err_image_too_big) }
+                        raw
+                    }.getOrNull()
+                }
+                if (bytes == null || bytes.isEmpty()) {
+                    main.post {
+                        busy = false
+                        message = context.getString(R.string.h3_pick_added_partial, 0, 1)
+                    }
+                    return@launch
+                }
+                val name = withTimeoutOrNull(120_000L) {
+                    uploadAwait(target, bytes, "h3_${UUID.randomUUID()}.png", "", false)
+                }
+                main.post {
+                    busy = false
+                    if (target !== ConnectionManager.clientOrNull) {
+                        message = context.getString(R.string.h3_msg_switched_upload)
+                    } else if (name != null) {
+                        placeReferences(listOf(name))
+                        message = context.getString(R.string.h3_pick_added, 1)
+                    } else {
+                        message = context.getString(R.string.h3_pick_added_partial, 0, 1)
+                    }
+                }
+            }
+            return@rememberLauncherForActivityResult
+        }
+        if (slot == null || target == null) return@rememberLauncherForActivityResult
         busy = true; message = context.getString(R.string.h3_msg_uploading_image)
         scope.launch {
             runCatching {
@@ -867,6 +1001,22 @@ fun H3StudioContent(
         sourcePickerSlot = "ref:$index"
     }
 
+    /** 加参考图开的是多选：一次能挑几张由「还剩几格空着的、没被停用的」决定。 */
+    fun startBatchPick() {
+        sourcePickerSlot = "refadd"
+    }
+
+    /**
+     * 批量加图时真正能放的格数：只有空着的、又不是「不提交」状态的格才算数，
+     * 与提交校验用的是同一个上限 [ceiling]。
+     */
+    fun freeEnabledSlots(): Int {
+        val ceiling = minOf(refCapacity, H3Plan.refLimit(spec))
+        return (0 until ceiling).count { i ->
+            draft.refs.getOrNull(i).isNullOrBlank() && i !in draft.disabledRefs
+        }
+    }
+
     /**
      * Add one reference slot. The first [templateSlots] images go straight to the picker — no
      * server probe, no dependence on a cached node definition — and only going past them asks.
@@ -891,9 +1041,10 @@ fun H3StudioContent(
             else context.getString(R.string.h3_refs_min_max, ceiling)
             return
         }
+        // 加图一律走多选面板：一张也好几张也好，一次挑完再一起落地。
         when (val next = H3Plan.nextRefSlot(used, minOf(templateSlots, ceiling), known)) {
-            is H3Plan.NextRef.Pick -> startPick(next.index)
-            H3Plan.NextRef.AskServer -> askCeiling(used) { startPick(used) }
+            is H3Plan.NextRef.Pick -> startBatchPick()
+            H3Plan.NextRef.AskServer -> askCeiling(used) { startBatchPick() }
         }
     }
 
@@ -1395,7 +1546,7 @@ fun H3StudioContent(
                                                 onClick = {
                                                     selectedRef = if (selectedRef == cell) -1 else cell
                                                     if (file.isBlank() && selectedRef == cell) {
-                                                        sourcePickerSlot = "ref:$cell"
+                                                        startPick(cell)
                                                     }
                                                 }
                                             )
@@ -2650,9 +2801,11 @@ fun H3StudioContent(
 
         if (sourcePickerSlot != null) {
             val slot = sourcePickerSlot
+            val batching = slot == "refadd"
             val title = when {
                 slot == "first" -> context.getString(R.string.h3_pick_first_frame)
                 slot == "last" -> context.getString(R.string.h3_pick_last_frame)
+                slot == "refadd" -> context.getString(R.string.h3_pick_ref)
                 slot?.startsWith("ref:") == true -> context.getString(R.string.h3_pick_ref)
                 else -> context.getString(R.string.h3_pick_material)
             }
@@ -2672,9 +2825,18 @@ fun H3StudioContent(
                 onPickFromAlbum = {
                     val s = sourcePickerSlot
                     sourcePickerSlot = null
-                    pendingSlot = s
+                    // 批量那一趟还没有具体的格子，交回系统选择器后按「自动排」处理。
+                    pendingSlot = if (s == "refadd") null else s
+                    pendingBatchAdd = s == "refadd"
                     picker.launch("image/*")
                 },
+                maxPick = if (batching) freeEnabledSlots().coerceAtLeast(1) else 1,
+                onSelectFiles = if (batching) {
+                    { sources ->
+                        sourcePickerSlot = null
+                        addReferencesBatch(sources)
+                    }
+                } else null,
                 onSelectFile = { filename, localPath, item ->
                     val s = sourcePickerSlot
                     sourcePickerSlot = null
@@ -3019,11 +3181,24 @@ private fun H3TurboPipelineBody(
         // 3. 插帧增强 (#173, 若存在：完整保留 1x 关、2x、3x 三档)
         if (hasFrameGen) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.h3_interp_toggle),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                // 显卡要求跟标题同一行：写在下面那行小字隔着几个倍率按钮，看着不知道该管哪一项。
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        stringResource(R.string.h3_interp_toggle),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.h3_interp_gpu_note),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val interpOptions = listOf(
                         "1" to stringResource(R.string.h3_interp_option_off),
@@ -3041,21 +3216,10 @@ private fun H3TurboPipelineBody(
                         }
                     }
                 }
-                Text(
-                    stringResource(R.string.h3_interp_gpu_note),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
-
-        Text(
-            stringResource(R.string.h3_second_pass_note),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
-}
+ }
 
 /** One picked audio clip, read once off the main thread before it is uploaded. */
 private data class H3PickedAudio(
@@ -4377,6 +4541,29 @@ private data class H3Result(
     val duration: String?,
     val uri: Uri
 )
+
+/**
+ * Upload one image and wait for the name the server stored it under.
+ *
+ * 单张那条路是回调式的；批量加图要一张接一张地来，所以这里把回调包成一次等待。
+ * 超时也返回 null，让调用方按「这一张没进来」处理，不至于整批卡住。
+ */
+private suspend fun uploadAwait(
+    client: sh.hnet.comfychair.ComfyUIClient,
+    bytes: ByteArray,
+    name: String,
+    subfolder: String,
+    overwrite: Boolean
+): String? {
+    val deferred = CompletableDeferred<String?>()
+    client.uploadImage(
+        bytes, name,
+        subfolder = subfolder, overwrite = overwrite, returnFullPath = true
+    ) { ok, stored, _, _ ->
+        deferred.complete(if (ok) stored else null)
+    }
+    return withTimeoutOrNull(120_000L) { deferred.await() }
+}
 
 /**
  * Pull the finished video out of `/history/<promptId>` into the media cache. Returns null while the

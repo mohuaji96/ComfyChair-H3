@@ -30,9 +30,11 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -43,11 +45,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -79,6 +83,16 @@ private sealed interface PickerEntry {
     }
 }
 
+/** 面板交回来的一格素材：三种形态之一，调用方按需转成自己要的样子。 */
+data class H3PickedSource(
+    /** 服务器上那份的名字；图库条目与提取帧留它原来的文件名。 */
+    val filename: String,
+    /** 手机上已经有的那份（提取帧），没有就是 null。 */
+    val localPath: String?,
+    /** 来自图库的那一条；服务器素材为 null。 */
+    val item: GalleryItem?
+)
+
 /**
  * Bottom sheet allowing users to pick an input image/reference from the server's own input folder
  * (used by name, nothing uploaded), from an existing gallery image or extracted frame, or from the
@@ -91,6 +105,13 @@ fun H3SourcePickerSheet(
     currentSelectedFile: String? = null,
     onDismiss: () -> Unit,
     onPickFromAlbum: () -> Unit,
+    /**
+     * 一次能挑几张。[maxPick] 为 1（默认）就是老的单选：点一格立刻交回去、面板关掉。
+     * 大于 1 时进入勾选态，勾满就把其余格子压暗，按底部的「加入」一次交回。
+     */
+    maxPick: Int = 1,
+    /** 勾选态的交回口，按勾选顺序给出，个数不超过 [maxPick]。 */
+    onSelectFiles: ((List<H3PickedSource>) -> Unit)? = null,
     /**
      * [localPath] is set for a frame this app wrote: it must be uploaded before it can be used.
      *
@@ -147,6 +168,20 @@ fun H3SourcePickerSheet(
         }
     }
     val totalImages = serverFiles.size + imageItems.size
+
+    // 勾选态：勾着的按勾选顺序排，交回去也是这个顺序。
+    val multi = onSelectFiles != null && maxPick > 1
+    val picked = remember { mutableStateListOf<Pair<String, H3PickedSource>>() }
+    fun toggle(entry: PickerEntry) {
+        val at = picked.indexOfFirst { it.first == entry.key }
+        if (at >= 0) {
+            picked.removeAt(at)
+            return
+        }
+        if (picked.size >= maxPick) return
+        val item = (entry as? PickerEntry.Local)?.item
+        picked.add(entry.key to H3PickedSource(entry.filename, item?.localPath, item))
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -214,15 +249,18 @@ fun H3SourcePickerSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // First tile: "从设备" (upload from phone device)
+                // First tile: "从设备" (upload from phone device).
+                // 勾选态点它会关掉面板去系统选择器，勾着的那几张会跟着丢，所以一旦勾了东西
+                // 这格就不能再点；还没勾的时候仍然能走单张，不至于把相册这条路堵死。
                 item(key = "from_device_tile") {
+                    val fromDeviceBlocked = multi && picked.isNotEmpty()
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (fromDeviceBlocked) 0.15f else 0.45f),
                         modifier = Modifier
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onPickFromAlbum)
+                            .clickable(enabled = !fromDeviceBlocked, onClick = onPickFromAlbum)
                     ) {
                         Column(
                             modifier = Modifier.fillMaxSize(),
@@ -241,6 +279,11 @@ fun H3SourcePickerSheet(
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            if (fromDeviceBlocked) Text(
+                                text = stringResource(R.string.h3_pick_one_at_a_time),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -292,6 +335,9 @@ fun H3SourcePickerSheet(
                 items(entries, key = { it.key }) { entry ->
                     val isSelected = !currentSelectedFile.isNullOrBlank() &&
                         entry.filename == currentSelectedFile
+                    // 勾选态下每格看自己有没有被勾；勾满之后没勾的压暗、点不动。
+                    val isPicked = picked.any { it.first == entry.key }
+                    val blocked = multi && !isPicked && picked.size >= maxPick
                     val bitmap = when (entry) {
                         is PickerEntry.Server -> rememberRetainedBitmap(
                             cacheKey = serverInputKey(entry.file.name),
@@ -313,15 +359,18 @@ fun H3SourcePickerSheet(
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(12.dp))
                             .then(
-                                if (isSelected) {
+                                if (isPicked || (!multi && isSelected)) {
                                     Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
                                 } else {
                                     Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                                 }
                             )
-                            .clickable {
-                                val picked = (entry as? PickerEntry.Local)?.item
-                                onSelectFile(entry.filename, picked?.localPath, picked)
+                            .then(if (blocked) Modifier.alpha(0.35f) else Modifier)
+                            .clickable(enabled = !blocked) {
+                                if (multi) toggle(entry) else {
+                                    val item = (entry as? PickerEntry.Local)?.item
+                                    onSelectFile(entry.filename, item?.localPath, item)
+                                }
                             }
                     ) {
                         if (bitmap != null) {
@@ -343,7 +392,7 @@ fun H3SourcePickerSheet(
                         }
 
                         // Selected checkmark badge in top-right
-                        if (isSelected) {
+                        if (isPicked || (!multi && isSelected)) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -381,6 +430,31 @@ fun H3SourcePickerSheet(
                             }
                         }
                     }
+                }
+            }
+
+            // 勾选态的底部条：勾了几张、最多几张，确认才交回去。单选时这条一直不出现。
+            if (multi) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.h3_pick_count, picked.size, maxPick),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(
+                        onClick = onDismiss
+                    ) { Text(stringResource(R.string.h3_pick_cancel)) }
+                    Button(
+                        enabled = picked.isNotEmpty(),
+                        onClick = { onSelectFiles?.invoke(picked.map { it.second }) }
+                    ) { Text(stringResource(R.string.h3_pick_confirm)) }
                 }
             }
         }
