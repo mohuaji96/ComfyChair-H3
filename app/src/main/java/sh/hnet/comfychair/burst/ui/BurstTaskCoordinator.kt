@@ -227,56 +227,58 @@ object BurstTaskCoordinator {
             runCatching { store.rememberServerNames(project.id, serverId, assetMap) }
         }
 
-        // 1.8 音频：这条链真正会用到的几条，先查漏、再查装不下，最后才上传。
-        // 音频有一处与图不同：图装不下整条提交会被拒，音频同理，报出来的是「哪一条被挤出去」。
+        // 1.8 音频：如果当前工作流支持音频，检查装不下并上传。
+        // 如果工作流本身没有音频口（audioLimit <= 0），则本链直接不处理音频，避免残留音频阻塞提交。
         val audioLimit = spec.audioSlots.size
-        val usedAudioIds = buildSet {
-            addAll(project.publicAudioIds)
-            project.segments.forEach { addAll(it.ownAudioIds) }
-        }
-        val knownAudios = project.audios.map { it.id }.toSet()
-        val orphanAudios = usedAudioIds - knownAudios
-        if (orphanAudios.isNotEmpty()) {
-            return@withContext Result.failure(
-                Exception(context.getString(R.string.h3_burst_err_orphan_audios, orphanAudios.size))
-            )
-        }
-        val audioNameOf = project.audios.associateBy({ it.id }, { it.fileName.ifBlank { it.id } })
-        val audioOverflow = project.segments.mapIndexedNotNull { idx, seg ->
-            val plan = BurstChainPlan.audioPlan(
-                segment = seg,
-                publicNames = project.publicAudioIds,
-                ownNames = seg.ownAudioIds,
-                limit = audioLimit
-            )
-            if (plan.fits) null
-            else context.getString(
-                R.string.h3_burst_err_audios_overflow_segment,
-                idx + 1,
-                plan.dropped.joinToString("、") { audioNameOf[it] ?: it },
-                audioLimit
-            )
-        }
-        if (audioOverflow.isNotEmpty()) {
-            return@withContext Result.failure(
-                Exception(context.getString(R.string.h3_burst_err_audios_overflow, audioOverflow.joinToString("\n")))
-            )
-        }
-
         val audioMap = mutableMapOf<String, String>()
-        val failedAudios = mutableListOf<String>()
-        project.audios.filter { it.id in usedAudioIds }.forEach { audio ->
-            val serverName = uploadAudioIfNeeded(context, client, audio, serverId)
-            if (serverName != null) audioMap[audio.id] = serverName
-            else failedAudios.add(audio.fileName.ifBlank { audio.id })
-        }
-        if (failedAudios.isNotEmpty()) {
-            return@withContext Result.failure(
-                Exception(context.getString(R.string.h3_burst_err_audio_upload_failed, failedAudios.joinToString("、")))
-            )
-        }
-        projectStore?.let { store ->
-            runCatching { store.rememberAudioServerNames(project.id, serverId, audioMap) }
+        if (audioLimit > 0) {
+            val usedAudioIds = buildSet {
+                addAll(project.publicAudioIds)
+                project.segments.forEach { addAll(it.ownAudioIds) }
+            }
+            val knownAudios = project.audios.map { it.id }.toSet()
+            val orphanAudios = usedAudioIds - knownAudios
+            if (orphanAudios.isNotEmpty()) {
+                return@withContext Result.failure(
+                    Exception(context.getString(R.string.h3_burst_err_orphan_audios, orphanAudios.size))
+                )
+            }
+            val audioNameOf = project.audios.associateBy({ it.id }, { it.fileName.ifBlank { it.id } })
+            val audioOverflow = project.segments.mapIndexedNotNull { idx, seg ->
+                val plan = BurstChainPlan.audioPlan(
+                    segment = seg,
+                    publicNames = project.publicAudioIds,
+                    ownNames = seg.ownAudioIds,
+                    limit = audioLimit
+                )
+                if (plan.fits) null
+                else context.getString(
+                    R.string.h3_burst_err_audios_overflow_segment,
+                    idx + 1,
+                    plan.dropped.joinToString("、") { audioNameOf[it] ?: it },
+                    audioLimit
+                )
+            }
+            if (audioOverflow.isNotEmpty()) {
+                return@withContext Result.failure(
+                    Exception(context.getString(R.string.h3_burst_err_audios_overflow, audioOverflow.joinToString("\n")))
+                )
+            }
+
+            val failedAudios = mutableListOf<String>()
+            project.audios.filter { it.id in usedAudioIds }.forEach { audio ->
+                val serverName = uploadAudioIfNeeded(context, client, audio, serverId)
+                if (serverName != null) audioMap[audio.id] = serverName
+                else failedAudios.add(audio.fileName.ifBlank { audio.id })
+            }
+            if (failedAudios.isNotEmpty()) {
+                return@withContext Result.failure(
+                    Exception(context.getString(R.string.h3_burst_err_audio_upload_failed, failedAudios.joinToString("、")))
+                )
+            }
+            projectStore?.let { store ->
+                runCatching { store.rememberAudioServerNames(project.id, serverId, audioMap) }
+            }
         }
 
         // 2. 逐段渲染整图

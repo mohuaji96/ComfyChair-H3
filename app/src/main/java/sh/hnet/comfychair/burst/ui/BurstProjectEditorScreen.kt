@@ -247,6 +247,7 @@ fun BurstProjectEditorScreen(
      * 一个都没开。0 表示不支持，整块音频区都不显示。
      */
     val audioLimit = remember(spec) { spec?.audioSlots?.size ?: 0 }
+    var publicAudioExpanded by remember { mutableStateOf(false) }
 
     val seedExtras = remember(spec) { spec?.extras?.filter { it.input in H3Seed.INPUTS }.orEmpty() }
     val turboKeys = remember(spec) { spec?.let { H3TurboKeys.from(it) } }
@@ -257,8 +258,14 @@ fun BurstProjectEditorScreen(
         project = updated.copy(updatedAt = System.currentTimeMillis())
         saveStateText = context.getString(R.string.h3_burst_saving)
         scope.launch {
-            withContext(Dispatchers.IO) { store.saveProject(project) }
-            saveStateText = context.getString(R.string.h3_burst_auto_saved)
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { store.saveProject(project) }.isSuccess
+            }
+            saveStateText = if (ok) {
+                context.getString(R.string.h3_burst_auto_saved)
+            } else {
+                context.getString(R.string.h3_burst_save_failed)
+            }
         }
     }
 
@@ -810,64 +817,72 @@ fun BurstProjectEditorScreen(
                                 )
                             )
                         }
-                    }
-                }
-            }
+                        if (audioLimit > 0) {
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                thickness = 0.5.dp
+                            )
+                            Spacer(Modifier.height(8.dp))
 
-            // Card 1.5: 公共音频（工作流没开音频口就整块不显示）
-            if (audioLimit > 0) item {
-                EditorCard(
-                    title = stringResource(R.string.h3_burst_audio_title),
-                    subtitle = stringResource(R.string.h3_burst_audio_sub)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.h3_burst_audio_count,
-                                project.publicAudioIds.size,
-                                audioLimit
-                            ),
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedButton(
-                            onClick = {
-                                pendingAudioSegmentId = null
-                                audioPickLauncher.launch("audio/*")
-                            },
-                            enabled = project.publicAudioIds.size < audioLimit
-                        ) {
-                            Text(stringResource(R.string.h3_burst_audio_add))
-                        }
-                    }
-
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.h3_burst_audio_help),
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 17.sp
-                    )
-                    Spacer(Modifier.height(12.dp))
-
-                    if (project.publicAudioIds.isEmpty()) {
-                        EmptyHint(
-                            icon = Icons.Outlined.ViewTimeline,
-                            title = stringResource(R.string.h3_burst_audio_none),
-                            desc = stringResource(R.string.h3_burst_audio_none_desc)
-                        )
-                    }
-                    if (project.publicAudioIds.isNotEmpty()) {
-                        BurstAudioList(
-                            audios = project.publicAudioIds.mapNotNull { id -> project.audios.firstOrNull { it.id == id } },
-                            onRemove = { audioId ->
-                                markTouched(store.detachPublicAudio(project, audioId))
+                            val publicAudios = project.publicAudioIds.mapNotNull { id ->
+                                project.audios.firstOrNull { it.id == id }
                             }
-                        )
+                            BurstAudioSection(
+                                audios = publicAudios,
+                                max = audioLimit,
+                                expanded = publicAudioExpanded,
+                                onToggle = { publicAudioExpanded = !publicAudioExpanded },
+                                onAdd = {
+                                    pendingAudioSegmentId = null
+                                    audioPickLauncher.launch("audio/*")
+                                },
+                                onReplace = { oldAudioId ->
+                                    pendingAudioSegmentId = null
+                                    markTouched(store.detachPublicAudio(project, oldAudioId))
+                                    audioPickLauncher.launch("audio/*")
+                                },
+                                onRemove = { audioId ->
+                                    markTouched(store.detachPublicAudio(project, audioId))
+                                }
+                            )
+                        } else if (project.publicAudioIds.isNotEmpty() || project.segments.any { it.ownAudioIds.isNotEmpty() }) {
+                            val count = (project.publicAudioIds + project.segments.flatMap { it.ownAudioIds }).distinct().size
+                            Spacer(Modifier.height(10.dp))
+                            Surface(
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.h3_burst_audio_ignored_hint, count),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            markTouched(
+                                                project.copy(
+                                                    publicAudioIds = emptyList(),
+                                                    segments = project.segments.map { it.copy(ownAudioIds = emptyList()) }
+                                                )
+                                            )
+                                        }
+                                    ) {
+                                        Text(
+                                            stringResource(R.string.h3_burst_clear_audios),
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2231,10 +2246,133 @@ private fun saveTailPng(context: android.content.Context, png: ByteArray, segmen
  * 动任意一格即脱离（开关自己关掉，当前内容就地留下）。
  */
 /**
- * 参考音频列表：一行一条，序号 + 文件名 + 真实长度 + 删除。
+ * 连拍参考音频折叠条组件：完全复刻 H3 主屏「音频参考（可选）」视觉与交互规范。
  *
- * 不做缩略图格：音频没有封面，画成方块就是一排看不出区别的空格子，文件名和秒数才认得出来。
- * 秒数只是给人看的一个数：它不参与分段时长，也不会被裁，整条都当参考用。
+ * 顶栏：左侧「音频参考（可选）」，右侧「未选 ▾」或「已选 N / Max ▾」，整行可点击展开/收起。
+ * 展开后：
+ * - 列表条目：A1 / A2 标号 + 文件名 + 时长 + 替换按钮 + 移除按钮
+ * - 添加按钮：未达上限时显示「添加第 N 段音频」全宽外边框按钮
+ * - 说明文字：音频只给音色不带台词，长度不参与分段时长也不裁
+ */
+@Composable
+private fun BurstAudioSection(
+    audios: List<BurstAudio>,
+    max: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onAdd: () -> Unit,
+    onReplace: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .clickable(onClick = onToggle)
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.h3_audio_ref),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (audios.isEmpty()) {
+                    stringResource(R.string.h3_not_selected_short)
+                } else {
+                    stringResource(R.string.h3_burst_audio_count, audios.size, max)
+                },
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                color = if (audios.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant
+                else MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = if (expanded) "  \u25be" else "  \u25b8",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (expanded) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.h3_burst_audio_help),
+                style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                lineHeight = 15.sp
+            )
+            Spacer(Modifier.height(6.dp))
+
+            audios.forEachIndexed { index, audio ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = "A${index + 1}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = audio.fileName.ifBlank { "audio_${audio.id.take(4)}" },
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val label = audio.lengthLabel()
+                    if (label.isNotBlank()) {
+                        Text(
+                            text = " · $label",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = { onReplace(audio.id) }) {
+                        Text(stringResource(R.string.h3_replace), style = MaterialTheme.typography.labelSmall)
+                    }
+                    TextButton(onClick = { onRemove(audio.id) }) {
+                        Text(stringResource(R.string.h3_remove), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            if (audios.size < max) {
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = onAdd,
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.h3_add_audio_n, audios.size + 1),
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 以前的卡片列表，保留作为兼容接口或简短列表展示。
  */
 @Composable
 private fun BurstAudioList(
@@ -2885,14 +3023,20 @@ private fun SegmentCard(
                         )
                         Spacer(Modifier.height(8.dp))
 
+                        var segAudioExpanded by remember { mutableStateOf(false) }
                         val ownAudios = segment.ownAudioIds.mapNotNull { audioOf(it) }
-                        if (ownAudios.isNotEmpty()) {
-                            BurstAudioList(audios = ownAudios, onRemove = onRemoveAudio)
-                            Spacer(Modifier.height(6.dp))
-                        }
-                        OutlinedButton(onClick = onAddAudio) {
-                            Text(stringResource(R.string.h3_burst_audio_add))
-                        }
+                        BurstAudioSection(
+                            audios = ownAudios,
+                            max = audioLimit,
+                            expanded = segAudioExpanded,
+                            onToggle = { segAudioExpanded = !segAudioExpanded },
+                            onAdd = onAddAudio,
+                            onReplace = { oldId ->
+                                onRemoveAudio(oldId)
+                                onAddAudio()
+                            },
+                            onRemove = onRemoveAudio
+                        )
 
                         // 装上几条、能不能装下，当场说清楚：等到提交才被拦下来，用户已经排完一遍了。
                         val carried = (if (segment.usePublicAudios) publicAudios.size else 0) + ownAudios.size

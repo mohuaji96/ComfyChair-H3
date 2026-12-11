@@ -468,8 +468,17 @@ class BurstProjectStore(private val rootDir: File) {
         return AssetReferences(audioId, positions, refSegments)
     }
 
-    /** 彻底删除一条音频：素材库、公共名单、各段自己的名单里一并去掉。 */
+    /** 彻底删除一条音频：素材库、公共名单、各段自己的名单里一并去掉，并删除本地临时文件。 */
     fun removeAudio(project: BurstProject, audioId: String): BurstProject {
+        val target = project.audios.firstOrNull { it.id == audioId }
+        target?.localUri?.let { path ->
+            runCatching {
+                val f = File(path)
+                if (f.exists() && f.parentFile?.name == "burst_assets") {
+                    f.delete()
+                }
+            }
+        }
         val updated = project.copy(
             audios = project.audios.filter { it.id != audioId },
             publicAudioIds = project.publicAudioIds - audioId,

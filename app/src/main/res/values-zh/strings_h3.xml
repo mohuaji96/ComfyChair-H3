@@ -506,6 +506,9 @@
     <string name="h3_burst_editor_title">项目编辑器</string>
     <string name="h3_burst_saved">已保存</string>
     <string name="h3_burst_saving">保存中…</string>
+    <string name="h3_burst_save_failed">保存失败</string>
+    <string name="h3_burst_audio_ignored_hint">当前工作流不支持音频，已忽略 %1$d 条音频</string>
+    <string name="h3_burst_clear_audios">清空全部音频</string>
     <string name="h3_burst_auto_saved">已自动保存</string>
     <string name="h3_burst_save_exit">保存退出</string>
     <string name="h3_burst_save_draft">保存草稿</string>
