@@ -799,6 +799,9 @@
     <string name="h3_burst_seg_audio_title">Segment audio</string>
     <string name="h3_burst_seg_audio_help">Left empty it uses the public audio; anything added here comes after it.</string>
     <string name="h3_burst_use_public_audios">Use public audio</string>
+    <string name="h3_burst_seg_audio_inherited">Inherited project audio</string>
+    <string name="h3_burst_seg_audio_custom">Custom for segment</string>
+    <string name="h3_burst_seg_audio_restore">Restore project audio</string>
     <string name="h3_burst_overview_audio">Public audio</string>
     <string name="h3_burst_seg_refs_title">Segment references</string>
     <string name="h3_burst_seg_refs_help">From the second segment on, the last cell is the previous tail frame.</string>

@@ -2263,6 +2263,7 @@ private fun BurstAudioSection(
     onAdd: () -> Unit,
     onReplace: (String) -> Unit,
     onRemove: (String) -> Unit,
+    badgeText: String? = null,
     modifier: Modifier = Modifier
 ) {
     Column(modifier.fillMaxWidth()) {
@@ -2279,6 +2280,15 @@ private fun BurstAudioSection(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium
             )
+            badgeText?.let { badge ->
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(Modifier.weight(1f))
             Text(
                 text = if (audios.isEmpty()) {
@@ -2995,6 +3005,13 @@ private fun SegmentCard(
                     if (audioLimit > 0) {
                         Spacer(Modifier.height(14.dp))
 
+                        val isCustomAudio = !segment.usePublicAudios || segment.ownAudioIds.isNotEmpty()
+                        val visibleAudios = if (isCustomAudio) {
+                            segment.ownAudioIds.mapNotNull { audioOf(it) }
+                        } else {
+                            publicAudios
+                        }
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -3005,45 +3022,61 @@ private fun SegmentCard(
                                 fontWeight = FontWeight.Medium,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
-                                text = stringResource(R.string.h3_burst_use_public_audios),
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Switch(
-                                checked = segment.usePublicAudios,
-                                onCheckedChange = { on -> onUpdate(segment.copy(usePublicAudios = on)) }
-                            )
+                            if (isCustomAudio) {
+                                TextButton(
+                                    onClick = {
+                                        onUpdate(segment.copy(usePublicAudios = true, ownAudioIds = emptyList()))
+                                    }
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.h3_burst_seg_audio_restore),
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
                         }
-                        Text(
-                            text = stringResource(R.string.h3_burst_seg_audio_help),
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
+
+                        Spacer(Modifier.height(4.dp))
 
                         var segAudioExpanded by remember { mutableStateOf(false) }
-                        val ownAudios = segment.ownAudioIds.mapNotNull { audioOf(it) }
                         BurstAudioSection(
-                            audios = ownAudios,
+                            audios = visibleAudios,
                             max = audioLimit,
                             expanded = segAudioExpanded,
+                            badgeText = if (isCustomAudio) {
+                                stringResource(R.string.h3_burst_seg_audio_custom)
+                            } else if (publicAudios.isNotEmpty()) {
+                                stringResource(R.string.h3_burst_seg_audio_inherited)
+                            } else null,
                             onToggle = { segAudioExpanded = !segAudioExpanded },
-                            onAdd = onAddAudio,
-                            onReplace = { oldId ->
-                                onRemoveAudio(oldId)
+                            onAdd = {
+                                if (!isCustomAudio) {
+                                    // 动了音频直接转为本段独立音频
+                                    onUpdate(segment.copy(usePublicAudios = false, ownAudioIds = publicAudios.map { it.id }))
+                                }
                                 onAddAudio()
                             },
-                            onRemove = onRemoveAudio
+                            onReplace = { oldId ->
+                                if (!isCustomAudio) {
+                                    onUpdate(segment.copy(usePublicAudios = false, ownAudioIds = publicAudios.map { it.id } - oldId))
+                                } else {
+                                    onRemoveAudio(oldId)
+                                }
+                                onAddAudio()
+                            },
+                            onRemove = { oldId ->
+                                if (!isCustomAudio) {
+                                    onUpdate(segment.copy(usePublicAudios = false, ownAudioIds = publicAudios.map { it.id } - oldId))
+                                } else {
+                                    onRemoveAudio(oldId)
+                                }
+                            }
                         )
 
-                        // 装上几条、能不能装下，当场说清楚：等到提交才被拦下来，用户已经排完一遍了。
-                        val carried = (if (segment.usePublicAudios) publicAudios.size else 0) + ownAudios.size
-                        if (carried > audioLimit) {
+                        if (visibleAudios.size > audioLimit) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = stringResource(R.string.h3_burst_audio_over_hint, carried, audioLimit),
+                                text = stringResource(R.string.h3_burst_audio_over_hint, visibleAudios.size, audioLimit),
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.error
                             )

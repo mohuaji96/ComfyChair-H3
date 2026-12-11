@@ -49,7 +49,8 @@ object SubmitPreflight {
         "LoadImageOutput" to setOf("image"),
         "VHS_LoadVideo" to setOf("video"),
         "VHS_LoadVideoPath" to setOf("video"),
-        "VHS_LoadAudioUpload" to setOf("audio")
+        "VHS_LoadAudioUpload" to setOf("audio"),
+        "LoadAudio" to setOf("audio")
     )
 
     /** Compares names ignoring the folder separator only; case and unicode are preserved. */

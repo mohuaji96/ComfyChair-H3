@@ -799,6 +799,9 @@
     <string name="h3_burst_seg_audio_title">本段音频</string>
     <string name="h3_burst_seg_audio_help">留空就沿用公共音频；这里加的排在公共之后。</string>
     <string name="h3_burst_use_public_audios">沿用公共音频</string>
+    <string name="h3_burst_seg_audio_inherited">已沿用项目音频</string>
+    <string name="h3_burst_seg_audio_custom">本段专属</string>
+    <string name="h3_burst_seg_audio_restore">恢复沿用</string>
     <string name="h3_burst_overview_audio">公共音频</string>
     <string name="h3_burst_seg_refs_title">本段参考素材</string>
     <string name="h3_burst_seg_refs_help">第二段起最后一格留给上一段的尾帧。</string>

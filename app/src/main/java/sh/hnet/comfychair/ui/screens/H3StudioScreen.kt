@@ -779,12 +779,15 @@ fun H3StudioContent(
                     else if (ok && name != null) {
                         val index = pendingAudio.coerceAtLeast(0)
                         val audios = draft.audios.toMutableList()
+                        val names = draft.audioNames.toMutableList()
                         val seconds = draft.audioSeconds.toMutableList()
                         while (audios.size <= index) audios.add("")
+                        while (names.size <= index) names.add("")
                         while (seconds.size <= index) seconds.add("")
                         audios[index] = name
+                        names[index] = picked.name
                         seconds[index] = picked.seconds?.let { "%.1fs".format(it) }.orEmpty()
-                        update(draft.copy(audios = audios, audioSeconds = seconds))
+                        update(draft.copy(audios = audios, audioNames = names, audioSeconds = seconds))
                         message = context.getString(R.string.h3_msg_audio_added, index + 1)
                     } else message = context.getString(R.string.h3_msg_audio_upload_failed, error ?: context.getString(R.string.h3_msg_no_filename))
                 }
@@ -1492,6 +1495,7 @@ fun H3StudioContent(
                             H3Divider()
                             H3AudioSection(
                                 files = draft.audios,
+                                displayNames = draft.audioNames,
                                 seconds = draft.audioSeconds,
                                 max = spec.audioSlots.size,
                                 expanded = showAudio,
@@ -1501,6 +1505,7 @@ fun H3StudioContent(
                                 onRemove = { index ->
                                     update(draft.copy(
                                         audios = draft.audios.filterIndexed { i, _ -> i != index },
+                                        audioNames = draft.audioNames.filterIndexed { i, _ -> i != index },
                                         audioSeconds = draft.audioSeconds.filterIndexed { i, _ -> i != index }
                                     ))
                                 }
@@ -2839,6 +2844,7 @@ internal data class H3Draft(
     val last: String = "",
     /** Standalone reference audio in slot order; the durations are display-only. */
     val audios: List<String> = emptyList(),
+    val audioNames: List<String> = emptyList(),
     val audioSeconds: List<String> = emptyList(),
     /** Reference videos in slot order; each one a file already on the server. */
     val videos: List<String> = emptyList(),
@@ -3234,6 +3240,9 @@ private class H3DraftStore(context: android.content.Context) {
             audios = o.optJSONArray("audios")?.let { arr ->
                 (0 until arr.length()).map { arr.optString(it) }
             }.orEmpty(),
+            audioNames = o.optJSONArray("audioNames")?.let { arr ->
+                (0 until arr.length()).map { arr.optString(it) }
+            }.orEmpty(),
              audioSeconds = o.optJSONArray("audioSeconds")?.let { arr ->
                  (0 until arr.length()).map { arr.optString(it) }
              }.orEmpty(),
@@ -3272,6 +3281,7 @@ private class H3DraftStore(context: android.content.Context) {
             .put("continuationOwner", draft.continuationOwner)
             .put("continuationFlag", draft.continuationFlag)
         o.put("audios", JSONArray().also { arr -> draft.audios.forEach { arr.put(it) } })
+        o.put("audioNames", JSONArray().also { arr -> draft.audioNames.forEach { arr.put(it) } })
         o.put("audioSeconds", JSONArray().also { arr -> draft.audioSeconds.forEach { arr.put(it) } })
         o.put("videos", JSONArray().also { arr -> draft.videos.forEach { arr.put(it) } })
         o.put("refs", JSONArray().also { arr -> draft.refs.forEach { arr.put(it) } })
@@ -4115,6 +4125,7 @@ private fun H3RefAddTile(
 @Composable
 private fun H3AudioSection(
     files: List<String>,
+    displayNames: List<String> = emptyList(),
     seconds: List<String>,
     max: Int,
     expanded: Boolean,
@@ -4150,7 +4161,8 @@ private fun H3AudioSection(
                     Text("A${index + 1}", style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Spacer(Modifier.width(8.dp))
-                    Text(file, style = MaterialTheme.typography.labelSmall, maxLines = 1,
+                    val title = displayNames.getOrNull(index)?.takeIf { it.isNotBlank() } ?: file
+                    Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     val shown = seconds.getOrNull(index).orEmpty()
                     if (shown.isNotEmpty()) Text(
