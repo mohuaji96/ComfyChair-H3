@@ -104,7 +104,12 @@ import sh.hnet.comfychair.ui.components.H3LabeledField
 import sh.hnet.comfychair.ui.components.H3LabeledTextBox
 import sh.hnet.comfychair.ui.components.H3PanelTile
 import sh.hnet.comfychair.ui.components.H3PickedSource
+import sh.hnet.comfychair.ui.components.H3AssetViewHintRow
 import sh.hnet.comfychair.ui.components.H3SourcePickerSheet
+import sh.hnet.comfychair.ui.components.LocalMediaViewer
+import sh.hnet.comfychair.ui.components.h3LocalAssetItem
+import sh.hnet.comfychair.ui.components.h3MarkViewHintSeen
+import sh.hnet.comfychair.ui.components.h3ViewHintSeen
 import sh.hnet.comfychair.ui.components.serverInputKey
 import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.util.ServerInputs
@@ -221,6 +226,10 @@ fun BurstProjectEditorScreen(
 
     /** 公共素材里选中的那一格，-1 表示没选。 */
     var publicSelected by remember { mutableStateOf(-1) }
+    // 素材图的全屏查看沿用 App 里那套查看器；连拍这边用的是手机上那份文件。
+    val mediaViewer = LocalMediaViewer.current
+    // 「长按能放大」这条只讲一次，与主屏共用同一条记录。
+    var showViewHint by remember { mutableStateOf(!h3ViewHintSeen(context)) }
     /** 每段选中的那一格；按段 id 记，滚出屏幕也不会丢。 */
     var segmentSelected by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
 
@@ -299,6 +308,22 @@ fun BurstProjectEditorScreen(
 
     fun tailPresent(index: Int, segment: BurstSegment): Boolean =
         index > 0 && segment.continuationMode == ContinuationMode.AUTO_TAIL
+
+    /**
+     * 一组素材的全屏查看：按提交顺序翻页，从点中的那张开始。
+     *
+     * 读不出文件的那几张直接跳过——查看器里翻到一张空白比少一张更让人以为丢图。
+     */
+    fun openAssetViewer(ids: List<String>, atId: String?) {
+        val pairs = ids.mapNotNull { id ->
+            val asset = assetOf(id) ?: return@mapNotNull null
+            if (asset.localUri.isBlank()) return@mapNotNull null
+            id to h3LocalAssetItem(asset.localUri, asset.fileName)
+        }
+        if (pairs.isEmpty()) return
+        val start = pairs.indexOfFirst { it.first == atId }.coerceAtLeast(0)
+        mediaViewer.openGallery(pairs.map { it.second }, start, readOnly = true) {}
+    }
 
     /**
      * 段里动一格就脱离公共素材：当前看到的名单就地变成自己的名单，开关自己关掉。
@@ -897,6 +922,13 @@ fun BurstProjectEditorScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 17.sp
                     )
+                    // 主屏那边没看到这条提示的人，第一次在连拍里见到素材图也能看到一次。
+                    if (showViewHint && project.publicAssetIds.isNotEmpty()) {
+                        H3AssetViewHintRow(onDismiss = {
+                            h3MarkViewHintSeen(context)
+                            showViewHint = false
+                        })
+                    }
                     Spacer(Modifier.height(12.dp))
 
                     if (project.publicAssetIds.isEmpty()) {
@@ -919,7 +951,10 @@ fun BurstProjectEditorScreen(
                             selectedIndex = publicSelected,
                             canAdd = project.publicAssetIds.size < MAX_REFS,
                             onSelect = { publicSelected = it },
-                            onAdd = { addPublicAsset() }
+                            onAdd = { addPublicAsset() },
+                            onView = { index ->
+                                openAssetViewer(project.publicAssetIds, project.publicAssetIds.getOrNull(index))
+                            }
                         )
 
                         if (publicSelected in project.publicAssetIds.indices) {
@@ -927,6 +962,9 @@ fun BurstProjectEditorScreen(
                             Spacer(Modifier.height(8.dp))
                             BurstRefActionRow(
                                 actions = listOf(
+                                    stringResource(R.string.h3_view_asset_short) to {
+                                        openAssetViewer(project.publicAssetIds, id)
+                                    },
                                     stringResource(R.string.h3_burst_prepend) to if (publicSelected > 0) {
                                         {
                                             val list = project.publicAssetIds.toMutableList()
@@ -2654,6 +2692,19 @@ private fun SegmentCard(
     val visible = if (segment.usePublicAssets) (publicIds + own).distinct() else own
     val cap = if (tail) MAX_REFS - 1 else MAX_REFS
 
+    // 素材图放大看：本段真正会带上的那几张，按提交顺序翻页；缺文件的那几张跳过。
+    val mediaViewer = LocalMediaViewer.current
+    fun openViewer(atId: String?) {
+        val pairs = visible.mapNotNull { id ->
+            val asset = assetOf(id) ?: return@mapNotNull null
+            if (asset.localUri.isBlank()) return@mapNotNull null
+            id to h3LocalAssetItem(asset.localUri, asset.fileName)
+        }
+        if (pairs.isEmpty()) return
+        val start = pairs.indexOfFirst { it.first == atId }.coerceAtLeast(0)
+        mediaViewer.openGallery(pairs.map { it.second }, start, readOnly = true) {}
+    }
+
     val cells = buildList {
         visible.forEachIndexed { i, id ->
             val asset = assetOf(id)
@@ -3127,7 +3178,9 @@ private fun SegmentCard(
                         selectedIndex = selectedCell,
                         canAdd = visible.size < cap,
                         onSelect = { if (it < visible.size) onSelectCell(it) },
-                        onAdd = onAddRef
+                        onAdd = onAddRef,
+                        // 尾帧格不算在这一组的翻页里：它是上一段接过来的，不是本段自己的素材。
+                        onView = { index -> openViewer(visible.getOrNull(index)) }
                     )
                     // 一张图都没有的段不再被拦，直接按提示词生成；说一句免得以为漏配了。
                     if (visible.isEmpty()) {
@@ -3143,6 +3196,9 @@ private fun SegmentCard(
                         Spacer(Modifier.height(8.dp))
                         BurstRefActionRow(
                             actions = listOf(
+                                stringResource(R.string.h3_view_asset_short) to {
+                                    openViewer(visible.getOrNull(selectedCell))
+                                },
                                 stringResource(R.string.h3_burst_prepend) to if (selectedCell > 0) {
                                     {
                                         onMutateCells { list ->

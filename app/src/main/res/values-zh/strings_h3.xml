@@ -210,6 +210,10 @@
     <string name="h3_note_both">提交首帧 + 尾帧</string>
     <string name="h3_order_hint_empty">点方框上传第一张；顺序即 &lt;Picture 1..N&gt;。</string>
     <string name="h3_order_hint">顺序即 &lt;Picture 1..N&gt;；点方块选中后可前移、后移、禁用或删除。</string>
+    <string name="h3_view_asset">查看大图</string>
+    <string name="h3_view_asset_short">查看</string>
+    <string name="h3_view_hint">长按素材图，或点右上角的放大镜，可放大查看。</string>
+    <string name="h3_view_hint_ok">知道了</string>
     <string name="h3_audio_order_hint">提示词里按顺序用 &lt;Audio 1..N&gt; 指代这些音频。</string>
     <string name="h3_note_t2v_card">两张都空着就是文生视频，不提交任何图片。</string>
     <string name="h3_note_i2v_card">只填首帧就是图生视频；再填尾帧即变成首尾帧视频。</string>

@@ -68,8 +68,18 @@ class MediaViewerOpener(private val context: Context, private val viewModel: Med
      *
      * @param onClosed Gets the file name of the item shown last
      */
-    fun openGallery(items: List<MediaViewerItem>, index: Int, onClosed: (String?) -> Unit = {}) {
-        viewModel.open(context, ViewerMode.GALLERY, items, index, onClosed = onClosed)
+    fun openGallery(
+        items: List<MediaViewerItem>,
+        index: Int,
+        /** 素材图：只给看和下载，分享 / 用作素材 / 详情 / 删除都不出现。 */
+        readOnly: Boolean = false,
+        onClosed: (String?) -> Unit = {}
+    ) {
+        viewModel.open(
+            context, ViewerMode.GALLERY, items, index,
+            readOnly = readOnly,
+            onClosed = onClosed
+        )
     }
 
     /**

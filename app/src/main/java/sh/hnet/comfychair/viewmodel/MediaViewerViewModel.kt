@@ -115,7 +115,14 @@ data class MediaViewerUiState(
     val isUiVisible: Boolean = true,
     val isLoading: Boolean = false,
     val currentBitmap: Bitmap? = null,
-    val currentVideoUri: Uri? = null
+    val currentVideoUri: Uri? = null,
+    /**
+     * 素材图的查看：只给看和下载。
+     *
+     * 素材不属于任何任务，分享、用作素材、详情在这里都没意义；删除尤其危险——服务器删的是
+     * 整个任务，从素材图按下会连带删掉同一任务下所有已生成的结果。
+     */
+    val readOnly: Boolean = false
 ) {
     val currentItem: MediaViewerItem?
         get() = items.getOrNull(currentIndex)
@@ -196,6 +203,8 @@ class MediaViewerViewModel : ViewModel() {
         singleBitmap: Bitmap? = null,
         singleVideoUri: Uri? = null,
         originKey: String? = null,
+        /** 素材图查看：只保留下载，其余动作（含删除）一律不出现。 */
+        readOnly: Boolean = false,
         onClosed: (String?) -> Unit = {}
     ) {
         // A new session: nothing from the previous one carries over
@@ -206,7 +215,7 @@ class MediaViewerViewModel : ViewModel() {
         _hasDeletedItems.value = false
         this.onClosed = onClosed
         singleOriginKey = originKey
-        initialize(context, mode, items, initialIndex, singleBitmap, singleVideoUri)
+        initialize(context, mode, items, initialIndex, singleBitmap, singleVideoUri, readOnly)
         _isOpen.value = true
     }
 
@@ -235,7 +244,8 @@ class MediaViewerViewModel : ViewModel() {
         items: List<MediaViewerItem>,
         initialIndex: Int,
         singleBitmap: Bitmap? = null,
-        singleVideoUri: Uri? = null
+        singleVideoUri: Uri? = null,
+        readOnly: Boolean = false
     ) {
         applicationContext = context.applicationContext
 
@@ -245,7 +255,8 @@ class MediaViewerViewModel : ViewModel() {
             currentIndex = initialIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
             currentBitmap = singleBitmap,
             currentVideoUri = singleVideoUri,
-            isLoading = mode == ViewerMode.GALLERY && items.isNotEmpty()
+            isLoading = mode == ViewerMode.GALLERY && items.isNotEmpty(),
+            readOnly = readOnly
         )
 
         // For gallery mode, set up priorities and load current item

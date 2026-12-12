@@ -1,0 +1,12 @@
+v0.9.8.8382.672-h3
+
+Uploaded reference images can now be viewed full screen, on both the H3 screen and the burst workspace.
+
+- Images open full screen: long press any image, tap the magnifier in its corner, or select it and tap View
+- Full screen viewing pages in submit order, starting from the image tapped, with pinch zoom and pan
+- Asset viewing keeps Download as its only action: a reference image belongs to no generation job, so share, use as source, details and delete are not shown
+- First frame, last frame, references, burst public assets and segment assets all support it
+- The magnifier in a tile's corner lines up with the P badge in the opposite corner
+- Long pressing a tile gives a short haptic tick
+- A one-time hint appears the first time an image is present, dismissed with Got it, shared between the main screen and the burst editor
+- A local preview is kept, so images can still be viewed offline

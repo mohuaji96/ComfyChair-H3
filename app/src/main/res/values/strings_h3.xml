@@ -210,6 +210,10 @@
     <string name="h3_note_both">First and last frame</string>
     <string name="h3_order_hint_empty">Tap a box to upload the first one; order is &lt;Picture 1..N&gt;.</string>
     <string name="h3_order_hint">Order is &lt;Picture 1..N&gt;; tap a tile to move it left or right, disable it or delete it.</string>
+    <string name="h3_view_asset">View full size</string>
+    <string name="h3_view_asset_short">View</string>
+    <string name="h3_view_hint">Long press an image, or tap the magnifier in its corner, to see it full size.</string>
+    <string name="h3_view_hint_ok">Got it</string>
     <string name="h3_audio_order_hint">Refer to these tracks in order as &lt;Audio 1..N&gt;.</string>
     <string name="h3_note_t2v_card">Both empty means text to video; no image is submitted.</string>
     <string name="h3_note_i2v_card">A first frame alone makes image to video; add a last frame and it becomes first-and-last-frame video.</string>

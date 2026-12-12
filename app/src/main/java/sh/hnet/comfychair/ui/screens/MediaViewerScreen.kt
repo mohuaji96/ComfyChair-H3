@@ -473,8 +473,8 @@ fun MediaViewerScreen(
                 MediaViewerFloatingToolbar(
                     // Decided by the item alone: loading state changes with every page and would make the menu flicker
                     isVideo = uiState.currentItem?.isVideo == true,
-                    // Gallery items only (a result on a generation screen isn't deleted from here)
-                    onDelete = if (uiState.mode == ViewerMode.GALLERY) {
+                    // 素材图查看只保留下载：其余动作在这里既不适用、删除还会连带删掉整个任务的结果
+                    onDelete = if (uiState.readOnly) null else if (uiState.mode == ViewerMode.GALLERY) {
                         {
                             // The server deletes whole jobs: with more results than this one, ask first
                             val job = uiState.currentItem?.promptId
@@ -483,8 +483,8 @@ fun MediaViewerScreen(
                         }
                     } else null,
                     onSave = { viewModel.saveCurrentItem() },
-                    onShare = { viewModel.shareCurrentItem() },
-                    onUseAsSource = { target, currentFrame ->
+                    onShare = if (uiState.readOnly) null else ({ viewModel.shareCurrentItem() }),
+                    onUseAsSource = if (uiState.readOnly) null else ({ target, currentFrame ->
                         scope.launch {
                             // Read before closing: the viewer's state is cleared on close
                             val media = if (currentFrame) {
@@ -512,8 +512,8 @@ fun MediaViewerScreen(
                                 AppErrors.report(context, messageRes)
                             }
                         }
-                    },
-                    onInfo = { showMetadataSheet = true },
+                    }),
+                    onInfo = if (uiState.readOnly) null else ({ showMetadataSheet = true }),
                     // A video stops on the frame shown, which Edit/Animate this frame take
                     onMenuOpenChange = { open ->
                         toolbarMenuOpen = open
@@ -569,9 +569,10 @@ private fun MediaViewerFloatingToolbar(
     isVideo: Boolean,
     onDelete: (() -> Unit)?,
     onSave: () -> Unit,
-    onShare: () -> Unit,
-    onUseAsSource: (target: SourceTarget, currentFrame: Boolean) -> Unit,
-    onInfo: () -> Unit,
+    /** 素材图查看只保留下载，其余传 null 就不渲染。 */
+    onShare: (() -> Unit)?,
+    onUseAsSource: ((target: SourceTarget, currentFrame: Boolean) -> Unit)?,
+    onInfo: (() -> Unit)?,
     onMenuOpenChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -589,18 +590,22 @@ private fun MediaViewerFloatingToolbar(
     )
     HorizontalFloatingToolbar(expanded = true, modifier = modifier) {
         TooltipIconButton(Icons.Rounded.Download, stringResource(R.string.media_viewer_save), onSave)
-        TooltipIconButton(Icons.Rounded.Share, stringResource(R.string.media_viewer_share), onShare)
-        if (isVideo) {
-            TooltipIconButton(
-                Icons.Rounded.CameraAlt,
-                extractFrameLabel,
-                {
-                    SharedVideoPlayer.pause()
-                    onUseAsSource(SourceTarget.EXTRACT_FRAME_TO_GALLERY, true)
-                }
-            )
+        onShare?.let {
+            TooltipIconButton(Icons.Rounded.Share, stringResource(R.string.media_viewer_share), it)
         }
-        Box {
+        if (isVideo && onUseAsSource != null) {
+            onUseAsSource?.let { useAsSource ->
+                TooltipIconButton(
+                    Icons.Rounded.CameraAlt,
+                    extractFrameLabel,
+                    {
+                        SharedVideoPlayer.pause()
+                        useAsSource(SourceTarget.EXTRACT_FRAME_TO_GALLERY, true)
+                    }
+                )
+            }
+        }
+        onUseAsSource?.let { useAsSource -> Box {
             TooltipIconButton(
                 Icons.AutoMirrored.Rounded.Input,
                 stringResource(R.string.button_use_as_source),
@@ -628,7 +633,7 @@ private fun MediaViewerFloatingToolbar(
                             leadingIcon = { Icon(icon, contentDescription = null) },
                             onClick = {
                                 sourceMenuOpen = false
-                                onUseAsSource(target, currentFrame)
+                                useAsSource(target, currentFrame)
                             }
                         )
                     }
@@ -652,14 +657,16 @@ private fun MediaViewerFloatingToolbar(
                             leadingIcon = { Icon(icon, contentDescription = null) },
                             onClick = {
                                 sourceMenuOpen = false
-                                onUseAsSource(target, isVideo)
+                                useAsSource(target, isVideo)
                             }
                         )
                     }
                 }
             }
+        } }
+        onInfo?.let {
+            TooltipIconButton(Icons.Outlined.Info, stringResource(R.string.button_show_metadata), it)
         }
-        TooltipIconButton(Icons.Outlined.Info, stringResource(R.string.button_show_metadata), onInfo)
         onDelete?.let {
             TooltipIconButton(
                 Icons.Rounded.Delete,

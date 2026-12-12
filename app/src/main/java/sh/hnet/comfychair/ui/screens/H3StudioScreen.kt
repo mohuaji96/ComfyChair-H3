@@ -17,6 +17,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -35,6 +37,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,6 +54,7 @@ import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -128,6 +133,12 @@ import sh.hnet.comfychair.ui.components.UseAsSource
 import sh.hnet.comfychair.storage.LoraTriggerStore
 import sh.hnet.comfychair.ui.components.LoraTriggerField
 import sh.hnet.comfychair.ui.components.H3PickedSource
+import sh.hnet.comfychair.ui.components.LocalMediaViewer
+import sh.hnet.comfychair.ui.components.H3AssetViewHintRow
+import sh.hnet.comfychair.ui.components.h3MarkViewHintSeen
+import sh.hnet.comfychair.ui.components.h3PreviewCacheFile
+import sh.hnet.comfychair.ui.components.h3ServerAssetItem
+import sh.hnet.comfychair.ui.components.h3ViewHintSeen
 import sh.hnet.comfychair.util.LoraTriggerAssembly
 import sh.hnet.comfychair.viewmodel.ContentType
 import sh.hnet.comfychair.viewmodel.GenerationViewModel
@@ -232,6 +243,10 @@ fun H3StudioContent(
     val client = ConnectionManager.clientOrNull
     val scope = rememberCoroutineScope()
     val main = remember { Handler(Looper.getMainLooper()) }
+    // 素材图的全屏查看沿用 App 里那套查看器：缩放、翻页、开合动效都是现成的。
+    val mediaViewer = LocalMediaViewer.current
+    // 「长按能放大」这条只讲一次，主屏与连拍共用同一条记录：装完第一次见到素材图时出现。
+    var showViewHint by remember { mutableStateOf(!h3ViewHintSeen(context)) }
     val pendingStore = remember { PendingJobStore(context) }
     val burstProjectStore = remember { BurstProjectStore(context) }
     val burstTaskStore = remember { BurstTaskStore(context) }
@@ -471,6 +486,36 @@ fun H3StudioContent(
         if (placed == 0) return
         update(draft.copy(refs = refs))
         previewRevision++
+    }
+
+    /**
+     * 放大看一张参考图。
+     *
+     * 翻页按提交顺序走（停用的那张不在提交顺序里，就单独看它一张），
+     * 这样左右滑动看到的顺次与格子上 P1、P2 的编号是同一条线。
+     */
+    fun previewReference(cell: Int) {
+        val file = draft.refs.getOrNull(cell).orEmpty()
+        if (file.isBlank()) return
+        val order = draft.refs.indices.filter {
+            draft.refs[it].isNotBlank() && it !in draft.disabledRefs
+        }
+        val at = order.indexOf(cell)
+        if (at >= 0) {
+            mediaViewer.openGallery(
+                order.map { h3ServerAssetItem(context, workflowId, draft.refs[it]) },
+                at,
+                readOnly = true
+            ) {}
+        } else {
+            mediaViewer.openGallery(listOf(h3ServerAssetItem(context, workflowId, file)), 0, readOnly = true) {}
+        }
+    }
+
+    /** 首帧、尾帧、衔接尾帧：都只开一张。 */
+    fun previewFrame(file: String) {
+        if (file.isBlank()) return
+        mediaViewer.openGallery(listOf(h3ServerAssetItem(context, workflowId, file)), 0, readOnly = true) {}
     }
 
     /**
@@ -1528,8 +1573,10 @@ fun H3StudioContent(
                                                 badge = tailBadge,
                                                 disabled = false,
                                                 selected = false,
-                                                enabled = false,
+                                                // 只读这一格，但看大图是「看一眼」，不动顺序，所以给。
+                                                enabled = true,
                                                 tail = true,
+                                                onView = { previewFrame(tail) },
                                                 onClick = {}
                                             )
                                         } else {
@@ -1543,6 +1590,7 @@ fun H3StudioContent(
                                                 disabled = cell in draft.disabledRefs,
                                                 selected = selectedRef == cell,
                                                 enabled = !busy,
+                                                onView = if (file.isBlank()) null else { { previewReference(cell) } },
                                                 onClick = {
                                                     selectedRef = if (selectedRef == cell) -1 else cell
                                                     if (file.isBlank() && selectedRef == cell) {
@@ -1565,6 +1613,7 @@ fun H3StudioContent(
                                 disabled = disabled,
                                 canLeft = index > 0,
                                 canRight = index < draft.refs.lastIndex,
+                                onView = { previewReference(index) },
                                 onLeft = {
                                     val refs = draft.refs.toMutableList()
                                     val prev = refs[index - 1]
@@ -1604,6 +1653,13 @@ fun H3StudioContent(
                             else stringResource(R.string.h3_order_hint),
                             style = MaterialTheme.typography.labelSmall
                         )
+
+                        if (showViewHint && shown > 0) {
+                            H3AssetViewHintRow(onDismiss = {
+                                h3MarkViewHintSeen(context)
+                                showViewHint = false
+                            })
+                        }
 
 
                         // 末帧衔接：一张可选的尾帧，外加连拍工作区的入口。
@@ -1700,7 +1756,8 @@ fun H3StudioContent(
                                 enabled = !busy && client != null,
                                 modifier = Modifier.weight(1f),
                                 onPick = { sourcePickerSlot = "first" },
-                                onRemove = { update(draft.copy(first = "")); previewRevision++ }
+                                onRemove = { update(draft.copy(first = "")); previewRevision++ },
+                                onView = if (draft.first.isBlank()) null else { { previewFrame(draft.first) } }
                             )
                             H3FrameSlot(
                                 label = stringResource(R.string.h3_last_frame),
@@ -1710,7 +1767,8 @@ fun H3StudioContent(
                                 enabled = !busy && client != null,
                                 modifier = Modifier.weight(1f),
                                 onPick = { sourcePickerSlot = "last" },
-                                onRemove = { update(draft.copy(last = "")); previewRevision++ }
+                                onRemove = { update(draft.copy(last = "")); previewRevision++ },
+                                onView = if (draft.last.isBlank()) null else { { previewFrame(draft.last) } }
                             )
                         }
                         // The node stretches the first frame onto the canvas and cover-crops the
@@ -4089,8 +4147,7 @@ private fun H3LocalOrRemotePreview(
     DisposableEffect(filename, revision, client) {
         var active = true
         val main = Handler(Looper.getMainLooper())
-        val cached = java.io.File(context.filesDir,
-            "h3_previews/$workflowId/${UUID.nameUUIDFromBytes(filename.toByteArray())}.png")
+        val cached = h3PreviewCacheFile(context, workflowId, filename)
         if (cached.exists()) bitmap = BitmapFactory.decodeFile(cached.path)
         else if (client != null) {
             val normalized = filename.replace('\\', '/')
@@ -4115,6 +4172,7 @@ private fun H3LocalOrRemotePreview(
  * 首帧 / 尾帧 slot: a tappable preview with its own clear button.
  * Both are optional — an empty pair means text-to-video.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun H3FrameSlot(
     label: String,
@@ -4124,12 +4182,27 @@ private fun H3FrameSlot(
     enabled: Boolean,
     modifier: Modifier = Modifier,
     onPick: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    /** 有图时才有：点放大镜或长按都走这里，交给全屏查看器。 */
+    onView: (() -> Unit)? = null
 ) {
+    val haptics = LocalHapticFeedback.current
+    val hasFile = file.isNotBlank()
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-            if (file.isNotBlank()) IconButton(
+            if (hasFile && onView != null) IconButton(
+                onClick = onView,
+                modifier = Modifier.size(40.dp)
+            ) {
+                Icon(
+                    Icons.Default.ZoomIn,
+                    contentDescription = stringResource(R.string.h3_view_asset),
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (hasFile) IconButton(
                 enabled = enabled,
                 onClick = onRemove,
                 // 40dp target: the bare "×" was a ~24dp hit area, easy to miss on a phone.
@@ -4143,7 +4216,16 @@ private fun H3FrameSlot(
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                .clickable(enabled = enabled) { if (file.isBlank()) onPick() },
+                .combinedClickable(
+                    enabled = enabled || hasFile,
+                    onClick = { if (!hasFile) onPick() },
+                    onLongClick = if (hasFile && onView != null) {
+                        {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onView()
+                        }
+                    } else null
+                ),
             contentAlignment = Alignment.Center
         ) {
             if (file.isBlank()) {
@@ -4167,7 +4249,13 @@ private fun H3FrameSlot(
     }
 }
 
-/** One square reference tile: badge from the real submitted order, selection ring, disabled veil. */
+/**
+ * One square reference tile: badge from the real submitted order, selection ring, disabled veil.
+ *
+ * 放大看的三条路都指向同一个查看器：长按整格、点右上角那个放大镜、或者选中后用下方的「查看」。
+ * 长按是给熟手的近路，放大镜让第一次用的人也能自己发现，两个入口互不干扰——单击照旧是选中。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun H3RefTile(
     modifier: Modifier = Modifier,
@@ -4180,9 +4268,11 @@ private fun H3RefTile(
     enabled: Boolean,
     /** Marks the continuation frame: same slot every segment, labelled so it cannot be mistaken. */
     tail: Boolean = false,
+    onView: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(10.dp)
+    val haptics = LocalHapticFeedback.current
     Box(
         modifier
             .aspectRatio(1f)
@@ -4194,7 +4284,17 @@ private fun H3RefTile(
                 else MaterialTheme.colorScheme.outlineVariant,
                 shape
             )
-            .clickable(enabled = enabled, onClick = onClick)
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onClick,
+                // 尾帧格与批量上传中不接长按：前者归下面那一行管，后者正在忙。
+                onLongClick = onView?.let { view ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        view()
+                    }
+                }
+            )
     ) {
         if (file.isNotBlank()) {
             H3LocalOrRemotePreview(workflowId, file, revision, Modifier.fillMaxSize(), ContentScale.Crop)
@@ -4229,6 +4329,37 @@ private fun H3RefTile(
                 color = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
             )
+        }
+        // 右上角本来空着（左上 P 编号、左下尾帧字样），放大镜就落这一角。
+        // 视觉 15dp，触摸区靠一圈透明外扩撑到 40dp：三列并排的小格子，直接点这个小图标会点空，
+        // 点空就落到选中去了，看着像「按了没反应」。
+        if (onView != null && file.isNotBlank()) {
+            // 圆圈贴触摸区上边、不居中：圆心落在格子顶端往下 10dp，与左上角 P 编号徽标的中线同一条水平线。
+            // 居中会让圆心落到 20dp 上下，比徽标低一截，看着就像没对齐。
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 2.dp)
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = enabled, onClick = onView),
+                contentAlignment = Alignment.TopEnd
+            ) {
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = if (selected) 0.72f else 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.ZoomIn,
+                        contentDescription = stringResource(R.string.h3_view_asset),
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -4463,6 +4594,7 @@ private fun H3RefActionBar(
     disabled: Boolean,
     canLeft: Boolean,
     canRight: Boolean,
+    onView: () -> Unit,
     onLeft: () -> Unit,
     onRight: () -> Unit,
     onReplace: () -> Unit,
@@ -4475,21 +4607,33 @@ private fun H3RefActionBar(
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(enabled = enabled && canLeft, onClick = onLeft,
-                modifier = Modifier.weight(1f)) { Text(stringResource(R.string.h3_move_forward), style = MaterialTheme.typography.labelMedium) }
-            TextButton(enabled = enabled && canRight, onClick = onRight,
-                modifier = Modifier.weight(1f)) { Text(stringResource(R.string.h3_move_back), style = MaterialTheme.typography.labelMedium) }
-            TextButton(enabled = enabled, onClick = onReplace,
-                modifier = Modifier.weight(1f)) { Text(stringResource(R.string.h3_replace), style = MaterialTheme.typography.labelMedium) }
-            TextButton(enabled = enabled, onClick = onToggle,
-                modifier = Modifier.weight(1f)) {
-                Text(if (disabled) stringResource(R.string.h3_enable) else stringResource(R.string.h3_not_use), style = MaterialTheme.typography.labelMedium)
+            // 六个按钮平分一行，字号降一档、左右留白收窄，两字标签才不至于被切掉。
+            val cell = Modifier.weight(1f)
+            val pad = PaddingValues(horizontal = 2.dp)
+            TextButton(enabled = enabled, onClick = onView, modifier = cell, contentPadding = pad) {
+                Text(stringResource(R.string.h3_view_asset_short), style = MaterialTheme.typography.labelSmall, maxLines = 1)
             }
-            TextButton(enabled = enabled, onClick = onDelete,
-                modifier = Modifier.weight(1f)) { Text(stringResource(R.string.h3_delete), style = MaterialTheme.typography.labelMedium) }
+            TextButton(enabled = enabled && canLeft, onClick = onLeft, modifier = cell, contentPadding = pad) {
+                Text(stringResource(R.string.h3_move_forward), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+            TextButton(enabled = enabled && canRight, onClick = onRight, modifier = cell, contentPadding = pad) {
+                Text(stringResource(R.string.h3_move_back), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+            TextButton(enabled = enabled, onClick = onReplace, modifier = cell, contentPadding = pad) {
+                Text(stringResource(R.string.h3_replace), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+            TextButton(enabled = enabled, onClick = onToggle, modifier = cell, contentPadding = pad) {
+                Text(
+                    if (disabled) stringResource(R.string.h3_enable) else stringResource(R.string.h3_not_use),
+                    style = MaterialTheme.typography.labelSmall, maxLines = 1
+                )
+            }
+            TextButton(enabled = enabled, onClick = onDelete, modifier = cell, contentPadding = pad) {
+                Text(stringResource(R.string.h3_delete), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
         }
     }
 }
@@ -4895,3 +5039,4 @@ private fun H3ContinuationSlot(
         }
     }
 }
+

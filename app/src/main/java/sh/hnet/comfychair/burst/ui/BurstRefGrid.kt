@@ -1,13 +1,17 @@
 package sh.hnet.comfychair.burst.ui
 
 import android.graphics.BitmapFactory
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material3.Icon
@@ -19,10 +23,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.R
@@ -54,7 +62,9 @@ fun BurstRefGrid(
     canAdd: Boolean,
     onSelect: (Int) -> Unit,
     onAdd: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** 有图的那几格能放大看：长按整格或点右上角放大镜，回的是格子下标。 */
+    onView: ((Int) -> Unit)? = null
 ) {
     val columns = 3
     val total = cells.size + if (canAdd) 1 else 0
@@ -71,7 +81,13 @@ fun BurstRefGrid(
                                 BurstRefTile(
                                     cell = cell,
                                     selected = index == selectedIndex,
-                                    onClick = { onSelect(index) }
+                                    onClick = { onSelect(index) },
+                                    // 尾帧占位、读不出文件的格子没有可放大的东西，就不挂入口。
+                                    onView = onView?.let { view ->
+                                        if (cell.localPath.isNotBlank() && !cell.isTail) {
+                                            { view(index) }
+                                        } else null
+                                    }
                                 )
                             }
                             index == cells.size && canAdd -> AddTile(onClick = onAdd)
@@ -84,9 +100,17 @@ fun BurstRefGrid(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BurstRefTile(cell: BurstRefCell, selected: Boolean, onClick: () -> Unit) {
+private fun BurstRefTile(
+    cell: BurstRefCell,
+    selected: Boolean,
+    onClick: () -> Unit,
+    /** 放大看：长按整格或点右上角的放大镜，两个入口都走同一个查看器。 */
+    onView: (() -> Unit)? = null
+) {
     val shape = RoundedCornerShape(12.dp)
+    val haptics = LocalHapticFeedback.current
     val border = when {
         selected -> MaterialTheme.colorScheme.primary
         cell.disabled -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
@@ -99,7 +123,15 @@ private fun BurstRefTile(cell: BurstRefCell, selected: Boolean, onClick: () -> U
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
             .border(if (selected) 2.dp else 1.dp, border, shape)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onView?.let { view ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        view()
+                    }
+                }
+            )
     ) {
         when {
             cell.isTail -> Column(
@@ -181,6 +213,35 @@ private fun BurstRefTile(cell: BurstRefCell, selected: Boolean, onClick: () -> U
                 )
             }
         }
+        // 右上角空着（左上 P 编号、右下尾帧徽标），放大镜落这一角。
+        // 视觉 15dp、触摸区 40dp：三列并排的格子小，点空就落到选中，看着像「按了没反应」。
+        if (onView != null && cell.localPath.isNotBlank() && !cell.isTail) {
+            // 圆圈贴触摸区上边，与左上角 P 编号徽标同一条水平线；居中会低一截。
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 2.dp)
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onView),
+                contentAlignment = Alignment.TopEnd
+            ) {
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = if (selected) 0.72f else 0.5f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.ZoomIn,
+                        contentDescription = stringResource(R.string.h3_view_asset),
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -225,20 +286,26 @@ fun BurstRefActionRow(
         shape = RoundedCornerShape(12.dp)
     ) {
         Row(
-            Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // 与主屏那一条同一套排法：几个按钮平分一行，两字标签才不至于被切掉。
             actions.forEach { (label, action) ->
                 Text(
                     text = label,
                     fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    textAlign = TextAlign.Center,
                     color = if (action != null) MaterialTheme.colorScheme.onSurface
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                     modifier = Modifier
+                        .weight(1f)
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(enabled = action != null) { action?.invoke() }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .padding(horizontal = 2.dp, vertical = 8.dp)
                 )
             }
         }
