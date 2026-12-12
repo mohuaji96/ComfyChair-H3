@@ -92,7 +92,10 @@ import sh.hnet.comfychair.storage.MetadataStore
 import sh.hnet.comfychair.workflow.ProgressStage
 import sh.hnet.comfychair.ui.components.GenerationButton
 import sh.hnet.comfychair.ui.components.H3ChipGrid
+import sh.hnet.comfychair.ui.components.H3ChipLabel
 import sh.hnet.comfychair.ui.components.H3ChoiceField
+import sh.hnet.comfychair.ui.components.H3NumberDialog
+import sh.hnet.comfychair.ui.components.H3ParamHelpDialog
 import sh.hnet.comfychair.ui.components.PromptBox
 import sh.hnet.comfychair.ui.components.H3CommonParam
 import sh.hnet.comfychair.ui.components.H3CommonParamsGrid
@@ -114,6 +117,7 @@ import sh.hnet.comfychair.util.LoraInfo
 import sh.hnet.comfychair.util.VideoUtils
 import sh.hnet.comfychair.workflow.H3Continuation
 import sh.hnet.comfychair.storage.AppSettings
+import sh.hnet.comfychair.workflow.H3OptionFallback
 import sh.hnet.comfychair.workflow.H3Plan
 import sh.hnet.comfychair.workflow.H3RelayClient
 import sh.hnet.comfychair.workflow.H3RelayState
@@ -2053,6 +2057,18 @@ fun H3StudioContent(
                     }
                 ) {
                     if (showAdvanced) {
+                        // 清单没到手时，下面本该是下拉的格子会退成输入框。说明一句，别让人以为
+                        // 选项被删了；清单到手后这一行自己消失（版本号一推进就重组）。
+                        if (models.nodeDefinitionsRevision == 0L &&
+                            (visibleExtras.isNotEmpty() || accelExtras.isNotEmpty())
+                        ) {
+                            Text(
+                                stringResource(R.string.h3_options_not_loaded),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                         // A. 模型配置：编码器与 VAE 极少换，放在这里，免得三只下拉把 UNET 和 LoRA 埋掉。
                         H3Group(stringResource(R.string.h3_group_model_files)) {
                             H3ModelDropdown(stringResource(R.string.h3_clip_encoder), spec.clip, draft,
@@ -2094,7 +2110,8 @@ fun H3StudioContent(
                                 val accelOptions = remember(models.nodeDefinitionsRevision, accelExtras) {
                                     accelExtras.associate {
                                         it.key to (ConnectionManager.nodeTypeRegistry
-                                            .getInputDefinition(it.nodeClass, it.input)?.options.orEmpty())
+                                            .getInputDefinition(it.nodeClass, it.input)?.options.orEmpty()
+                                            .ifEmpty { H3OptionFallback.forInput(it.input) })
                                     }
                                 }
                                 H3AdvancedGrid(accelExtras, accelOptions, draft, !busy, ::update)
@@ -2121,7 +2138,8 @@ fun H3StudioContent(
                             val optionMap = remember(models.nodeDefinitionsRevision, visibleExtras) {
                                 visibleExtras.associate {
                                     it.key to (ConnectionManager.nodeTypeRegistry
-                                        .getInputDefinition(it.nodeClass, it.input)?.options.orEmpty())
+                                        .getInputDefinition(it.nodeClass, it.input)?.options.orEmpty()
+                                        .ifEmpty { H3OptionFallback.forInput(it.input) })
                                 }
                             }
                             val withOptions = visibleExtras.filter { !optionMap[it.key].isNullOrEmpty() }
@@ -3153,6 +3171,8 @@ private fun H3TurboPipelineBody(
     val rtxScale = draft.extras[turboKeys.rtx] ?: "1.2"
     val hasFrameGen = turboKeys.frameGen.isNotEmpty()
     val frameGen = draft.extras[turboKeys.frameGen] ?: "1"
+    // 超分倍率是唯一一项「看名字猜不出在做什么」的：挂个问号讲功能，不做硬件告警。
+    var showRtxHelp by remember { mutableStateOf(false) }
 
     // 外层卡片和折叠壳由调用处持有，这里只出内容。
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -3178,11 +3198,7 @@ private fun H3TurboPipelineBody(
         // 二采子参数（仅在二采开启时展示）
         if (secondPassEnabled) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.h3_second_pass_mp),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                H3ChipLabel(stringResource(R.string.h3_second_pass_mp))
                 H3PanelChips(
                     // The second pass is a refinement at or below the first pass size, not a
                     // second upscale; 1.0 and up lived here and only ever produced bigger files.
@@ -3197,11 +3213,7 @@ private fun H3TurboPipelineBody(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.h3_second_pass_steps),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                H3ChipLabel(stringResource(R.string.h3_second_pass_steps))
                 H3PanelChips(
                     presets = listOf("3", "4", "5"),
                     value = secondPassSteps,
@@ -3214,26 +3226,18 @@ private fun H3TurboPipelineBody(
             }
         }
 
-        // 2. RTX 超分倍率（五等分）
+        // 2. RTX 超分倍率（四预设 + 自定义）
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                stringResource(R.string.h3_rtx_scale),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            H3ChipLabel(stringResource(R.string.h3_rtx_scale), onHelp = { showRtxHelp = true })
+            H3PanelChips(
+                presets = listOf("1.0", "1.2", "1.5", "2.0"),
+                value = rtxScale,
+                enabled = !busy,
+                onPreset = { picked ->
+                    onUpdate(draft.copy(extras = draft.extras + (turboKeys.rtx to picked)))
+                },
+                onCustom = { onEditNumber(H3NumberParam.RTX_SCALE, rtxScale) }
             )
-            val rtxPresets = listOf("1.0", "1.2", "1.5", "2.0")
-            val rtxCustomActive = rtxScale.isNotBlank() && rtxScale !in rtxPresets
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                rtxPresets.forEach { preset ->
-                    H3ParamChip(preset, preset == rtxScale, !busy, Modifier.weight(1f)) {
-                        onUpdate(draft.copy(extras = draft.extras + (turboKeys.rtx to preset)))
-                    }
-                }
-                H3ParamChip(
-                    if (rtxCustomActive) rtxScale else stringResource(R.string.h3_custom),
-                    rtxCustomActive, !busy, Modifier.weight(1f)
-                ) { onEditNumber(H3NumberParam.RTX_SCALE, rtxScale) }
-            }
         }
 
         // 3. 插帧增强 (#173, 若存在：完整保留 1x 关、2x、3x 三档)
@@ -3276,6 +3280,20 @@ private fun H3TurboPipelineBody(
                 }
             }
         }
+    }
+
+    if (showRtxHelp) {
+        H3ParamHelpDialog(
+            title = stringResource(R.string.h3_rtx_scale),
+            lines = listOf(
+                stringResource(R.string.h3_rtx_help_what),
+                stringResource(R.string.h3_rtx_help_where),
+                stringResource(R.string.h3_rtx_help_how),
+                stringResource(R.string.h3_rtx_help_quality),
+                stringResource(R.string.h3_rtx_help_gpu)
+            ),
+            onDismiss = { showRtxHelp = false }
+        )
     }
  }
 
@@ -3951,52 +3969,6 @@ private fun H3ParamBlock(
         }
     }
 }
-
-/**
- * One dialog for all three numbers. 确定 is the only write, so 取消 is a true discard rather than
- * a reverse patch. The unit rides inside the field so the number itself stays centred.
- */
-@Composable
-private fun H3NumberDialog(
-    title: String,
-    unit: String,
-    hint: String,
-    value: String,
-    valid: Boolean,
-    wholeNumbers: Boolean = false,
-    onChange: (String) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { raw ->
-                        onChange(raw.filter { c -> c.isDigit() || (!wholeNumbers && c == '.') })
-                    },
-                    singleLine = true,
-                    isError = !valid,
-                    trailingIcon = { Text(unit, style = MaterialTheme.typography.bodyMedium) },
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    if (valid) hint else stringResource(R.string.h3_out_of_range),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (valid) MaterialTheme.colorScheme.onSurfaceVariant
-                    else MaterialTheme.colorScheme.error
-                )
-            }
-        },
-        confirmButton = { TextButton(enabled = valid, onClick = onConfirm) { Text(stringResource(R.string.h3_ok)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.h3_cancel)) } }
-    )
-}
-
 
 @Composable
 private fun H3ModelDropdown(

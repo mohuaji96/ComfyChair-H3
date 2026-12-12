@@ -119,6 +119,7 @@
     <string name="h3_section_structure">Structure</string>
     <string name="h3_edit_structure">Edit structure</string>
     <string name="h3_no_scalar_params">This workflow has no other editable scalar parameters</string>
+    <string name="h3_options_not_loaded">The option list did not arrive from the server this time, so cells that are normally pickers show as text boxes.</string>
     <string name="h3_advanced_kept">SageAttention, FirstBlockCache, LowVRAM, cache cleanup, model preview and the video mux chain are kept as they are.</string>
     <string name="h3_exact_width">Exact width</string>
     <string name="h3_exact_height">Exact height</string>
@@ -149,6 +150,13 @@
     <string name="h3_second_pass_steps">Second-pass steps</string>
     <string name="h3_second_pass_model">Second-pass latent upscale model</string>
     <string name="h3_rtx_scale">RTX upscale factor</string>
+    <string name="h3_param_help">Parameter help</string>
+    <string name="h3_rtx_help_what">One more upscale pass before the clip is finished: the GPU fills in detail instead of just stretching pixels.</string>
+    <string name="h3_rtx_help_where">It upscales the frame the second pass produced; with the second pass off, the first-pass frame is upscaled directly.</string>
+    <string name="h3_rtx_help_how">1.0 leaves the frame as is, and a larger number gives a larger picture. 1.2 is the everyday choice; 1.5 and 2.0 are sharper but slower and produce larger files. Accepts 1.0 to 4.0.</string>
+    <string name="h3_rtx_help_quality">Sharpness is set separately: the RTX upscale quality cell lives in Advanced.</string>
+    <string name="h3_rtx_help_gpu">Requires an RTX graphics card.</string>
+    <string name="h3_burst_section_toggle">Expand or collapse this section</string>
     <string name="h3_msg_conflict_declared">The prompt declares &lt;Picture %1$d&gt;, but this last frame is &lt;Picture %2$d&gt;; nothing was written. Fix the prompt first</string>
     <string name="h3_msg_already_declared">Found &lt;Picture %1$d&gt; declared already; nothing was written</string>
     <string name="h3_msg_declare_written">Wrote the declaration: &lt;Picture %1$d&gt; is the last frame of the previous segment, so the body only describes the next step</string>
@@ -314,7 +322,7 @@
     <string name="h3_cap">Limit</string>
     <string name="h3_relay_help">What it is&#10;Stitch several clips into one long video: every clip picks up the last frame of the one before it.&#10;&#10;Where it lives&#10;Only on the Reference-to-Video page, at the bottom of the reference card: tap 进入连拍工作区. Assets, segments and default parameters all live inside the workspace.&#10;&#10;Install the plugin first&#10;Install ComfyUI H3 Relay (mohuaji96/ComfyUI-H3Relay on GitHub) 1.1.0 or newer on the server: drop the whole folder into custom_nodes and restart ComfyUI. The dot on the entry card is green when it is ready and red when it is missing, too old, or the server is offline; tapping the card explains which.&#10;&#10;Inside the workspace&#10;1. Project assets: reference images shared by the whole chain&#10;2. Segments: each with its own prompt, duration, ratio and budget&#10;3. Default parameters and workflow: inherited from the main page when the project is created, then kept with the project&#10;4. Burst task manager: progress, pause, resume, stop&#10;&#10;Notes&#10;- Each segment uses its own parameters&#10;- The first segment takes up to 9 references; from the second on, one slot goes to the previous tail frame, so 8&#10;- The whole chain runs on the server, so locking the screen or leaving the app does not break it&#10;- Stop lets the running segment finish and keeps it&#10;- A failed segment halts the chain and waits for you instead of skipping ahead</string>
     <string name="h3_hint_second_pass_steps">2 to 10 steps is recommended; this is the denoise steps of the Turbo second pass.</string>
-    <string name="h3_hint_rtx_scale">1.0 means no upscale; 1.2 is 1.2×, 1.5 is 1.5×.</string>
+    <string name="h3_hint_rtx_scale">Accepts 1.0 to 4.0; 1.0 means no upscale.</string>
     <string name="h3_steps_count">%1$s steps</string>
     <string name="h3_second_pass_off">Second pass off</string>
     <string name="h3_second_pass_short">Second pass</string>

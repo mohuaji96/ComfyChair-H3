@@ -1,0 +1,13 @@
+v0.9.8.8382.673-h3
+
+The custom cell on the second-pass card is no longer clipped, the burst workspace gains the same custom option, the upscale factor has a note behind a question mark, and the Advanced settings pickers no longer fall back to text boxes.
+
+- The burst workspace's three second-pass rows now match the main screen: cells carry only the number, each row ends with Custom, and it opens the same number dialog
+- A question mark sits beside RTX upscale factor: it opens a note on what the setting does, which pass it upscales, how to pick the factor, where the quality setting lives, and the RTX requirement
+- In the burst workspace, unsubmitted drafts now sit above submitted tasks, so a new project needs no scrolling
+- Submitted tasks fold away: tap the header row to open or close, with the count on that row
+
+Fixes:
+- The Custom cell on the main screen's second-pass card had its last stroke clipped; it is now wider than the preset cells so all three characters show
+- Cells in Advanced settings that are normally pickers no longer turn into text boxes: a missing option list falls back to the copy saved on the phone, and sampler and scheduler fall back to the built-in lists
+- The option list version used to stay at one, so a reloaded list never refreshed the options; it now counts up on every load

@@ -16,14 +16,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -291,7 +295,12 @@ fun H3PanelTile(
     }
 }
 
-/** 三个预设 + 一格自定义，四格等宽。 */
+/**
+ * 若干预设 + 一格自定义。
+ *
+ * 自定义那一格分到比预设多一半的宽度：「自定义」三个字比「0.5」这类预设长得多，五格等宽
+ * 时它正好被切掉最后一笔，露出半个字边。预设本身有富余，把富余挪过去即可，字号与格数都不动。
+ */
 @Composable
 fun H3PanelChips(
     presets: List<String>,
@@ -307,9 +316,99 @@ fun H3PanelChips(
         }
         H3ParamChip(
             if (customActive) value else stringResource(R.string.h3_custom),
-            customActive, enabled, Modifier.weight(1f), onCustom
+            customActive, enabled, Modifier.weight(1.5f), onCustom
         )
     }
+}
+
+/**
+ * 参数小标题，末尾可挂一个问号。
+ *
+ * 问号只挂在「看名字不知道是什么」的那一项上：不是硬件告警，只是把功能本身讲一遍，所以
+ * 图标比标题小一号，跟着标题同一行，不占正文位置。
+ */
+@Composable
+fun H3ChipLabel(text: String, modifier: Modifier = Modifier, onHelp: (() -> Unit)? = null) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (onHelp != null) {
+            // 图标 14、触摸区 28：比标题小一号，又不至于点不准。
+            IconButton(onClick = onHelp, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    Icons.AutoMirrored.Outlined.HelpOutline,
+                    contentDescription = stringResource(R.string.h3_param_help),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
+}
+
+/** 参数说明弹窗：一句一段，最后一行自己带「需…」这类前提。 */
+@Composable
+fun H3ParamHelpDialog(title: String, lines: List<String>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.h3_view_hint_ok)) }
+        }
+    )
+}
+
+/**
+ * One dialog for all three numbers. 确定 is the only write, so 取消 is a true discard rather than
+ * a reverse patch. The unit rides inside the field so the number itself stays centred.
+ */
+@Composable
+fun H3NumberDialog(
+    title: String,
+    unit: String,
+    hint: String,
+    value: String,
+    valid: Boolean,
+    wholeNumbers: Boolean = false,
+    onChange: (String) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { raw ->
+                        onChange(raw.filter { c -> c.isDigit() || (!wholeNumbers && c == '.') })
+                    },
+                    singleLine = true,
+                    isError = !valid,
+                    trailingIcon = { Text(unit, style = MaterialTheme.typography.bodyMedium) },
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    if (valid) hint else stringResource(R.string.h3_out_of_range),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (valid) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.error
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = valid, onClick = onConfirm) { Text(stringResource(R.string.h3_ok)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.h3_cancel)) } }
+    )
 }
 
 @Composable

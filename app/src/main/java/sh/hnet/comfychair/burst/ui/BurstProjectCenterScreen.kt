@@ -10,6 +10,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.*
@@ -45,6 +47,8 @@ fun BurstProjectCenterScreen(
     onDeleteProject: (String) -> Unit
 ) {
     var showHelp by remember { mutableStateOf(false) }
+    // 已提交任务可以收起：链一多全展开会盖住整屏。默认展开，行为与以前一致。
+    var submittedExpanded by remember { mutableStateOf(true) }
     var projectToRename by remember { mutableStateOf<BurstProject?>(null) }
     var projectToDelete by remember { mutableStateOf<BurstProject?>(null) }
 
@@ -296,48 +300,14 @@ fun BurstProjectCenterScreen(
                     }
                 }
             } else {
-                if (submittedProjects.isNotEmpty()) {
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.h3_burst_submitted_tasks),
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = stringResource(R.string.h3_burst_draft_caption, submittedProjects.size),
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    items(submittedProjects, key = { it.id }) { project ->
-                        val task = tasks.filter { it.projectId == project.id }.maxByOrNull { it.submittedAt }
-                        ProjectDraftCard(
-                            project = project,
-                            taskStatus = task?.status,
-                            taskSegment = task?.currentSegment,
-                            taskTotalSegments = task?.totalSegments,
-                            onOpen = { onOpenProject(project.id) },
-                            onDuplicate = { onDuplicateProject(project.id) },
-                            onRename = { projectToRename = project },
-                            onDelete = { projectToDelete = project }
-                        )
-                    }
-                }
-
+                // 未提交草稿在前：新建的项目还没提交，正是下一步要动的东西；
+                // 已提交任务排在后面并且可以收起，链一多也不会把它们压到屏幕外。
                 if (draftProjects.isNotEmpty()) {
                     item {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = if (submittedProjects.isNotEmpty()) 10.dp else 2.dp),
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -361,6 +331,60 @@ fun BurstProjectCenterScreen(
                             onRename = { projectToRename = project },
                             onDelete = { projectToDelete = project }
                         )
+                    }
+                }
+
+                if (submittedProjects.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { submittedExpanded = !submittedExpanded }
+                                .padding(
+                                    horizontal = 4.dp,
+                                    vertical = if (draftProjects.isNotEmpty()) 10.dp else 2.dp
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = stringResource(R.string.h3_burst_submitted_tasks),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = stringResource(R.string.h3_burst_draft_caption, submittedProjects.size),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            // 只用一个箭头表示开合，不额外加按钮，标题行整行可点。
+                            Icon(
+                                imageVector = if (submittedExpanded) Icons.Filled.KeyboardArrowUp
+                                else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.h3_burst_section_toggle),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    if (submittedExpanded) {
+                        items(submittedProjects, key = { it.id }) { project ->
+                            val task = tasks.filter { it.projectId == project.id }.maxByOrNull { it.submittedAt }
+                            ProjectDraftCard(
+                                project = project,
+                                taskStatus = task?.status,
+                                taskSegment = task?.currentSegment,
+                                taskTotalSegments = task?.totalSegments,
+                                onOpen = { onOpenProject(project.id) },
+                                onDuplicate = { onDuplicateProject(project.id) },
+                                onRename = { projectToRename = project },
+                                onDelete = { projectToDelete = project }
+                            )
+                        }
                     }
                 }
             }

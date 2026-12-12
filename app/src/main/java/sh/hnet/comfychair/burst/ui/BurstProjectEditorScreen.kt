@@ -119,12 +119,17 @@ import sh.hnet.comfychair.ui.components.H3SettingGroup
 import sh.hnet.comfychair.ui.components.H3SwitchRow
 import sh.hnet.comfychair.ui.components.H3TextBox
 import sh.hnet.comfychair.workflow.H3Continuation
+import sh.hnet.comfychair.workflow.H3OptionFallback
 import sh.hnet.comfychair.workflow.H3Plan
 import sh.hnet.comfychair.workflow.H3Resolution
 import sh.hnet.comfychair.WorkflowManager
 import sh.hnet.comfychair.util.H3Frame
 import sh.hnet.comfychair.workflow.H3Seed
+import sh.hnet.comfychair.ui.components.H3ChipLabel
+import sh.hnet.comfychair.ui.components.H3NumberDialog
+import sh.hnet.comfychair.ui.components.H3PanelChips
 import sh.hnet.comfychair.ui.components.H3ParamChip
+import sh.hnet.comfychair.ui.components.H3ParamHelpDialog
 import java.util.Locale
 import sh.hnet.comfychair.ui.components.H3SeedField
 import android.graphics.Bitmap
@@ -183,6 +188,9 @@ private data class H3TurboKeys(
     }
 }
 
+/** 二采卡片里会弹数值框的三项：与主屏同一套标题、单位与范围。 */
+private enum class BurstNumberParam { SECOND_PASS_MP, SECOND_PASS_STEPS, RTX_SCALE }
+
 /**
  * 连拍项目编辑器。
  *
@@ -223,6 +231,15 @@ fun BurstProjectEditorScreen(
     var showRestoreDefaults by remember { mutableStateOf(false) }
     var customParam by remember { mutableStateOf<H3CommonParam?>(null) }
     var customText by remember { mutableStateOf("") }
+
+    /**
+     * 二采三项的数值弹窗与超分说明弹窗。
+     *
+     * 都放在页面级：卡片能收起，弹窗长在卡片里就会跟着一起消失。
+     */
+    var editing by remember { mutableStateOf<BurstNumberParam?>(null) }
+    var editText by remember { mutableStateOf("") }
+    var showRtxHelp by remember { mutableStateOf(false) }
 
     /** 公共素材里选中的那一格，-1 表示没选。 */
     var publicSelected by remember { mutableStateOf(-1) }
@@ -1451,71 +1468,54 @@ fun BurstProjectEditorScreen(
                                 }
 
                                 if (secondPassEnabled) {
-                                    // 2. 二采像素量
+                                    // 2. 二采像素量：与主屏同一套胶囊、同一套文案（单位交给标题与汇总行），
+                                    // 末尾那一格是自定义，点开与主屏同一张数值弹窗。
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            stringResource(R.string.h3_second_pass_mp),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            listOf("0.5", "0.6", "0.7", "0.8").forEach { preset ->
-                                                H3ParamChip(
-                                                    text = "$preset MP",
-                                                    selected = secondPassMp == preset,
-                                                    enabled = true,
-                                                    modifier = Modifier.weight(1f)
-                                                ) { setExtra(turboKeys.mp, preset) }
+                                        H3ChipLabel(stringResource(R.string.h3_second_pass_mp))
+                                        H3PanelChips(
+                                            presets = listOf("0.5", "0.6", "0.7", "0.8"),
+                                            value = secondPassMp,
+                                            enabled = true,
+                                            onPreset = { picked -> setExtra(turboKeys.mp, picked) },
+                                            onCustom = {
+                                                editText = secondPassMp
+                                                editing = BurstNumberParam.SECOND_PASS_MP
                                             }
-                                        }
+                                        )
                                     }
 
                                     // 3. 二采步数
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(
-                                            stringResource(R.string.h3_second_pass_steps),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            listOf("3", "4", "5").forEach { preset ->
-                                                H3ParamChip(
-                                                    text = stringResource(R.string.h3_burst_steps_value, preset.toIntOrNull() ?: 0),
-                                                    selected = secondPassSteps == preset,
-                                                    enabled = true,
-                                                    modifier = Modifier.weight(1f)
-                                                ) { setExtra(turboKeys.steps, preset) }
+                                        H3ChipLabel(stringResource(R.string.h3_second_pass_steps))
+                                        H3PanelChips(
+                                            presets = listOf("3", "4", "5"),
+                                            value = secondPassSteps,
+                                            enabled = true,
+                                            onPreset = { picked -> setExtra(turboKeys.steps, picked) },
+                                            onCustom = {
+                                                editText = secondPassSteps
+                                                editing = BurstNumberParam.SECOND_PASS_STEPS
                                             }
-                                        }
+                                        )
                                     }
                                 }
 
-                                // 4. RTX 超分倍率
+                                // 4. RTX 超分倍率：只有这一项挂问号，讲功能本身，不做硬件告警。
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
+                                    H3ChipLabel(
                                         stringResource(R.string.h3_rtx_scale),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        onHelp = { showRtxHelp = true }
                                     )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        listOf("1.0", "1.2", "1.5", "2.0").forEach { preset ->
-                                            H3ParamChip(
-                                                text = "${preset}x",
-                                                selected = rtxScale == preset,
-                                                enabled = true,
-                                                modifier = Modifier.weight(1f)
-                                            ) { setExtra(turboKeys.rtx, preset) }
+                                    H3PanelChips(
+                                        presets = listOf("1.0", "1.2", "1.5", "2.0"),
+                                        value = rtxScale,
+                                        enabled = true,
+                                        onPreset = { picked -> setExtra(turboKeys.rtx, picked) },
+                                        onCustom = {
+                                            editText = rtxScale
+                                            editing = BurstNumberParam.RTX_SCALE
                                         }
-                                    }
+                                    )
                                 }
 
                                 // 5. 插帧倍数
@@ -1603,6 +1603,17 @@ fun BurstProjectEditorScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
+                        // 与主屏同一条说明：清单没到手时，本该下拉的格子会退成输入框。
+                        if (models.nodeDefinitionsRevision == 0L &&
+                            (visibleExtras.isNotEmpty() || accelExtras.isNotEmpty())
+                        ) {
+                            Text(
+                                text = stringResource(R.string.h3_options_not_loaded),
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
                         H3SettingGroup(stringResource(R.string.h3_group_model_files)) {
                             ExtraModelField(
                                 label = stringResource(R.string.h3_clip_encoder),
@@ -1679,6 +1690,7 @@ fun BurstProjectEditorScreen(
                                             val options = remember(extra.key, models.nodeDefinitionsRevision) {
                                                 ConnectionManager.nodeTypeRegistry
                                                     .getInputDefinition(extra.nodeClass, extra.input)?.options.orEmpty()
+                                                    .ifEmpty { H3OptionFallback.forInput(extra.input) }
                                             }
                                             val raw = extraText(extra.key, extra.value.toString())
                                             if (options.isNotEmpty()) {
@@ -1746,10 +1758,11 @@ fun BurstProjectEditorScreen(
                                 ) {
                                     pair.forEach { extra ->
                                         val label = if (extra.labelRes != 0) stringResource(extra.labelRes) else extra.label
-                                        val options = remember(extra.key, models.nodeDefinitionsRevision) {
-                                            ConnectionManager.nodeTypeRegistry
-                                                .getInputDefinition(extra.nodeClass, extra.input)?.options.orEmpty()
-                                        }
+                                         val options = remember(extra.key, models.nodeDefinitionsRevision) {
+                                             ConnectionManager.nodeTypeRegistry
+                                                 .getInputDefinition(extra.nodeClass, extra.input)?.options.orEmpty()
+                                                 .ifEmpty { H3OptionFallback.forInput(extra.input) }
+                                         }
                                         val raw = extraText(extra.key, extra.value.toString())
                                         if (options.isNotEmpty()) {
                                             H3LabeledChoice(
@@ -1884,6 +1897,72 @@ fun BurstProjectEditorScreen(
                 segmentToRename = null
             },
             onDismiss = { segmentToRename = null }
+        )
+    }
+
+    // Dialog: 二采三项的自定义数值，与主屏同一张弹窗、同一条范围
+    when (editing) {
+        BurstNumberParam.SECOND_PASS_MP -> {
+            val v = editText.toDoubleOrNull()
+            H3NumberDialog(
+                title = stringResource(R.string.h3_custom_second_pass_mp), unit = "MP",
+                hint = stringResource(R.string.h3_hint_second_pass_mp),
+                value = editText,
+                valid = v != null && v >= 0.1 && v <= 8.0,
+                onChange = { editText = it },
+                onConfirm = {
+                    turboKeys?.let { if (it.mp.isNotEmpty()) setExtra(it.mp, editText.trimEnd('.')) }
+                    editing = null
+                },
+                onDismiss = { editing = null }
+            )
+        }
+        BurstNumberParam.SECOND_PASS_STEPS -> {
+            val v = editText.toIntOrNull()
+            H3NumberDialog(
+                title = stringResource(R.string.h3_custom_second_pass_steps), unit = stringResource(R.string.h3_unit_steps),
+                hint = stringResource(R.string.h3_hint_second_pass_steps),
+                value = editText,
+                valid = v != null && v in 1..50,
+                wholeNumbers = true,
+                onChange = { editText = it },
+                onConfirm = {
+                    turboKeys?.let { if (it.steps.isNotEmpty()) setExtra(it.steps, editText.trimEnd('.')) }
+                    editing = null
+                },
+                onDismiss = { editing = null }
+            )
+        }
+        BurstNumberParam.RTX_SCALE -> {
+            val v = editText.toDoubleOrNull()
+            H3NumberDialog(
+                title = stringResource(R.string.h3_custom_rtx_scale), unit = stringResource(R.string.h3_unit_times),
+                hint = stringResource(R.string.h3_hint_rtx_scale),
+                value = editText,
+                valid = v != null && v >= 1.0 && v <= 4.0,
+                onChange = { editText = it },
+                onConfirm = {
+                    turboKeys?.let { if (it.rtx.isNotEmpty()) setExtra(it.rtx, editText.trimEnd('.')) }
+                    editing = null
+                },
+                onDismiss = { editing = null }
+            )
+        }
+        null -> Unit
+    }
+
+    // Dialog: 超分倍率是做什么的（只讲功能，与主屏同一份文案）
+    if (showRtxHelp) {
+        H3ParamHelpDialog(
+            title = stringResource(R.string.h3_rtx_scale),
+            lines = listOf(
+                stringResource(R.string.h3_rtx_help_what),
+                stringResource(R.string.h3_rtx_help_where),
+                stringResource(R.string.h3_rtx_help_how),
+                stringResource(R.string.h3_rtx_help_quality),
+                stringResource(R.string.h3_rtx_help_gpu)
+            ),
+            onDismiss = { showRtxHelp = false }
         )
     }
 

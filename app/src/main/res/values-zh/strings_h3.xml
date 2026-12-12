@@ -119,6 +119,7 @@
     <string name="h3_section_structure">结构</string>
     <string name="h3_edit_structure">编辑结构</string>
     <string name="h3_no_scalar_params">当前工作流没有其他可编辑的标量参数</string>
+    <string name="h3_options_not_loaded">这次没拿到服务器的参数清单，本该能下拉的几格暂时按手填显示。</string>
     <string name="h3_advanced_kept">SageAttention、FirstBlockCache、LowVRAM、缓存清理、模型预览与视频合成链路原样保留。</string>
     <string name="h3_exact_width">精确宽</string>
     <string name="h3_exact_height">精确高</string>
@@ -149,6 +150,13 @@
     <string name="h3_second_pass_steps">二采采样步数</string>
     <string name="h3_second_pass_model">二采 Latent 放大模型</string>
     <string name="h3_rtx_scale">RTX 视频超分倍率</string>
+    <string name="h3_param_help">参数说明</string>
+    <string name="h3_rtx_help_what">成片前对画面再做一次放大，靠显卡把细节补出来，比直接拉大清楚。</string>
+    <string name="h3_rtx_help_where">放大的是二采做出来的画面；二采关掉时，直接放大一采画面。</string>
+    <string name="h3_rtx_help_how">1.0 就是不放大，数值越大画面越大。1.2 日常够用；1.5 和 2.0 更清楚，但更慢、文件也更大。可填 1.0 到 4.0。</string>
+    <string name="h3_rtx_help_quality">清晰度还看「RTX 超分质量」：那一格在下面的「高级设置」里。</string>
+    <string name="h3_rtx_help_gpu">需 RTX 显卡。</string>
+    <string name="h3_burst_section_toggle">展开或收起这一段</string>
     <string name="h3_msg_conflict_declared">正文声明的 &lt;Picture %1$d&gt; 与本次尾帧 &lt;Picture %2$d&gt; 不一致，未写入；先改正文</string>
     <string name="h3_msg_already_declared">检测到你已声明 &lt;Picture %1$d&gt;，本次未写入</string>
     <string name="h3_msg_declare_written">已写入尾帧声明：&lt;Picture %1$d&gt; 是上一段尾帧（正文只写下一步动作）</string>
@@ -314,7 +322,7 @@
     <string name="h3_cap">上限</string>
     <string name="h3_relay_help">用途&#10;把好几段拼成一条长视频：每段跑完自动接上一段最后一帧，接着生成下一段。&#10;&#10;入口在哪&#10;只在「参考生视频」页的「参考素材」卡片底部，点「进入连拍工作区」。素材、分段和默认参数都在工作区里管。&#10;&#10;先装插件&#10;ComfyUI 上先装配套插件 ComfyUI H3 Relay（GitHub 上的 mohuaji96/ComfyUI-H3Relay）1.1.0 及以上：整个目录放进 ComfyUI 的 custom_nodes，重启后控制台能看到挂载信息。入口卡右侧的小圆点是绿色说明可用，红色说明没装、版本不够或没连上，点进去会告诉你具体是哪种。&#10;&#10;工作区里能做什么&#10;1. 项目素材：整条链共用的参考图&#10;2. 视频分段：每段自己的提示词、时长、比例与像素量&#10;3. 默认参数与工作流：新建项目时继承主屏当前设置，之后跟着项目走&#10;4. 连拍任务管理：看进度、暂停、继续、停止&#10;&#10;注意&#10;- 每段用自己那一份参数&#10;- 第 1 段最多 9 张参考图；第 2 段起要留一格给上一段的尾帧，最多 8 张&#10;- 整条链在 ComfyUI 上跑，锁屏或退出都不影响&#10;- 停止会让正在跑的那一段跑完并保留&#10;- 任一段失败会停下等你，不会跳过</string>
     <string name="h3_hint_second_pass_steps">推荐 2 – 10 步；Turbo 加速二采去噪精修步数</string>
-    <string name="h3_hint_rtx_scale">填 1.0 即为不放大；1.2 为 1.2 倍放大；1.5 为 1.5 倍放大</string>
+    <string name="h3_hint_rtx_scale">可填 1.0 到 4.0，1.0 为不放大</string>
     <string name="h3_steps_count">%1$s 步</string>
     <string name="h3_second_pass_off">二采 关</string>
     <string name="h3_second_pass_short">二采</string>

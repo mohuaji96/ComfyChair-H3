@@ -1091,16 +1091,28 @@ object ConnectionManager {
             val serverId = currentServerId
             // Cache object_info to disk for offline mode, then parse node definitions for the
             // workflow editor from that copy, so the response is never held in memory as a whole
-            val loaded = objectInfo != null && ctx != null && serverId != null &&
+            val fetched = objectInfo != null && ctx != null && serverId != null &&
                     ObjectInfoCache.saveObjectInfo(ctx, serverId, objectInfo, nodeTypeRegistry::parseObjectInfo)
+            // A failed request must not empty the advanced settings: every cell there asks this
+            // registry whether it is a fixed list, and an empty registry turns the whole panel
+            // (sampler, schedulers, upscale quality, sparse mode, attention backend) into plain
+            // text boxes. The last good response is already on disk for offline mode, so read that
+            // instead — one refresh behind beats a screen that looks like the options were removed.
+            val loaded = fetched || (ctx != null && serverId != null &&
+                    ObjectInfoCache.loadObjectInfo(ctx, serverId, nodeTypeRegistry::parseObjectInfo))
+            if (!fetched && loaded) {
+                DebugLogger.w(TAG, "Object info request failed; node definitions restored from cache")
+            }
 
             if (loaded) {
                 // Extract model lists for generation screens (field-name-based discovery)
                 val models = extractModelLists()
                 _modelCache.value = models.copy(
                     isLoaded = true, isLoading = false,
-                    // The H3 panel keys its options off this revision: it moves once per parsed /object_info
-                    nodeDefinitionsRevision = models.nodeDefinitionsRevision + 1,
+                    // The H3 panel keys its options off this revision: it must move once per parsed
+                    // /object_info. Count from the value in place, not from the fresh snapshot, which
+                    // always starts at 0 and would pin this at 1 forever.
+                    nodeDefinitionsRevision = _modelCache.value.nodeDefinitionsRevision + 1,
                     nodeDefinitionsLoading = false, nodeDefinitionsError = null
                 )
                 DebugLogger.i(TAG, "Server data loaded: ${models.checkpoints.size} checkpoints, " +
@@ -1159,14 +1171,15 @@ object ConnectionManager {
         // Set offline connected state so currentServerId is available
         _connectionState.value = ConnectionState.OfflineConnected(serverId = serverId)
 
-        // Extract model lists for generation screens
-        val models = extractModelLists()
-        _modelCache.value = models.copy(
-            isLoaded = true, isLoading = false,
-            // Same revision move as a live fetch: the H3 panel reads definitions from this cache
-            nodeDefinitionsRevision = models.nodeDefinitionsRevision + 1,
-            nodeDefinitionsLoading = false, nodeDefinitionsError = null
-        )
+         // Extract model lists for generation screens
+         val models = extractModelLists()
+         _modelCache.value = models.copy(
+             isLoaded = true, isLoading = false,
+             // Same revision move as a live fetch: the H3 panel reads definitions from this cache,
+             // and it counts from the value in place so the panel is told about every reload
+             nodeDefinitionsRevision = _modelCache.value.nodeDefinitionsRevision + 1,
+             nodeDefinitionsLoading = false, nodeDefinitionsError = null
+         )
 
         DebugLogger.i(TAG, "Offline cache loaded: ${models.checkpoints.size} checkpoints, " +
                 "${models.unets.size} unets, ${models.vaes.size} vaes, " +
