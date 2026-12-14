@@ -3,6 +3,7 @@ package sh.hnet.comfychair.ui.components.shared
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.ui.components.H3_OPTION_NAMES
 
 /**
  * A choice's name as the app shows it, for the values the server sends in English: the menu and the closed field read
@@ -11,7 +12,7 @@ import sh.hnet.comfychair.R
  */
 @Composable
 fun optionLabel(value: String): String {
-    val id = OPTION_LABELS[value] ?: return value
+    val id = OPTION_LABELS[value] ?: H3_OPTION_NAMES[value] ?: return value
     return stringResource(id)
 }
 

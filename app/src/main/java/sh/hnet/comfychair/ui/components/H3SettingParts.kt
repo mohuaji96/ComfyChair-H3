@@ -90,8 +90,13 @@ fun H3ChoiceField(
     notes: Map<String, String> = emptyMap()
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val headline = remember(selectedValue) {
-        selectedValue.substringAfterLast('\\').substringAfterLast('/')
+    // 服务器把可选值当标识发下来（ULTRA、sla…）。收起时显示软件自己的说法，原值另行处理。
+    val raw = selectedValue.substringAfterLast('\\').substringAfterLast('/')
+    val headline = h3OptionName(raw) ?: raw
+    // 菜单里中文在上、原值作灰色小字放下面：既看得懂是什么，也能对上工作流里的写法。
+    // 调用方自己给了说明的那几项以调用方为准。
+    val shownNotes = remember(notes, options) {
+        options.filter { H3_OPTION_NAMES.containsKey(it) }.associateWith { it } + notes
     }
     val density = LocalDensity.current
     var rowWidth by remember { mutableStateOf<Dp?>(null) }
@@ -144,7 +149,7 @@ fun H3ChoiceField(
                 onValueChange(it)
             },
             width = rowWidth,
-            notes = notes
+            notes = shownNotes
         )
     }
 }

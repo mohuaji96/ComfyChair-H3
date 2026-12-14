@@ -122,8 +122,10 @@ import sh.hnet.comfychair.workflow.H3Plan
 import sh.hnet.comfychair.workflow.H3RelayClient
 import sh.hnet.comfychair.workflow.H3RelayState
 import sh.hnet.comfychair.workflow.H3Resolution
+import sh.hnet.comfychair.workflow.H3RtxParams
 import sh.hnet.comfychair.workflow.H3SamplingPreview
 import sh.hnet.comfychair.workflow.H3Seed
+import sh.hnet.comfychair.workflow.H3SparseParams
 import sh.hnet.comfychair.workflow.JobRecovery
 import sh.hnet.comfychair.workflow.PendingJobStore
 import sh.hnet.comfychair.workflow.SubmitPreflight
@@ -2034,9 +2036,12 @@ fun H3StudioContent(
                 // 摘要只报能可靠解析到的项：采样器与一采调度有就报，缺一个就只报字段数。
                 // 加速板的项自成一组，不在普通高级设置里重复出现，摘要里也只报普通项。
                 // 超分倍率与插帧倍数在二采卡片上已经有专属控件，这里再列一遍就是两份数字打架。
-                val accelExtras = spec.extras.filter {
+                val accelAllExtras = spec.extras.filter {
                     it.accel && !it.hidden && it.key !in turboKeys.allKeys
                 }
+                // 稀疏方法决定用哪个参数：阈值 τ 与保留比例不会同时有意义，只放出对的那一格，
+                // 另一格留在 accelAllExtras 里，恢复默认时一起清。
+                val accelExtras = H3SparseParams.visible(accelAllExtras, draft.extras)
                 val visibleExtras = spec.extras.filter {
                     !it.hidden && !it.accel && it.input !in H3Seed.INPUTS
                 }
@@ -2115,10 +2120,19 @@ fun H3StudioContent(
                                     }
                                 }
                                 H3AdvancedGrid(accelExtras, accelOptions, draft, !busy, ::update)
+                                // 降噪与去模糊按原分辨率处理，倍率那格不生效。不说明一句，
+                                // 用户会以为放大倍数被吞了。
+                                if (H3RtxParams.keepsInputSize(accelExtras, draft.extras)) {
+                                    Text(
+                                        stringResource(R.string.h3_rtx_mode_keeps_size),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 TextButton(
                                     enabled = !busy,
                                     onClick = {
-                                        update(draft.copy(extras = draft.extras - accelExtras.map { it.key }.toSet()))
+                                        update(draft.copy(extras = draft.extras - accelAllExtras.map { it.key }.toSet()))
                                         Toast.makeText(
                                             context, context.getString(R.string.h3_accel_reset_done), Toast.LENGTH_SHORT
                                         ).show()

@@ -912,4 +912,43 @@
     <string name="h3_restore_workflow_defaults_hint">Parameters only — your prompt and media stay as they are</string>
     <string name="h3_restore_workflow_defaults_confirm">Parameters for this workflow in the current tab go back to the built-in defaults: ratio, megapixels, duration, steps, models, LoRAs and acceleration settings. Your prompt and media stay as they are.</string>
     <string name="h3_restore_workflow_defaults_done">Built-in defaults restored</string>
+
+    <!-- Advanced settings: the server sends option values as identifiers (ULTRA, sla…); show our own
+         wording here while the value written back to the workflow stays exactly what the server gave -->
+    <string name="h3_field_rtx_encoding">Image encoding</string>
+    <string name="h3_field_sparse_tau">Sparse threshold τ</string>
+    <string name="h3_rtx_mode_keeps_size">Denoise and deblur work at the source resolution, so the factor has no effect</string>
+
+    <string name="h3_opt_rtx_bicubic">Bicubic (no super resolution)</string>
+    <string name="h3_opt_rtx_low">Low</string>
+    <string name="h3_opt_rtx_medium">Medium</string>
+    <string name="h3_opt_rtx_high">High</string>
+    <string name="h3_opt_rtx_ultra">Ultra</string>
+    <string name="h3_opt_rtx_denoise_low">Denoise · Low</string>
+    <string name="h3_opt_rtx_denoise_medium">Denoise · Medium</string>
+    <string name="h3_opt_rtx_denoise_high">Denoise · High</string>
+    <string name="h3_opt_rtx_denoise_ultra">Denoise · Ultra</string>
+    <string name="h3_opt_rtx_deblur_low">Deblur · Low</string>
+    <string name="h3_opt_rtx_deblur_medium">Deblur · Medium</string>
+    <string name="h3_opt_rtx_deblur_high">Deblur · High</string>
+    <string name="h3_opt_rtx_deblur_ultra">Deblur · Ultra</string>
+    <string name="h3_opt_rtx_highbitrate_low">High bitrate · Low</string>
+    <string name="h3_opt_rtx_highbitrate_medium">High bitrate · Medium</string>
+    <string name="h3_opt_rtx_highbitrate_high">High bitrate · High</string>
+    <string name="h3_opt_rtx_highbitrate_ultra">High bitrate · Ultra</string>
+    <string name="h3_opt_rtx_streaming_medium">Streaming · Medium</string>
+    <string name="h3_opt_rtx_streaming_ultra">Streaming · Ultra</string>
+
+    <string name="h3_opt_enc_8bit">8-bit RGB</string>
+    <string name="h3_opt_enc_10bit">10-bit RGB (RGB10A2)</string>
+
+    <string name="h3_opt_sparse_sol_attn">Sparsifying online attention</string>
+    <string name="h3_opt_sparse_sla">Sparse-linear attention</string>
+    <string name="h3_opt_sparse_vsa">Video sparse attention</string>
+
+    <string name="h3_opt_cache_safe">H3 Safe — 0.08 / max 2</string>
+    <string name="h3_opt_cache_fast">H3 Fast — 0.10 / max 2</string>
+    <string name="h3_opt_cache_aggressive">H3 Aggressive — 0.12 / max 2</string>
+    <string name="h3_opt_cache_custom">Custom — manual values</string>
+    <string name="h3_opt_cache_off">Off</string>
 </resources>

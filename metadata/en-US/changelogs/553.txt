@@ -1,0 +1,11 @@
+v0.9.8.8382.675-h3
+
+Updates:
+- Option values in advanced settings are shown by their own name, with the server's raw value in small grey type below
+- RTX super resolution gains an Image encoding field, choosing between 8-bit and 10-bit
+- Sparse attention gains a Sparse threshold τ field; the threshold and the keep percentage each appear only while the chosen method uses it
+- Choosing denoise or deblur quality notes that the scale factor does not apply
+
+Fixes:
+- Sparse attention mode was a text box and is now a picker
+- The sampler list was missing 6 entries and now matches the server (45)

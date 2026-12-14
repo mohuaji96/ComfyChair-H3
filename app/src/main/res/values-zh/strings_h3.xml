@@ -912,4 +912,42 @@
     <string name="h3_restore_workflow_defaults_hint">只恢复参数，提示词与素材原样保留</string>
     <string name="h3_restore_workflow_defaults_confirm">当前页签这份工作流的参数会恢复为内置默认值：比例、像素、时长、步数、模型与 LoRA、加速参数。提示词与素材保持原样。</string>
     <string name="h3_restore_workflow_defaults_done">已恢复内置默认参数</string>
+
+    <!-- 高级设置：服务器把可选项当标识发下来（ULTRA、sla…），界面上换成自己的说法，提交仍写原值 -->
+    <string name="h3_field_rtx_encoding">图像编码</string>
+    <string name="h3_field_sparse_tau">稀疏阈值 τ</string>
+    <string name="h3_rtx_mode_keeps_size">降噪与去模糊按原分辨率处理，倍率那一格不生效</string>
+
+    <string name="h3_opt_rtx_bicubic">双三次插值（不超分）</string>
+    <string name="h3_opt_rtx_low">低</string>
+    <string name="h3_opt_rtx_medium">中</string>
+    <string name="h3_opt_rtx_high">高</string>
+    <string name="h3_opt_rtx_ultra">极高</string>
+    <string name="h3_opt_rtx_denoise_low">降噪 · 低</string>
+    <string name="h3_opt_rtx_denoise_medium">降噪 · 中</string>
+    <string name="h3_opt_rtx_denoise_high">降噪 · 高</string>
+    <string name="h3_opt_rtx_denoise_ultra">降噪 · 极高</string>
+    <string name="h3_opt_rtx_deblur_low">去模糊 · 低</string>
+    <string name="h3_opt_rtx_deblur_medium">去模糊 · 中</string>
+    <string name="h3_opt_rtx_deblur_high">去模糊 · 高</string>
+    <string name="h3_opt_rtx_deblur_ultra">去模糊 · 极高</string>
+    <string name="h3_opt_rtx_highbitrate_low">高码率 · 低</string>
+    <string name="h3_opt_rtx_highbitrate_medium">高码率 · 中</string>
+    <string name="h3_opt_rtx_highbitrate_high">高码率 · 高</string>
+    <string name="h3_opt_rtx_highbitrate_ultra">高码率 · 极高</string>
+    <string name="h3_opt_rtx_streaming_medium">串流 · 中</string>
+    <string name="h3_opt_rtx_streaming_ultra">串流 · 极高</string>
+
+    <string name="h3_opt_enc_8bit">8 位 RGB</string>
+    <string name="h3_opt_enc_10bit">10 位 RGB（RGB10A2）</string>
+
+    <string name="h3_opt_sparse_sol_attn">在线稀疏注意力</string>
+    <string name="h3_opt_sparse_sla">稀疏线性注意力</string>
+    <string name="h3_opt_sparse_vsa">视频稀疏注意力</string>
+
+    <string name="h3_opt_cache_safe">H3 稳妥 — 0.08 / 最多 2 块</string>
+    <string name="h3_opt_cache_fast">H3 快速 — 0.10 / 最多 2 块</string>
+    <string name="h3_opt_cache_aggressive">H3 激进 — 0.12 / 最多 2 块</string>
+    <string name="h3_opt_cache_custom">自定义 — 手填数值</string>
+    <string name="h3_opt_cache_off">关闭</string>
 </resources>

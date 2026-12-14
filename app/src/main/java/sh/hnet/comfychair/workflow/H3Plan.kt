@@ -690,11 +690,16 @@ object H3Plan {
             ),
             "RTXVideoSuperResolution" to listOf(
                 ExtraField("resize_type.scale", "RTX超分倍率", R.string.h3_field_rtx_scale, accel = true),
-                ExtraField("quality", "RTX 超分质量", R.string.h3_field_rtx_quality, combo = true, accel = true)
+                ExtraField("quality", "RTX 超分质量", R.string.h3_field_rtx_quality, combo = true, accel = true),
+                ExtraField("image_encoding", "图像编码", R.string.h3_field_rtx_encoding, combo = true, accel = true)
             ),
             // ---- 加速：ErosMax 路线
             "BlockSparseAttention" to listOf(
                 ExtraField("selection", "稀疏注意力模式", R.string.h3_field_sparse_mode, combo = true, accel = true),
+                // 三种方法吃的是两个不同参数：sol-attn 用阈值，sla 与 vsa 用保留比例。两格都在，
+                // 界面按当前方法只显示对的那一格；模板里没有的那格按服务器默认值填出来，
+                // 用户一改就照他填的写，切换方法不会把改过的值改回去。
+                ExtraField("selection.tau", "稀疏阈值 τ", R.string.h3_field_sparse_tau, accel = true),
                 ExtraField("selection.keep_percent", "稀疏保留比例", R.string.h3_field_sparse_keep, accel = true),
                 ExtraField("start_percent", "稀疏起点", R.string.h3_field_sparse_start, accel = true),
                 ExtraField("end_percent", "稀疏终点", R.string.h3_field_sparse_end, accel = true)
@@ -762,6 +767,12 @@ object H3Plan {
                     H3SamplingPreview.ANIMATED_FRAMES
                 else if (cls == H3SamplingPreview.NODE_TYPE && input == "preview_fps")
                     H3SamplingPreview.PREVIEW_FPS
+                // 模板只带了当前方法用的那个参数，另一个参数在模板里不存在：不填出来这一格就整格
+                // 消失，切到那个方法时就没有地方可改。默认值取服务器声明的那个。
+                else if (cls == "BlockSparseAttention" && input == "selection.tau")
+                    raw ?: H3SparseParams.TAU_DEFAULT
+                else if (cls == "BlockSparseAttention" && input == "selection.keep_percent")
+                    raw ?: H3SparseParams.KEEP_DEFAULT
                 else raw
                 if (value != null && value !== JSONObject.NULL && value !is JSONArray && value !is JSONObject) {
                     var labelRes = defaultRes

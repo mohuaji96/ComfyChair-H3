@@ -490,6 +490,10 @@ class NodeTypeRegistry {
             forceInput = forceInput,
             tooltip = tooltip,
             round = round,
+            // A dynamic combo's keys are its choices: without them a cell that the server limits to
+            // three values would be drawn as a free text box and could send anything. The keys are
+            // also what the interface swaps the option's own inputs by.
+            options = dynamicOptions?.keys?.toList(),
             dynamicOptions = dynamicOptions,
             socketless = options?.optBoolean("socketless", false) ?: false,
             controlAfterGenerate = options?.hasControlAfterGenerate() ?: false,
