@@ -356,7 +356,7 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 | Base | [ComfyChair](https://github.com/legal-hkr/comfychair) (GPL-3.0) |
 | Bundled workflows | 6 H3 templates: text, image, first-and-last frame, reference to video, two two-pass Turbo and two ErosMax two-pass |
 | Tag library | 39 categories, 2673 words; SFW 41 categories, 1518 words |
-| Story library | 4 cast sizes, 4 four-act templates; 1420 NSFW words, 1598 SFW words |
+| Story library | 4 cast sizes, 4 four-act templates; 1434 NSFW words, 1578 SFW words |
 | Content rating | SFW and NSFW libraries side by side; the NSFW switch controls which one is drawn, and turning it off keeps everything SFW |
 
 ## Changelog
