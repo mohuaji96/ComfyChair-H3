@@ -50,7 +50,7 @@ class Audit590RegressionTest {
         // 669 又把这条按「能不能画出来」改细了一次：撞到底的落点写成了臀上的接触，
         // 守住的是「合并后仍有一条具体动作」，不是那个旧名字。
         assertTrue("合并后应保留胯部撞到底", "胯部重重拍在她的臀上，撞到根部" in acts)
-        assertEquals("sexAct 应为 188 条（新增 6 条单人展示动作）", 188, acts.size)
+        assertEquals("sexAct 应为 194 条（188 + 6 条口交细部动作）", 194, acts.size)
         val unmapped = acts.filter { it !in lib.anchors.of && it !in lib.anchors.addOn }
         assertTrue("改词后有动作没登记锚点：$unmapped", unmapped.isEmpty())
     }

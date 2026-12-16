@@ -3329,7 +3329,7 @@ val promptOrder: List<String> get() = PROMPT_TIERS.flatten()
         )
 
         private val SECTION_ACT_PRE = listOf(
-            "pose", "headPose", "handAction", "expression", "gazeDir", "activity"
+            "pose", "headPose", "handAction", "expression", "bodyReaction", "gazeDir", "activity"
         )
         private val SECTION_ACT_MAIN = listOf(
             "sexAct", "interaction", "fluids", "pet"
@@ -3391,7 +3391,10 @@ val promptOrder: List<String> get() = PROMPT_TIERS.flatten()
         private val SKIN_FEATURE_TONES = setOf("有雀斑", "晒痕")
 
         /** 乳房形态槽里属于动作/分句的词，放在罩杯之后用逗号衔接。 */
-        private val BREAST_POST_SHAPES = setOf("用手挡住却没挡住", "从侧面能看见弧度", "随动作轻微晃动")
+        private val BREAST_POST_SHAPES = setOf(
+            "用手挡住却没挡住", "从侧面能看见弧度",
+            "随动作轻微晃动", "随动作剧烈晃动", "随呼吸起伏", "随动作弹动"
+        )
 
         /** 衣物槽中自带完整主谓或动作状态、不能前置「穿」的词首。 */
         private val STANDALONE_WEAR_PREFIXES = listOf(

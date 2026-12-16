@@ -1,0 +1,59 @@
+package sh.hnet.comfychair
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import sh.hnet.comfychair.model.TagLibrary
+import sh.hnet.comfychair.model.TagLibraryJson
+import sh.hnet.comfychair.workflow.TagComposerEngine
+import java.io.File
+
+/** 677：新增词与分类的基本契约。 */
+class Catalog677Test {
+
+    private fun library(): TagLibrary? {
+        val file = listOf(File("src/main/assets/tag_catalog.json"), File("app/src/main/assets/tag_catalog.json"))
+            .firstOrNull { it.exists() }
+        assumeTrue("tag_catalog.json not found", file != null)
+        return TagLibraryJson.parse(file!!.readText(Charsets.UTF_8))
+    }
+
+    @Test
+    fun breastDynamicWordsSitAfterTheSize() {
+        val lib = library()!!
+        val engine = TagComposerEngine(lib)
+        val breasts = lib.category("breasts")!!
+        listOf("随动作轻微晃动", "随动作剧烈晃动", "随呼吸起伏", "随动作弹动").forEach { word ->
+            assertEquals(
+                "罩杯 + 动态应读成两小节",
+                "巨乳，$word",
+                engine.phrase(breasts, mapOf("size" to "巨乳", "shape" to word))
+            )
+        }
+    }
+
+    @Test
+    fun bodyReactionIsItsOwnCategoryWithGates() {
+        val lib = library()!!
+        val category = lib.category("bodyReaction")
+        assertTrue("身体反应分类应存在", category != null)
+        assertEquals(11, category!!.slots.first().pool.size)
+        assertTrue("指甲陷入他的背部须有男方", "指甲陷入他的背部" in lib.constraints.maleOnly)
+        assertTrue("喉咙收缩须有男方", "喉咙收缩" in lib.constraints.maleOnly)
+        assertEquals(listOf("legs"), lib.constraints.regions["双腿颤抖"])
+        assertTrue("界面顺序登记", "bodyReaction" in lib.uiOrder)
+    }
+
+    @Test
+    fun newScenesCarrySupports() {
+        val lib = library()!!
+        val places = lib.category("scene")!!.slots.first().pool
+        listOf("酒窖", "天文台", "房车", "摩天轮车厢", "瀑布洞穴", "树屋", "灯塔", "屋顶按摩浴缸").forEach {
+            assertTrue("场景缺「$it」", it in places)
+            assertTrue("「$it」没填场地支撑", lib.constraints.placeSupports[it]?.isNotEmpty() == true)
+        }
+        assertEquals(listOf("glass"), lib.constraints.sceneProps["房车"])
+        assertEquals(listOf("water"), lib.constraints.sceneProps["屋顶按摩浴缸"])
+    }
+}

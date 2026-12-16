@@ -1,0 +1,16 @@
+v0.9.8.8382.677-h3
+
+Updates:
+- Tag Composer adds a Body reactions category: abdomen quivering, abdomen tightening with effort, thigh muscles rippling, legs trembling, skin with goosebumps, hips twitching on their own, slight full-body trembling, fingernails digging into his back, quick shallow breathing, throat contracting, inner thigh trembling
+- Body reactions follow framing and cast automatically: leg reactions stay out of shots that crop the legs, and words that need a man stay out when no man is in frame
+- Tag Composer breast shape gains 4 movement words: swaying lightly with the motion, swaying heavily with the motion, rising and falling with breath, bouncing with the motion, read after the cup size
+- Tag Composer expressions gain 7 words
+- Tag Composer fluids gain 8 words
+- Tag Composer skin moisture gains 1 word
+- Tag Composer camera angles gain 3 words: low angle from behind, side profile view, view from below
+- Tag Composer poses gain 4 rear-entry variants: downward dog, wheelbarrow, bulldog, frog
+- Tag Composer acts gain 6 oral detail acts
+- Tag Composer scenes gain 8 scenes: wine cellar, observatory, camper van, Ferris wheel cabin, waterfall cave, treehouse, lighthouse, rooftop hot tub
+- Story Composer gains those 8 scenes, 3 rear-entry variant poses and 5 oral detail acts
+- Built-in word library upgraded; existing installs refresh automatically on first launch while keeping custom words
+- The new rear-entry variant poses only appear with penetrating acts, not with oral, hand or other non-penetrating acts
