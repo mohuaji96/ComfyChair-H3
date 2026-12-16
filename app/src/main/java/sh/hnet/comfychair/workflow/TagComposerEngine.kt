@@ -931,7 +931,7 @@ class TagComposerEngine(
         val text = slotText(picks, MOOD, "medium") + slotText(picks, "style", "medium")
         if (text.isEmpty()) return ""
 
-        // 动漫 is its own word: "日式动漫" contains neither 动画 nor 漫画, so it used to fall
+        // 动漫 is its own word: "日系动漫" contains neither 动画 nor 漫画, so it used to fall
         // through both checks and ship with no negative at all.
         val drawn = listOf(
             "2D", "动画", "动漫", "漫画", "插画", "平涂", "水墨", "铅笔", "色粉",
@@ -1077,9 +1077,18 @@ class TagComposerEngine(
      * 原来只有一套人物属性，第二位女性只有动作没有长相，模型只能把她画成第一个人的
      * 复制品。这里从剩下的词里给她配年龄、气质和种族，并把第一个人的选择排除掉。
      * 随机数按当前所有选中值固定，重绘不会改字，只有重抽才换人。
+     *
+     * [actWomen] 是动作词自己已经点到的女性人数（两名女性… -> 2）。被它点到的同伴已经站在
+     * 那句里了，再起一句「另一位女性是…」就会多画一个人，改用「其中一位是…」接上。
      */
-    private fun companionClauses(women: Int, picks: Map<String, TagPick>): List<String> {
+    private fun companionClauses(
+        women: Int,
+        picks: Map<String, TagPick>,
+        actWomen: Int = 0
+    ): List<String> {
         if (women < 2) return emptyList()
+        // 女一号之外，动作词还点到了几位：点了两位女性就还差一位同伴由它带出。
+        val covered = (actWomen - 1).coerceAtLeast(0)
         val seed = picks.entries.sortedBy { it.key }
             .joinToString("|") { "${it.key}=${it.value.value}" }
             .hashCode()
@@ -1095,7 +1104,7 @@ class TagComposerEngine(
         val hairStyles = pool("hair", "style").apply { remove(picks[key("hair", "style")]?.value.orEmpty()) }
 
         // 一男多女时每一位都要有外貌，不能只写前两位：四人档第四位一直是个哑巴。
-        return (2..women).map {
+        return (2..women).mapIndexed { index, _ ->
             val kind = kinds.randomOrNull(random).orEmpty().also(kinds::remove)
             val age = ages.randomOrNull(random).orEmpty().also(ages::remove)
             val look = looks.randomOrNull(random).orEmpty().also(looks::remove)
@@ -1129,7 +1138,12 @@ class TagComposerEngine(
             ) "" else "女"
             buildString {
                 // 「另一位是一位…」两个「位」挨着太别扭，中间垫一个「女性」隔开。
-                append("另一位女性是").append(WOMAN_ARTICLE)
+                // 动作词已经点到的那几位改说「其中一位是…」，不再另起一位新人。
+                when {
+                    index == 0 && covered >= 1 -> append("其中一位是")
+                    index < covered -> append("另一位是")
+                    else -> append("另一位女性是").append(WOMAN_ARTICLE)
+                }
                 if (age.isNotEmpty()) append(age).append("的")
                 append(lookOut)
                 append(female)
@@ -1436,7 +1450,9 @@ class TagComposerEngine(
         // 第二位、第三位女性各自一句，否则三个人共用一张脸。她的动作接在同一句末尾，
         // 不再另起一个「另一名女性」，同一个人才不会被写两遍。
         val women = (crowdSize(picks) ?: 1) - if (malePresent) 1 else 0
-        val companions = companionClauses(women, picks)
+        // 只按真的写进提示词的那句动作词算：它被别的规则筛掉了，就不该按它的人数少补人。
+        val actWomen = library.constraints.actWomen[byCategory[SEX_ACT].orEmpty()] ?: 0
+        val companions = companionClauses(women, picks, actWomen)
         when {
             companions.isEmpty() -> if (partner != null) blocks += listOf("另一名女性$partner。")
             partner == null && partner2 == null -> blocks += companions

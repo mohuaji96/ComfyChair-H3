@@ -197,7 +197,16 @@ fun TemplateLibraryScreen(
                             stringResource(R.string.tpl_meta_chars, template.body.length)
                         ).joinToString(" · "),
                         active = template.id == activeId,
-                        onClick = { onOpenDetail(template.id) }
+                        onClick = { onOpenDetail(template.id) },
+                        trailing = {
+                            if (template.id != activeId) {
+                                SimpleTextAction(stringResource(R.string.tpl_action_activate)) {
+                                    PromptTemplateStore.setActive(context, template.id)
+                                    notice = context.getString(R.string.tpl_notice_activated, template.name)
+                                    refresh()
+                                }
+                            }
+                        }
                     )
                 }
             }

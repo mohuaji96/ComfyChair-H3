@@ -11,17 +11,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -31,10 +35,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,14 +50,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.storage.NoveltyStore
 import sh.hnet.comfychair.storage.OptimizeHistoryStore
 import sh.hnet.comfychair.storage.OptimizeRecord
 import sh.hnet.comfychair.storage.PromptTemplateStore
+import sh.hnet.comfychair.storage.PromptTemplates
 import sh.hnet.comfychair.viewmodel.PromptOptimizerViewModel
 
 /**
@@ -81,14 +91,27 @@ fun PromptOptimizeSheet(
     var input by remember { mutableStateOf(libraryPrompt) }
     var resultDraft by remember { mutableStateOf("") }
     var providerMenu by remember { mutableStateOf(false) }
+    var templateMenu by remember { mutableStateOf(false) }
+    var templateVersion by remember { mutableIntStateOf(0) }
+    var noveltyEnabled by remember { mutableStateOf(NoveltyStore.isEnabled(context)) }
+    var showNoveltyHelp by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var changeDraft by remember { mutableStateOf("") }
     var templateHasReport by remember { mutableStateOf(true) }
     var historyRows by remember { mutableStateOf(emptyList<OptimizeRecord>()) }
 
+    val allTemplates = remember(templateVersion) { PromptTemplateStore.load(context) }
+    val activeTemplate = remember(templateVersion, allTemplates) { PromptTemplateStore.active(context) }
+    val isCreativeTemplate = activeTemplate.id == PromptTemplates.CREATIVE_ID ||
+        activeTemplate.sourceName == stringResource(R.string.tpl_builtin_creative_name) ||
+        activeTemplate.name == stringResource(R.string.tpl_builtin_creative_name)
+
     // Parsing up to a hundred records off the main thread: the sheet must open instantly.
     LaunchedEffect(Unit) {
         historyRows = withContext(Dispatchers.IO) { OptimizeHistoryStore.all(context) }
+    }
+
+    LaunchedEffect(templateVersion) {
         // A custom template saved before this feature has no report section, and the box must say
         // so instead of silently looking like the model forgot.
         templateHasReport = withContext(Dispatchers.IO) {
@@ -131,6 +154,44 @@ fun PromptOptimizeSheet(
                 TextButton(onClick = { historyOpen = true }) {
                     Text(stringResource(R.string.opt_history, historyRows.size, OptimizeHistoryStore.MAX_RECORDS))
                 }
+                Spacer(Modifier.width(4.dp))
+                Box {
+                    AssistChip(
+                        onClick = { templateMenu = true },
+                        label = {
+                            Text(
+                                activeTemplate.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                    DropdownMenu(
+                        expanded = templateMenu,
+                        onDismissRequest = { templateMenu = false }
+                    ) {
+                        allTemplates.forEach { item ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(item.name, maxLines = 1)
+                                },
+                                leadingIcon = {
+                                    if (item.id == activeTemplate.id) {
+                                        Icon(Icons.Filled.Check, contentDescription = null)
+                                    } else {
+                                        Spacer(Modifier.width(24.dp))
+                                    }
+                                },
+                                onClick = {
+                                    PromptTemplateStore.setActive(context, item.id)
+                                    templateVersion++
+                                    templateMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
                 Box {
                     AssistChip(
                         onClick = { providerMenu = true },
@@ -179,6 +240,31 @@ fun PromptOptimizeSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
+                if (isCreativeTemplate) {
+                    FilterChip(
+                        selected = noveltyEnabled,
+                        onClick = {
+                            noveltyEnabled = !noveltyEnabled
+                            NoveltyStore.setEnabled(context, noveltyEnabled)
+                        },
+                        leadingIcon = if (noveltyEnabled) {
+                            { Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp)) }
+                        } else null,
+                        label = { Text(stringResource(R.string.opt_novelty_title), fontSize = 11.5.sp) }
+                    )
+                    IconButton(
+                        onClick = { showNoveltyHelp = true },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.HelpOutline,
+                            contentDescription = stringResource(R.string.opt_novelty_help_title),
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(
                     stringResource(R.string.opt_chars, input.length),
                     style = MaterialTheme.typography.bodySmall,
@@ -370,6 +456,19 @@ fun PromptOptimizeSheet(
             onClear = {
                 OptimizeHistoryStore.clear(context)
                 historyRows = emptyList()
+            }
+        )
+    }
+
+    if (showNoveltyHelp) {
+        AlertDialog(
+            onDismissRequest = { showNoveltyHelp = false },
+            title = { Text(stringResource(R.string.opt_novelty_help_title)) },
+            text = { Text(stringResource(R.string.opt_novelty_help_content)) },
+            confirmButton = {
+                TextButton(onClick = { showNoveltyHelp = false }) {
+                    Text(stringResource(R.string.h3_ok))
+                }
             }
         )
     }

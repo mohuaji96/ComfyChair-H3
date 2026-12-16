@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -122,8 +123,8 @@ fun H3SourcePickerSheet(
      */
     onSelectFile: (filename: String, localPath: String?, item: GalleryItem?) -> Unit
 ) {
-    // skipPartiallyExpanded = false allows smooth dragging between half-expanded and fully-expanded states
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    // skipPartiallyExpanded = true ensures the sheet opens fully expanded so the bottom action bar is always visible
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val galleryItems by GalleryRepository.getInstance().galleryItems.collectAsState()
     val titleText = title ?: stringResource(R.string.h3_source_image)
     val tabLabels = listOf(
@@ -195,6 +196,7 @@ fun H3SourcePickerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.9f)
+                .navigationBarsPadding()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp)
         ) {

@@ -27,6 +27,7 @@ object PromptTemplates {
 
     const val LONG_ID = "builtin_long"
     const val LITE_ID = "builtin_lite"
+    const val CREATIVE_ID = "builtin_creative"
 
     /**
      * Names and blurbs come in as parameters so this stays a pure function the tests can call
@@ -38,11 +39,17 @@ object PromptTemplates {
         longName: String,
         liteName: String,
         longBlurb: String = "",
-        liteBlurb: String = ""
-    ): List<PromptTemplate> = listOf(
-        PromptTemplate(LONG_ID, longName, longBody, builtIn = true, blurb = longBlurb),
-        PromptTemplate(LITE_ID, liteName, liteBody, builtIn = true, blurb = liteBlurb)
-    )
+        liteBlurb: String = "",
+        creativeBody: String = "",
+        creativeName: String = "",
+        creativeBlurb: String = ""
+    ): List<PromptTemplate> = buildList {
+        add(PromptTemplate(LONG_ID, longName, longBody, builtIn = true, blurb = longBlurb))
+        add(PromptTemplate(LITE_ID, liteName, liteBody, builtIn = true, blurb = liteBlurb))
+        if (creativeBody.isNotBlank() || creativeName.isNotBlank()) {
+            add(PromptTemplate(CREATIVE_ID, creativeName, creativeBody, builtIn = true, blurb = creativeBlurb))
+        }
+    }
 
     /** Falls back to the lite template, which is the default, when the active id is gone. */
     fun resolve(list: List<PromptTemplate>, activeId: String?): PromptTemplate =
@@ -95,12 +102,15 @@ object PromptTemplateStore {
 
     fun load(context: Context): List<PromptTemplate> {
         val builtIns = PromptTemplates.builtIns(
-            readAsset(context, "prompt_expert.md"),
-            readAsset(context, "prompt_expert_lite.md"),
-            context.getString(R.string.tpl_builtin_long_name),
-            context.getString(R.string.tpl_builtin_lite_name),
-            context.getString(R.string.tpl_builtin_long_blurb),
-            context.getString(R.string.tpl_builtin_lite_blurb)
+            longBody = readAsset(context, "prompt_expert.md"),
+            liteBody = readAsset(context, "prompt_expert_lite.md"),
+            longName = context.getString(R.string.tpl_builtin_long_name),
+            liteName = context.getString(R.string.tpl_builtin_lite_name),
+            longBlurb = context.getString(R.string.tpl_builtin_long_blurb),
+            liteBlurb = context.getString(R.string.tpl_builtin_lite_blurb),
+            creativeBody = readAsset(context, "prompt_creative.md"),
+            creativeName = context.getString(R.string.tpl_builtin_creative_name),
+            creativeBlurb = context.getString(R.string.tpl_builtin_creative_blurb)
         )
         return builtIns + loadCustom(context)
     }

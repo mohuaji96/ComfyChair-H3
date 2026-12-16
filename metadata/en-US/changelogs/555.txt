@@ -1,0 +1,18 @@
+v0.9.8.8382.676-h3
+
+Updates:
+- Prompt optimizer adds a built-in Creative template for expressive ideation, fast single-step generation, and physical conflict pruning
+- Selecting the Creative template adds a Novelty toggle that draws on recent ideas to avoid repetition
+- Prompt optimizer sheet adds a template switcher chip at the top for quick switching
+- Custom template rows in the template library add an immediate Activate button
+- Change report box adds a full-screen viewer with the complete layout and one-tap copy of all notes
+- Built-in word library upgraded; existing installs refresh automatically on first launch while keeping custom words
+- The four base look descriptions in the Tag Composer (photoreal, Japanese anime, 3D donghua, next-gen CG) are rewritten to describe only the look itself, no longer fixing film grain, cinematic framing, subject matter or lighting
+- Tag Composer style 日式动漫 is renamed 日系动漫
+- Tag Composer styles 韩漫彩稿 and 韩系成熟厚涂 move into the anime and illustration group
+
+Fixes:
+- Reference image picker sheet opens fully expanded so the bottom action bar is not cut off
+- Multi-person presets with one man and two or three women now describe exactly the selected number of people instead of adding an extra woman
+- When an action phrase already names two or three women, the remaining descriptions continue with "one of them is..." instead of introducing another woman
+- Three-woman action phrases appear only from one man and three women upward, and the two-faces action no longer appears with one man and one woman

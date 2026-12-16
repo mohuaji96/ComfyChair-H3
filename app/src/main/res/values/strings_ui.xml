@@ -154,6 +154,16 @@
     <string name="tpl_builtin_long_blurb">Most thorough · steadier on hard drafts, fewer retries</string>
     <string name="tpl_builtin_lite_name">Lite</string>
     <string name="tpl_builtin_lite_blurb">Default · full judgement, faster drafts</string>
+    <string name="tpl_builtin_creative_name">Creative</string>
+    <string name="tpl_builtin_creative_blurb">High aesthetics · dynamic storytelling, strong conflict pruning</string>
+    <string name="opt_template_label">Template: %1$s</string>
+    <string name="opt_novelty_title">Novelty</string>
+    <string name="opt_novelty_help_title">About Novelty Mode</string>
+    <string name="opt_novelty_help_content">When enabled, each optimization references your last 3–5 drafts and instructs the model to actively avoid repeating the same themes, colors, and compositions, producing a fresh visual perspective.</string>
+    <string name="opt_change_fullscreen">Fullscreen changes</string>
+    <string name="opt_change_fullscreen_title">Change Report Details</string>
+    <string name="opt_change_copy_all">Copy all</string>
+    <string name="opt_change_copied">Change report copied</string>
     <string name="tpl_custom_default">Custom</string>
     <string name="tpl_custom_first">Custom 1</string>
     <string name="tpl_copy_suffix">%1$s·copy</string>

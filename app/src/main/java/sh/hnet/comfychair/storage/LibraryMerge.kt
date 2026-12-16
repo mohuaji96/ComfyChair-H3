@@ -97,6 +97,7 @@ object LibraryMerge {
                 raceLead = foldMap(old?.raceLead, left.raceLead, right.raceLead),
                 raceName = foldMap(old?.raceName, left.raceName, right.raceName),
                 people = foldIntMap(old?.people, left.people, right.people),
+                actWomen = foldIntMap(old?.actWomen, left.actWomen, right.actWomen),
                 peopleByCategory = foldNestedIntMap(
                     old?.peopleByCategory, left.peopleByCategory, right.peopleByCategory
                 ),

@@ -13,8 +13,8 @@ plugins {
  * hand. Checking it here turns a typo into a build error instead of a version that has to be
  * skipped afterwards.
  */
-val appVersionCode = 553
-val appVersionName = "0.9.8.8382.675-h3"
+val appVersionCode = 555
+val appVersionName = "0.9.8.8382.676-h3"
 
 // Hoisted out of the android block: verifyReleaseSigning needs the same answer, and a val declared
 // inside android {} is not visible to the task registrations below it.
@@ -147,6 +147,7 @@ val verifyAssets = tasks.register("verifyAssets") {
         "story_catalog_sfw.json",
         "prompt_expert.md",
         "prompt_expert_lite.md",
+        "prompt_creative.md",
         "forbidden_nsfw.txt",
         "allow_sfw.txt"
     )

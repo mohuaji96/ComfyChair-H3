@@ -154,6 +154,16 @@
     <string name="tpl_builtin_long_blurb">最细 · 难稿稳，少返工</string>
     <string name="tpl_builtin_lite_name">精简版</string>
     <string name="tpl_builtin_lite_blurb">默认 · 判断全，出图快</string>
+    <string name="tpl_builtin_creative_name">创作型</string>
+    <string name="tpl_builtin_creative_blurb">高审美 · 灵动构思，强力纠错</string>
+    <string name="opt_template_label">模板：%1$s</string>
+    <string name="opt_novelty_title">新鲜感</string>
+    <string name="opt_novelty_help_title">新鲜感模式说明</string>
+    <string name="opt_novelty_help_content">开启后，每次优化会自动参考最近写过的 3 到 5 条构思，要求模型主动避开已经用过的题材、色彩与构图套路，创作出完全不同的全新画面。</string>
+    <string name="opt_change_fullscreen">全屏查看改动说明</string>
+    <string name="opt_change_fullscreen_title">改动说明详情</string>
+    <string name="opt_change_copy_all">复制全部说明</string>
+    <string name="opt_change_copied">已复制全部改动说明</string>
     <string name="tpl_custom_default">自定义</string>
     <string name="tpl_custom_first">自定义 1</string>
     <string name="tpl_copy_suffix">%1$s·副本</string>

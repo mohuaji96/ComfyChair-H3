@@ -234,6 +234,13 @@ data class TagConstraints(
     /** Pose or action tag -> how many people it assumes (1 or 2). */
     val people: Map<String, Int> = emptyMap(),
     /**
+     * 动作词自己已经写了几位女性：两名女性… -> 2，三名女性… -> 3。
+     *
+     * 这类词把第二位、第三位女性直接写进了句子里；补写同伴时若再起一句「另一位女性是…」，
+     * 文字里就多出一个人，生图照着画会多画一个。表里没有的词按 0 算，照旧补写。
+     */
+    val actWomen: Map<String, Int> = emptyMap(),
+    /**
      * Category -> word -> head count, overriding [people] for that category only.
      *
      * [people] is keyed by the word's text, so 全裸 meant "needs a man in frame" for the male
@@ -364,7 +371,7 @@ data class TagLibrary(
      * reapplies them once instead of leaving a stale selection in place forever.
      */
     val version: String = "",
-    /** 媒介 -> 渲染指令。词库里只有一个"日式动漫"时，模型不知道它该用描边还是颗粒。 */
+    /** 媒介 -> 渲染指令。词库里只有一个"日系动漫"时，模型不知道它该用描边还是颗粒。 */
     val stylePacks: Map<String, List<String>> = emptyMap(),
     /**
      * 媒介 -> 一整句风格描述。
@@ -668,6 +675,9 @@ object TagLibraryJson {
         library.constraints.excludes.forEach { excludes.put(JSONArray(it)) }
         constraints.put("excludes", excludes)
         constraints.put("people", JSONObject(library.constraints.people))
+        if (library.constraints.actWomen.isNotEmpty()) {
+            constraints.put("actWomen", JSONObject(library.constraints.actWomen))
+        }
         if (library.constraints.wordAliases.isNotEmpty()) {
             constraints.put("wordAliases", JSONObject(library.constraints.wordAliases))
         }
@@ -905,6 +915,7 @@ object TagLibraryJson {
             raceLead = readStringMap(json.optJSONObject("raceLead")),
             raceName = readStringMap(json.optJSONObject("raceName")),
             people = readIntMap(json.optJSONObject("people")),
+            actWomen = readIntMap(json.optJSONObject("actWomen")),
             peopleByCategory = readIntMapMap(json.optJSONObject("peopleByCategory")),
             wordAliases = readStringMap(json.optJSONObject("wordAliases")),
             peopleCount = readIntMap(json.optJSONObject("peopleCount")),

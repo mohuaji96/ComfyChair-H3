@@ -11,8 +11,10 @@ import sh.hnet.comfychair.R
 import sh.hnet.comfychair.model.ApiProvider
 import sh.hnet.comfychair.net.PromptOptimizer
 import sh.hnet.comfychair.storage.ApiProviderStore
+import sh.hnet.comfychair.storage.NoveltyStore
 import sh.hnet.comfychair.storage.OptimizeHistoryStore
 import sh.hnet.comfychair.storage.PromptTemplateStore
+import sh.hnet.comfychair.storage.PromptTemplates
 import sh.hnet.comfychair.task.OptimizeRunner
 
 /**
@@ -288,12 +290,24 @@ class PromptOptimizerViewModel : ViewModel() {
             resultInput = input
         )
 
+        val template = PromptTemplateStore.active(ctx)
+        val isCreative = template.id == PromptTemplates.CREATIVE_ID ||
+            template.sourceName == ctx.getString(R.string.tpl_builtin_creative_name) ||
+            template.name == ctx.getString(R.string.tpl_builtin_creative_name)
+        val noveltyEnabled = isCreative && NoveltyStore.isEnabled(ctx)
+        val effectiveRules = if (noveltyEnabled) {
+            val ideas = NoveltyStore.extractRecentIdeas(ctx)
+            NoveltyStore.appendNoveltyConstraint(template.body, ideas)
+        } else {
+            template.body
+        }
+
         val started = OptimizeRunner.start(
             context = ctx,
             provider = provider,
             key = key,
             input = input,
-            rules = PromptTemplateStore.active(ctx).body
+            rules = effectiveRules
         )
         if (!started) {
             // Another screen already has a run going; mirror it rather than queueing a second.

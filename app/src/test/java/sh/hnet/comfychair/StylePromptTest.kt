@@ -91,8 +91,8 @@ class StylePromptTest {
     @Test
     fun theSentenceLeadsThePrompt() {
         val lib = library()
-        val sentence = lib.stylePrompts.getValue("日式动漫")
-        val text = compose(lib, "mood.medium" to "日式动漫")
+        val sentence = lib.stylePrompts.getValue("日系动漫")
+        val text = compose(lib, "mood.medium" to "日系动漫")
         val head = text.lineSequence().first()
         assertTrue("第一行没有整句: $head", head.contains(sentence))
         // 粗糙向的风格（私房业余、低保真DV）故意不写「高品质」，所以只看「一幅」。
@@ -104,7 +104,7 @@ class StylePromptTest {
         val lib = library()
         val text = compose(
             lib,
-            "mood.medium" to "日式动漫",
+            "mood.medium" to "日系动漫",
             "grade.feel" to "日系淡色低饱和",
             "grade.tone" to "窗边柔光、侧逆光"
         )
@@ -143,7 +143,7 @@ class StylePromptTest {
     @Test
     fun theColourPairShipsAsAWord() {
         val lib = library()
-        val text = compose(lib, "mood.medium" to "日式动漫", "grade.feel" to "朱红与暗金")
+        val text = compose(lib, "mood.medium" to "日系动漫", "grade.feel" to "朱红与暗金")
         assertTrue("颜色词没进第一行: $text", text.lineSequence().first().contains("朱红与暗金"))
         assertFalse("不该再冒主色规则句: $text", text.contains("主色只用"))
     }
@@ -152,10 +152,10 @@ class StylePromptTest {
     @Test
     fun plainModeShipsTheStyleNameInsteadOfItsSentence() {
         val lib = library()
-        val text = composeStrict(lib, false, "mood.medium" to "日式动漫")
-        val sentence = lib.stylePrompts.getValue("日式动漫")
+        val text = composeStrict(lib, false, "mood.medium" to "日系动漫")
+        val sentence = lib.stylePrompts.getValue("日系动漫")
         assertTrue("普通模式不该出现整句: $text", !text.contains(sentence))
-        assertTrue("普通模式要留下名字: $text", text.contains("日式动漫"))
+        assertTrue("普通模式要留下名字: $text", text.contains("日系动漫"))
         assertTrue("普通模式别带句式前缀: $text", !text.contains("一幅高品质"))
     }
 

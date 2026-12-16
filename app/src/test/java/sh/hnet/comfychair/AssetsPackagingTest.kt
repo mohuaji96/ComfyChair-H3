@@ -28,7 +28,8 @@ class AssetsPackagingTest {
             "forbidden_nsfw.txt",
             "allow_sfw.txt",
             "prompt_expert.md",
-            "prompt_expert_lite.md"
+            "prompt_expert_lite.md",
+            "prompt_creative.md"
         )
         val unexpected = dir.listFiles().orEmpty()
             .filter { it.isFile && it.name !in allowed }
