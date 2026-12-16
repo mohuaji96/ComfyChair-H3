@@ -56,4 +56,34 @@ class Catalog677Test {
         assertEquals(listOf("glass"), lib.constraints.sceneProps["房车"])
         assertEquals(listOf("water"), lib.constraints.sceneProps["屋顶按摩浴缸"])
     }
+
+    /** 四份库的版本串统一跟随 App 版本，否则内置词库不会被判成新版。 */
+    @Test
+    fun fourCatalogsShareTheAppVersion() {
+        val expected = BuildConfig.VERSION_NAME.removePrefix("v").substringBefore("-h3")
+        listOf("tag_catalog.json", "tag_catalog_sfw.json", "story_catalog.json", "story_catalog_sfw.json").forEach { name ->
+            val file = listOf(File("src/main/assets/$name"), File("app/src/main/assets/$name"))
+                .firstOrNull { it.exists() }
+            assumeTrue("$name not found", file != null)
+            val root = org.json.JSONObject(file!!.readText(Charsets.UTF_8))
+            assertEquals("$name 版本串", expected, root.optString("version"))
+            val metaVersion = root.optJSONObject("meta")?.optString("version").orEmpty()
+            if (metaVersion.isNotEmpty()) assertEquals("$name meta 版本串", expected, metaVersion)
+        }
+    }
+
+    /** 新姿态与新口交细部动作不能同句。 */
+    @Test
+    fun newPosesDoNotShareASentenceWithOralDetailActs() {
+        val lib = library()!!
+        val pairs = lib.constraints.excludes.map { it.toSet() }.toSet()
+        listOf("下犬式", "手推车式", "斗牛犬式", "跳蛙式").forEach { pose ->
+            listOf(
+                "一只手扶着阴茎根部", "舌尖绕着龟头打转", "嘴唇轻触龟头",
+                "吮吸时双颊凹陷", "鼻尖埋进耻毛", "含着龟头抬眼看他"
+            ).forEach { act ->
+                assertTrue("$pose 与 $act 需互斥", setOf(pose, act) in pairs)
+            }
+        }
+    }
 }
