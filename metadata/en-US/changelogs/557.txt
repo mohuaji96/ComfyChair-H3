@@ -23,3 +23,6 @@ Fixes:
 - Her legs lock around his waist no longer pairs with sitting with her back turned
 - Rear-entry acts no longer pair with poses that do not fit, such as lying with legs apart, kneeling or standing; the solo act of fingering from behind on the bed pairs only with lying face down
 - Wardrobe states no longer contradict themselves: lines such as only underwear left or only a coat left appear only when that item is really worn; an opening state of nothing on or no bra worn no longer comes with underwear actually worn; outfits that already include socks or shoes get no second pair and no barefoot line; opening states and mid-way undressing lines all carry a tier, and each woman's undressing is checked against her own clothes
+- Only underwear and panties left now appears only when both are actually worn; a scene that opens fully nude no longer writes fully stripped or completely naked mid-way
+- A damp patch on the panties appears when the opening clothes are tidy or just soaked, and no longer when they open half off
+- Thrusting gently after climax no longer appears in the solo cast

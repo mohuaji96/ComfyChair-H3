@@ -395,15 +395,31 @@ class StoryGenerator(
                     if (!word.requiresWorn.contains("*") && !word.requiresWorn.contains(manOutfit)) return false
                 }
             } else {
-                if (word.requiresWorn.isNotEmpty() && !wearsAny(word.requiresWorn, scene.worn)) return false
+                if (word.requiresWorn.isNotEmpty()) {
+                    // 「已经完全脱光」「全身赤裸」这类把身上清空的过程词，要的是「身上还有能脱的」：
+                    // 内衣、袜子、鞋都算数；若照开场状态那套只认外衣，只穿内衣内裤的开场反倒写不出脱光。
+                    val clearing = (key == MID || key == W2_MID) && "*" in word.removes && word.keep.isEmpty()
+                    if (clearing && "*" in word.requiresWorn) {
+                        if (scene.worn.isEmpty()) return false
+                    } else if (!wearsAny(word.requiresWorn, scene.worn)) {
+                        return false
+                    }
+                }
             }
             // 「未着寸缕」「没穿内衣」这类说法，身上就不能还真穿着那件。
             if ((key == STATE || key == "w2_state") && word.removes.any { it in scene.worn }) return false
             // 「只剩内衣和内裤」「只剩一件外套披着」这类全清再留几件的，留下的那几件得真在身上；
             // 衣服上没登记内衣的套装，事后凭空冒出「只剩内衣和内裤」就是穿帮。
-            if ((key == MID || key == W2_MID) && "*" in word.removes && word.keep.isNotEmpty() &&
-                word.keep.none { it in scene.worn }
-            ) return false
+            if ((key == MID || key == W2_MID) && "*" in word.removes && word.keep.isNotEmpty()) {
+                // 并列举了两件贴身衣物的（内衣、内裤）两件都得在身；「外套、风衣、大衣」
+                // 「丝袜、罗袜、袜」是同一件东西的不同叫法，在身一件就算。
+                val paired = word.keep.filter { it in KEEP_PAIRED }
+                if (paired.isNotEmpty()) {
+                    if (!scene.worn.containsAll(paired)) return false
+                } else if (word.keep.none { it in scene.worn }) {
+                    return false
+                }
+            }
             // 内搭是「补一句」，不能把身上已经穿着的说成没穿。
             if ((key == SOCKS || key == "w2_socks") && word.removes.any { it in scene.worn }) return false
             // 「只穿围裙」这类排他表述，腿上什么都不许再加。
@@ -435,7 +451,10 @@ class StoryGenerator(
         // 天气没有可选项就留空：兜底会把整池捞回来，室内又冒出「阁楼里 + 湿冷」。
         if (key == WEATHER) return emptyList()
         // 「状态」「男主穿脱」宁可留空也不要硬凑：身上没外衣时写「外套敞开着」就是错的。
-        if (key == STATE || key == "w2_state" || key == MAN_STATE) return emptyList()
+        // 「过程中」同理：开场全裸时没有能脱的，放宽只会把「内裤挂在脚踝」这类词又捞回来。
+        if (key == STATE || key == "w2_state" || key == MAN_STATE || key == MID || key == W2_MID) {
+            return emptyList()
+        }
         // 物件对不上时放宽一层：宁可场景不完全贴合，也不留空。
         // 但人数和天气这两条不能放宽——单人句子里出现「让她转过身」是硬错。
         val loose = words.filter { passes(it, strict = false) }.map { it.text }
@@ -1488,6 +1507,9 @@ class StoryGenerator(
 
         /** 内搭里的贴身衣物，遇到「只穿」类穿着就不许再加。 */
         private val GARMENT_INNER = setOf("内衣", "内裤", "丝袜", "袜")
+
+        /** 「只剩内衣和内裤」这类并列举了两件贴身衣物的，保留清单里这两件都得在身才算数。 */
+        private val KEEP_PAIRED = setOf("内衣", "内裤")
 
         /** 穿着自带袜、自带鞋时对照的名字，用来把袜格与鞋格留空。 */
         private val SOCK_TOKENS = setOf("丝袜", "袜", "半截蕾丝袜", "罗袜")

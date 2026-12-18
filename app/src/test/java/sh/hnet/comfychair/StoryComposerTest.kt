@@ -1513,6 +1513,17 @@ class StoryComposerTest {
         lib.pool("outfit_state").forEach { assertTrue("${it.text} 缺档位", it.tier >= 0) }
         lib.pool("outfit_mid").forEach { assertTrue("${it.text} 缺档位", it.tier >= 0) }
 
+        // 整齐那句不再带「移除」声明；穿着里点到内衣、内裤的套装不出这句。
+        val tidyState = lib.word("outfit_state", "衣裳穿得整整齐齐，里面什么都没穿")
+        assertEquals(0, tidyState?.tier)
+        assertTrue("整齐这句不该带移除声明", tidyState?.removes.isNullOrEmpty())
+        assertEquals("内衣|内裤", tidyState?.avoid)
+        // 全清不保留的过程词要求身上还有能脱的；只剩内衣内裤那句，要求的两件与保留的两件一致。
+        assertEquals(listOf("*"), lib.word("outfit_mid", "已经完全脱光")?.requiresWorn)
+        assertEquals(listOf("*"), lib.word("outfit_mid", "全身赤裸")?.requiresWorn)
+        assertEquals(listOf("内衣", "内裤"), lib.word("outfit_mid", "只剩内衣和内裤")?.requiresWorn)
+        assertEquals(setOf("内衣", "内裤"), lib.word("outfit_mid", "只剩内衣和内裤")?.keep)
+
         val base = gen.emptyPicks() + (StoryGenerator.CAST to StoryPick("mf", locked = true))
         val stockings = base + (StoryGenerator.OUTFIT to StoryPick("只穿着丝袜和高跟鞋", locked = true))
         assertTrue("自带高跟鞋不该再挑鞋", gen.allowed(StoryGenerator.SHOES, stockings).isEmpty())
@@ -1532,6 +1543,75 @@ class StoryComposerTest {
         assertFalse("没有外套却说只剩外套", "只剩一件外套披着" in gen.allowed(StoryGenerator.MID, shirt))
         val bra = base + (StoryGenerator.OUTFIT to StoryPick("只穿着内衣，外面套件外套", locked = true))
         assertTrue("真穿着内衣就该能写只剩内衣", "只剩内衣和内裤" in gen.allowed(StoryGenerator.MID, bra))
+        // 里面真穿着内衣时，不能再说「里面什么都没穿」。
+        assertFalse(
+            "里面还穿着内衣却写里面什么都没穿",
+            "衣裳穿得整整齐齐，里面什么都没穿" in gen.allowed(StoryGenerator.STATE, bra)
+        )
+
+        // 只剩某件：要求穿着的和保留的那几件对齐。
+        assertEquals(listOf("外套", "风衣", "大衣"), lib.word("outfit_mid", "只剩一件外套披着")?.requiresWorn)
+        assertEquals(setOf("高跟鞋"), lib.word("outfit_mid", "只剩高跟鞋")?.keep)
+        assertEquals(2, lib.word("outfit_mid", "内裤湿了一片")?.tier)
+
+        // 开场已经全裸，就没有可脱的：一条「过程中」都不该出，更不会再写「完全脱光」或内裤。
+        val naked = base + (StoryGenerator.OUTFIT to StoryPick("全裸", locked = true))
+        val nakedMids = gen.allowed(StoryGenerator.MID, naked)
+        assertTrue("开场全裸不该有过程中：$nakedMids", nakedMids.isEmpty())
+
+        // 身上还有袜子时就还有能脱的，「完全脱光」「全身赤裸」照旧能出。
+        val sockOnly = base + (StoryGenerator.OUTFIT to StoryPick("只穿着袜子", locked = true))
+        val sockMids = gen.allowed(StoryGenerator.MID, sockOnly)
+        assertTrue("身上还有袜子就该能写脱光：$sockMids", "已经完全脱光" in sockMids && "全身赤裸" in sockMids)
+
+        // 只穿内裤：内裤还在的照旧能写；身上没有的东西不许凭空冒出来。
+        val panties = base + (StoryGenerator.OUTFIT to StoryPick("只穿了一条内裤", locked = true))
+        val pantyMids = gen.allowed(StoryGenerator.MID, panties)
+        assertTrue("内裤还在就该能写脱到脚踝", "内裤挂在一只脚踝上" in pantyMids)
+        assertFalse("只穿内裤却说只剩内衣和内裤：$pantyMids", "只剩内衣和内裤" in pantyMids)
+        assertFalse("没有外套却说只剩外套：$pantyMids", "只剩一件外套披着" in pantyMids)
+        assertFalse("没穿高跟鞋却说只剩高跟鞋：$pantyMids", "只剩高跟鞋" in pantyMids)
+
+        // 开始那段已经把内裤拉走了，过程中就不许再写内裤。
+        val pulled = panties + (StoryGenerator.ESCALATE to StoryPick("把内裤拉到一边", locked = true))
+        val afterPull = gen.allowed(StoryGenerator.MID, pulled)
+        assertTrue("内裤都拉到一边了还写内裤：$afterPull", afterPull.none { it.contains("内裤") })
+
+        // 开场整齐或有点乱时，「内裤湿了一片」要还能出；开场已半褪就不该退回。
+        val tidy = base + mapOf(
+            StoryGenerator.OUTFIT to StoryPick("只穿着内衣，外面套件外套", locked = true),
+            StoryGenerator.STATE to StoryPick("衣裳还很整齐", locked = true)
+        )
+        assertTrue("开场整齐时该能写内裤湿了", "内裤湿了一片" in gen.allowed(StoryGenerator.MID, tidy))
+        val damp = tidy + (StoryGenerator.STATE to StoryPick("衣裳全湿透了，贴在身上", locked = true))
+        assertTrue("开场有点乱时该能写内裤湿了", "内裤湿了一片" in gen.allowed(StoryGenerator.MID, damp))
+        val half = tidy + (StoryGenerator.STATE to StoryPick("衣裳半褪，露出半边肩膀", locked = true))
+        assertFalse("开场半褪不该退回内裤湿了", "内裤湿了一片" in gen.allowed(StoryGenerator.MID, half))
+    }
+
+    /** 升级动作的衣物条件只挂在「身上穿着」，场景道具的条件照旧；结束词单人档不再写抽送；互斥对不重复。 */
+    @Test
+    fun `escalate clothing lives on the worn side only`() {
+        val lib = library()
+        listOf(
+            "把内裤拉到一边", "把内衣推上去", "把衬衫的扣子一颗颗解开", "把裙摆撩到腰上",
+            "把她的裙子整个拉下去", "把外套从肩上褪下去", "把丝袜从腰上往下卷",
+            "把浴巾从她身上抽走", "一把扯开浴袍的系带"
+        ).forEach { text ->
+            val w = lib.word("escalate", text)
+            assertTrue("找不到升级动作「$text」", w != null)
+            assertTrue("「$text」的衣物还挂在场景条件上", w!!.requires.isEmpty())
+            assertTrue("「$text」丢了穿着要求", w.requiresWorn.isNotEmpty())
+        }
+        listOf("从镜子里看她", "把她抱到台面上", "关掉水龙头", "用领带蒙住她的眼睛", "顺手锁上门，把钥匙拔下来", "背对着镜子弯下腰")
+            .forEach { text ->
+                val w = lib.word("escalate", text)
+                assertTrue("「$text」的场景条件被误删", w != null && w.requires.isNotEmpty())
+            }
+        assertEquals(listOf("mf", "ff"), lib.word("act_finish", "高潮后还在轻轻抽送")?.casts)
+        val keys = lib.mutex.map { setOf(it.first, it.second) }
+        assertEquals("互斥表有重复对", keys.size, keys.toSet().size)
+        assertEquals(53, lib.mutex.size)
     }
 
     /** 档位要能存进词库、读回来还是原值。 */
