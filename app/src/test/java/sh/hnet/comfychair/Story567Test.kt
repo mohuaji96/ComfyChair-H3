@@ -62,8 +62,8 @@ class Story567Test {
             val text = gen.compose(picks, detail = false, dialogue = false)
             val midAt = text.indexOf("不知不觉间")
             assertTrue("没有过程中：$text", midAt >= 0)
-            // 过程中之后还要有动作，否则就是又掉到末尾了。
-            assertTrue("过程中落在末尾：$text", text.lastIndexOf("；") > midAt)
+            // 过程中之后还要有动作，否则就是又掉到末尾了。主戏一组一段，后面还该有别的段。
+            assertTrue("过程中落在末尾：$text", text.lastIndexOf("\n\n") > midAt)
             if (checked >= 3) break
         }
         assumeTrue("这一批没抽到过程中", checked > 0)

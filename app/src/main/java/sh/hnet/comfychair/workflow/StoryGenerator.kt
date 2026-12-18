@@ -330,22 +330,36 @@ class StoryGenerator(
         val group = placeGroup(place)
         val activePrefix = if (key.startsWith(W2)) W2 else ""
         val outfit = pickValue(picks, activePrefix, OUTFIT)
+        // 衣服自己已经带着鞋袜（「只穿着丝袜和高跟鞋」「穿着职业套装」），这两格就留空不再另挂一双，
+        // 否则会写出「只穿着丝袜和高跟鞋，光着腿，踩着穆勒鞋」。
+        val outfitWorn = library.word("outfit", outfit)?.wears.orEmpty()
+        if ((key == SOCKS || key == "w2_socks") && outfitWorn.any { it in SOCK_TOKENS }) return emptyList()
+        if ((key == SHOES || key == "w2_shoes") && outfitWorn.any { it in SHOE_TOKENS }) return emptyList()
         val worldGroups = library.word("world", picks[WORLD]?.value.orEmpty())?.groups.orEmpty()
         // 年代：题材说这条是古代，电梯和超短裙就不该再出现。
         val eras: Set<String> = library.word("world", picks[WORLD]?.value.orEmpty())?.eras.orEmpty()
         // 主戏被锁成一条链时，体位要迁就它，而不是反过来把链接冲掉。
-        val lockedActKeys: Set<String>? = picks[ACT]?.takeIf { it.locked }?.value
+        val lockedActs: List<StoryWord>? = picks[ACT]?.takeIf { it.locked }?.value
             ?.split(SEP)?.filter { it.isNotBlank() }
             ?.takeIf { it.isNotEmpty() }
             ?.let { acts ->
                 val words = acts.mapNotNull { library.word("act", it) }
-                if (words.any { it.poses.isEmpty() }) null
-                else words.flatMap { it.poses }.toSet()
+                // 自定义动作没写要求，锁了它也不拿姿势去否它。
+                if (words.size != acts.size || words.any { !hasPoseNeed(it) }) null else words
             }
-        val poseKeys: Set<String> = picks[POSE]?.value.orEmpty().split(SEP)
-            .mapNotNull { library.word("pose", it)?.key }
-            .filter { it.isNotEmpty() }
-            .toSet()
+        val pickedPoses: List<StoryWord> = picks[POSE]?.value.orEmpty().split(SEP)
+            .filter { it.isNotBlank() }
+            .mapNotNull { library.word("pose", it) }
+
+        // 开场已经露到什么程度。过程档位只能比它更靠后，不能回头写半褪的衣裳。
+        // 两边任何一边没标档位（-1）就不拦。
+        val stateTier: Int = library.word("outfit_state", pickValue(picks, activePrefix, STATE))
+            ?.tier ?: -1
+        fun tierOk(word: StoryWord): Boolean {
+            if (key != MID && key != W2_MID) return true
+            if (word.tier < 0 || stateTier < 0) return true
+            return word.tier > stateTier
+        }
 
         // 现代/赛博世界里的族裔不按年代卡：这类世界本来什么族裔都站得住。
         val looseEra = ("modern" in eras || "cyber" in eras)
@@ -356,6 +370,7 @@ class StoryGenerator(
         fun passes(word: StoryWord, strict: Boolean): Boolean {
             if (clashesWithMutex(word.text, picks)) return false
             if (!word.allowsCast(cast)) return false
+            if (!tierOk(word)) return false
             // 题材和年代本身就是定调的，不该被年代反过来筛。
             if (!eraOk(word)) return false
             // 场景和题材本身就是决定场地的，不该被场地反过来筛。
@@ -363,12 +378,11 @@ class StoryGenerator(
             // 雨天雪天这类词会把它不待见的组整个封掉（户外）。
             if (word.groups.any { it in scene.blocked }) return false
             if (word.avoid.isNotEmpty() && word.avoid.split("|").any { outfit.contains(it) }) return false
-            // 69、乳交、足交这类姿势里根本没在插，只有写明认领它的动作才能配。
+            // 姿势和动作要配得上：他要求的方向、体位、手、玩法焦点，姿势都得满足；
+            // 乳交、69、足交这类不插的姿势，只有明说要它的动作才算配得上。
             // 这条必须排在「非严格模式直接放行」之前：兜底一旦绕过它，姿势选了乳交、
-            // 动作却配成普通抽插，唯一匹配的那条动作被互斥筛掉时尤其明显。
-            if (key == ACT && poseKeys.any { it in SPECIAL_POSES } &&
-                word.poses.none { it in poseKeys }
-            ) return false
+            // 动作却配成普通抽插，就是「乳交，顺势挺腰阴茎整根插进她的阴道」。
+            if (key == ACT && pickedPoses.isNotEmpty() && pickedPoses.none { poseFits(it, word) }) return false
             if (!strict) return true
             if (!scene.present.containsAll(word.requires)) return false
             if (key == MAN_STATE) {
@@ -383,8 +397,12 @@ class StoryGenerator(
             } else {
                 if (word.requiresWorn.isNotEmpty() && !wearsAny(word.requiresWorn, scene.worn)) return false
             }
-            if (key == ACT && poseKeys.isNotEmpty() && word.poses.isNotEmpty() &&
-                word.poses.none { it in poseKeys }
+            // 「未着寸缕」「没穿内衣」这类说法，身上就不能还真穿着那件。
+            if ((key == STATE || key == "w2_state") && word.removes.any { it in scene.worn }) return false
+            // 「只剩内衣和内裤」「只剩一件外套披着」这类全清再留几件的，留下的那几件得真在身上；
+            // 衣服上没登记内衣的套装，事后凭空冒出「只剩内衣和内裤」就是穿帮。
+            if ((key == MID || key == W2_MID) && "*" in word.removes && word.keep.isNotEmpty() &&
+                word.keep.none { it in scene.worn }
             ) return false
             // 内搭是「补一句」，不能把身上已经穿着的说成没穿。
             if ((key == SOCKS || key == "w2_socks") && word.removes.any { it in scene.worn }) return false
@@ -400,7 +418,7 @@ class StoryGenerator(
             ) return false
             // 夜景类画风只在夜里出现。
             if (key == STYLE && word.times.isNotEmpty() && picks[TIME]?.value !in word.times) return false
-            if (key == POSE && lockedActKeys != null && word.key !in lockedActKeys) return false
+            if (key == POSE && lockedActs != null && lockedActs.none { poseFits(word, it) }) return false
             // 校园题材只出校园及周边场景。
             if (key == PLACE && worldGroups.isNotEmpty() &&
                 word.groups.none { it in worldGroups }
@@ -458,6 +476,8 @@ class StoryGenerator(
             // 男主身上那三格记的是他的衬衫西裤。算女主「穿着什么」时把它们算进去，
             // 就会得到「她全裸」开场、第三幕却「身上只剩衬衫和西裤」。
             if (field.key == MAN_LOOK || field.key == MAN_OUTFIT || field.key == MAN_STATE) continue
+            // 女一身上的事只看她自己那身，不能把女二的袜子内衣算进来。
+            if (only.isEmpty() && field.key.startsWith(W2)) continue
             if (only.isNotEmpty() && !field.key.startsWith(only)) continue
             val value = picks[field.key]?.value.orEmpty()
             if (value.isEmpty()) continue
@@ -480,7 +500,50 @@ class StoryGenerator(
         ) text else "身穿$text"
 
     private fun wearsAny(wanted: List<String>, worn: Set<String>): Boolean =
-        if ("*" in wanted) worn.any { it !in PURE_INNER } else wanted.any { it in worn }
+        if ("*" in wanted) worn.any { it !in NOT_OUTER } else wanted.any { it in worn }
+
+    /** 这条动作对姿势提了要求没有。没提的是自定义词，不拿姿势去否它。 */
+    private fun hasPoseNeed(act: StoryWord): Boolean =
+        act.needDir.isNotEmpty() || act.needBody.isNotEmpty() ||
+            act.needHand.isNotEmpty() || act.needFocus.isNotEmpty() || act.poses.isNotEmpty()
+
+    /**
+     * 这个姿势撑不撑得起这条动作。
+     *
+     * 姿势带方向、体位、手是不是空着、玩法焦点四个属性，动作只写自己要什么，
+     * 不再一条条点名姿势，所以加一条新姿势不用回头改动作。
+     * 旧词库（用户自己导入的、以前存的）里动作还是点名姿势键的，那一路照旧认。
+     */
+    private fun poseFits(pose: StoryWord, act: StoryWord): Boolean {
+        val needsAttrs = act.needDir.isNotEmpty() || act.needBody.isNotEmpty() ||
+            act.needHand.isNotEmpty() || act.needFocus.isNotEmpty()
+        if (!needsAttrs && act.poses.isNotEmpty()) {
+            return pose.key.isNotBlank() && pose.key in act.poses
+        }
+        // 玩法焦点是双向的：姿势是乳交，只能配明说要胸部的动作；
+        // 动作明说要胸部，也只能落到乳交这类姿势上。
+        if (pose.focus.isNotBlank()) {
+            if (pose.focus !in act.needFocus) return false
+        } else if (act.needFocus.isNotEmpty()) {
+            return false
+        }
+        // 方向、体位、手：动作没要求就不管；姿势没标（单人姿势、没打标签的旧词）也不拿它卡人。
+        if (act.needDir.isNotEmpty() && pose.dir.isNotBlank() && pose.dir !in act.needDir) return false
+        if (act.needBody.isNotEmpty() && pose.body.isNotBlank() && pose.body !in act.needBody) return false
+        if (act.needHand.isNotEmpty() && pose.hand.isNotBlank() && pose.hand !in act.needHand) return false
+        // 没打属性标签的旧姿势：除了不插入的那几种，普通动作照样能用。
+        if (pose.focus.isBlank() && pose.dir.isBlank() && pose.body.isBlank() && pose.key in SPECIAL_POSES) {
+            return false
+        }
+        return true
+    }
+
+    /** 界面上高亮、自动配对用：这两条词配不配得上。 */
+    fun poseFits(poseText: String, actText: String): Boolean {
+        val pose = library.word("pose", poseText) ?: return true
+        val act = library.word("act", actText) ?: return true
+        return poseFits(pose, act)
+    }
     /** 一串的字段（姿势、动作），锁着的值也得整串都还在候选里才算数。 */
     private fun valueValid(key: String, value: String, options: List<String>): Boolean =
         if (key == ACT || key == POSE) value.split(SEP).filter { it.isNotBlank() }.all { it in options }
@@ -500,7 +563,13 @@ class StoryGenerator(
         return picked.joinToString(SEP)
     }
 
-    /** 每个姿势配一段它自己认的动作。 */
+    /**
+     * 每个姿势配一段它自己认的动作。
+     *
+     * 一条动作配一个姿势、位置对齐：正文是「姿势，动作」按位置拼的，少一条就会把下一个姿势
+     * 接到上一条动作上（乳交的姿势配出「顺势挺腰阴茎整根插进她的阴道」）。
+     * 所以宁可两句重复，也不跳着挑；能挑没出现过的就优先挑。
+     */
     private fun pairWithPoses(next: MutableMap<String, StoryPick>): String {
         val poses = next[POSE]?.value.orEmpty().split(SEP).filter { it.isNotBlank() }
         val picked = mutableListOf<String>()
@@ -509,8 +578,10 @@ class StoryGenerator(
             val options = allowed(ACT, scoped, forPick = true)
             // 通用那几条只当连接词，不能顶掉这条人数专属的主戏。
             val specific = options.filter { library.word(ACT, it)?.common != true }
-            val chosen = pickWeighted(ACT, specific.ifEmpty { options })
-            if (chosen.isNotEmpty() && chosen != picked.lastOrNull()) picked += chosen
+            val base = specific.ifEmpty { options }
+            val fresh = base.filter { it !in picked }
+            val chosen = pickWeighted(ACT, fresh.ifEmpty { base })
+            if (chosen.isNotEmpty()) picked += chosen
         }
         if (picked.isEmpty()) {
             // 兜底一层层退：先退掉姿势白名单，再退到整个动作池，宁可不太贴合也别空着。
@@ -592,7 +663,8 @@ class StoryGenerator(
         val lastSubject = if (!twoWomen) who
         else if ((lastIndex % 2 == 0) == leadFirst) "女一" else "女二"
         finish?.let { groups += reword(it, lastSubject) }
-        val joined = groups.joinToString("；")
+        // 一组一段：主戏每组单独成段，不再用分号一路并成一句。
+        val joined = groups.joinToString("\n")
         // 双女档每个人称已经各自落位，整段再换一遍会把女二说成女一。
         return if (twoWomen) joined else reword(joined, who)
     }
@@ -659,8 +731,8 @@ class StoryGenerator(
     fun actChain(picks: Map<String, StoryPick>): List<String> {
         val cast = picks[CAST]?.value.orEmpty()
         val who = if (cast == "mff" || cast == "ff") "女一" else "她"
-        // 组间是分号、组内是逗号，两样都要切开，否则预览会把两段拼成一句。
-        return mergeChain(picks, who).split("，", "；").filter { it.isNotBlank() }
+        // 组间是换行、组内是逗号，两样都要切开，否则预览会把两段拼成一句。
+        return mergeChain(picks, who).split("，", "\n").filter { it.isNotBlank() }
     }
 
 
@@ -894,7 +966,8 @@ class StoryGenerator(
              },
             "escalate" to picks[ESCALATE]?.value.orEmpty().let { raw ->
                 if (raw.isEmpty()) ""
-                else if (cast == "solo") "她$raw"
+                // 单人档的日常那句已经补了「此时她正在…」，紧接着再写一个「她」就成了两个主语。
+                else if (cast == "solo") if (picks[CHORE]?.value.isNullOrEmpty()) "她$raw" else raw
                 else if (cast == "ff") {
                     val cleaned = raw.replace("她们", "两人").replace("她", "女一")
                     if (cleaned.startsWith("两人") || cleaned.startsWith("女")) cleaned
@@ -953,8 +1026,12 @@ class StoryGenerator(
         // 动作链独立成句：主戏以句号收尾，事后痕迹与情绪另起一句，不再一逗到底。
         // 句号由这里补，不写死在模板里——动作链为空时模板会留下一个孤零零的句号，
         // 后面那半句就被当成空段整段丢掉，情绪也就跟着消失了。
-        values["acts_dot"] = values["acts"].orEmpty()
-            .let { if (it.isEmpty()) "" else "$it。" }
+        // 主戏一组一段：每组自己收句号、各占一行，空行由下面的分段收口负责。
+        values["acts_dot"] = values["acts"].orEmpty().let { acts ->
+            if (acts.isEmpty()) ""
+            else acts.split("\n").filter { it.isNotBlank() }
+                .joinToString("。\n") { it.trim().trimEnd('。') } + "。\n"
+        }
         // 道具分项已经撤掉，占位符只剩历史模板里还有。整句取道具的写法一并去掉，
         // 存档里的老模板才不会留下一截「顺手拿起，」。
         out = out.replace("{prop_tail}", "")
@@ -1012,6 +1089,8 @@ class StoryGenerator(
          }
          out = out.replace("。。", "。").replace("，，", "，").replace("；；", "；")
              .replace("。，", "。").replace("，。", "。")
+         // 痕迹没开时主戏段落后头会剩一个逗号开头的新行，去掉。
+         out = out.replace("。\n，", "。\n").replace("\n，", "\n")
          // 「女一」「女二」看着像场记板，但两个人都写成「她」时，读的人根本分不清
          // 谁被按在镜子上。区分清楚比措辞自然重要，保留这两个称呼。
 
@@ -1024,7 +1103,7 @@ class StoryGenerator(
         if (dialogue) tail += "有中文台词"
         // 第一人称同样只是一个交代，正文一个字不动：机位由下游按体态算，剧本层只声明这个前提。
         // 场上没有男的（单人档、两女档）就没有「他的眼睛」，这句不成立，开关在界面上也是灰的。
-        if (pov && story.male.isNotEmpty()) tail += "男方第一人称视角"
+        if (pov && story.male.isNotEmpty()) tail += "可按男方第一人称视角改写"
         // 空段整段不出：没穿、没男主、没女二时不留空行。
          out = out.split("\n").map { it.trim() }
              .filter { it.isNotBlank() && it != "。" && it != "，" }
@@ -1410,8 +1489,20 @@ class StoryGenerator(
         /** 内搭里的贴身衣物，遇到「只穿」类穿着就不许再加。 */
         private val GARMENT_INNER = setOf("内衣", "内裤", "丝袜", "袜")
 
-        /** 只算贴身衣物，穿着这些的时候谈不上「状态」。 */
-        private val PURE_INNER = setOf("内衣", "内裤", "丝袜", "袜", "鞋", "高跟鞋")
+        /** 穿着自带袜、自带鞋时对照的名字，用来把袜格与鞋格留空。 */
+        private val SOCK_TOKENS = setOf("丝袜", "袜", "半截蕾丝袜", "罗袜")
+        private val SHOE_TOKENS = setOf("鞋", "高跟鞋", "布鞋", "绣花鞋", "木屐")
+
+        /**
+         * 不算「一件衣裳」的东西：贴身衣物、鞋袜、配件，以及围裙、泳装、肚兜这类本来就不是外衣的。
+         * 「衣裳还很整齐」「只脱了一只袖子」这类说法要求身上真有外衣，只有这些的时候谈不上。
+         */
+        private val NOT_OUTER = setOf(
+            "内衣", "内裤", "丝袜", "袜", "半截蕾丝袜", "罗袜",
+            "鞋", "高跟鞋", "布鞋", "绣花鞋", "木屐", "手套", "雨衣",
+            "肚兜", "抹胸", "吊带", "背心", "打底衫", "泳装",
+            "浴巾", "毛巾", "围裙"
+        )
 
         /** 现代/赛博题材下放宽年代校验的分项（女一与女二对齐）。 */
         private val LOOSE_ERA_KEYS = setOf(ETHNICITY, "w2_ethnicity")

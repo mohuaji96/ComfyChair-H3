@@ -147,11 +147,11 @@ class Audit589RegressionTest {
         val lib = storyLib()
         val gen = StoryGenerator(lib, Random(42))
 
-        // 1. 全部姿势 key 在动作池均有认领
-        val poseKeys = lib.pool("pose").mapNotNull { it.key.takeIf(String::isNotBlank) }.toSet()
-        val actPoseKeys = lib.pool("act").flatMap { it.poses }.toSet()
-        val orphans = poseKeys - actPoseKeys
-        assertTrue("仍有无动作认领的孤儿姿势 key：$orphans", orphans.isEmpty())
+        // 1. 每条姿势都得有动作配得上：姿势带属性、动作写要求，按属性判
+        val orphans = lib.pool("pose").filter { pose ->
+            lib.pool("act").none { act -> pose.casts.any { it in act.casts } && gen.poseFits(pose.text, act.text) }
+        }.map { it.text }
+        assertTrue("仍有无动作认领的孤儿姿势：$orphans", orphans.isEmpty())
 
         // 2. 双女百合档（ff）绝不出现男方/阴茎，且开始动作有明确主语
         repeat(30) { seed ->

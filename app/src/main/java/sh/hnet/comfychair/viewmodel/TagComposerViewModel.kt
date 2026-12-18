@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.model.ContentProfile
+import sh.hnet.comfychair.model.OutfitPreset
 import sh.hnet.comfychair.model.TagCategory
 import sh.hnet.comfychair.model.TagLibrary
 import sh.hnet.comfychair.model.TagSlot
@@ -294,6 +295,43 @@ class TagComposerViewModel(application: Application) : AndroidViewModel(applicat
         draw("重抽分类") { engine, mutable ->
             engine.randomize(mutable, categoryId, holdGroups = lockedGroups)
         }
+
+    // ---- 套装 ----
+    /** 上一次套用的套装名，随机一套时避开它，免得连点两下同一样。 */
+    private var lastOutfit: String? = null
+
+    fun randomizeOutfit() {
+        val all = library.value.outfits
+        if (all.isEmpty()) return
+        val pick = all.filter { it.name != lastOutfit }.ifEmpty { all }.random()
+        applyOutfit(pick)
+    }
+
+    /**
+     * 套上一整套：先把穿在身上的那几格清空（锁住的、忽略的格不动），再按套装表逐格填词，
+     * 然后照常修一遍冲突、补空白。
+     */
+    fun applyOutfit(preset: OutfitPreset) = commit { mutable ->
+        val eng = engine()
+        val skipBefore = eng.skipped(mutable)
+        OUTFIT_CATEGORIES.forEach { categoryId ->
+            library.value.category(categoryId)?.slots?.forEach { slot ->
+                val key = "$categoryId.${slot.id}"
+                val current = mutable[key] ?: TagPick()
+                if (current.locked || current.ignored) return@forEach
+                mutable[key] = current.copy(value = "", locked = false)
+            }
+        }
+        preset.items.forEach { (key, word) ->
+            val current = mutable[key] ?: TagPick()
+            if (current.locked || current.ignored) return@forEach
+            mutable[key] = current.copy(value = word)
+        }
+        eng.repair(mutable, skipBefore = skipBefore, holdGroups = lockedGroups)
+        eng.fillBlanks(mutable, holdGroups = lockedGroups)
+        lastOutfit = preset.name
+        hint(app.getString(R.string.tc_outfit_applied, preset.name))
+    }
 
     /** 锁住/解锁一整段。只拦全局随机，段内单格重抽不受影响。 */
     fun toggleSectionLock(group: String) {
@@ -775,6 +813,10 @@ class TagComposerViewModel(application: Application) : AndroidViewModel(applicat
     companion object {
         private const val TAG = "TagComposer"
         private const val PEOPLE_ID = "people"
+        /** 套上一整套时要先清空、再按套装表填的那几类。 */
+        private val OUTFIT_CATEGORIES = listOf(
+            "top", "bottom", "panties", "bra", "socks", "shoes", "headwear", "jewelry", "garment", "outfitState"
+        )
     }
 }
 

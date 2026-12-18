@@ -82,7 +82,7 @@ class Audit590RegressionTest {
         val texts = lib.pool("act").map { it.text }
         listOf(
             "两女并排跪着，一左一右一起舔着阴茎",
-            "一人含着阴茎根部，另一人舔着龟头",
+            "女一含着阴茎根部，女二舔着龟头",
             "两女一前一后轮流含着阴茎吞吐",
             "把她抱到洗手台上，从正面顶进去",
             "把她按在镜子前，让她看着镜子里的自己被插",
@@ -90,12 +90,13 @@ class Audit590RegressionTest {
             "把她的双腿并拢压在胸前，一口气顶到底"
         ).forEach { assertTrue("剧情库缺「$it」", it in texts) }
 
-        // 姿势绑定必须落在真实存在的 key 上，否则这条动作永远抽不到。
-        val poseKeys = lib.pool("pose").mapNotNull { it.key.takeIf(String::isNotBlank) }.toSet()
-        val badBind = lib.pool("act")
-            .flatMap { w -> w.poses.map { it to w.text } }
-            .filter { it.first !in poseKeys }
-        assertTrue("绑到了不存在的姿势 key：$badBind", badBind.isEmpty())
+        // 动作写的姿势要求必须真落得到某条姿势上，否则这条动作永远抽不到。
+        val gen = StoryGenerator(lib, Random(1))
+        val poses = lib.pool("pose")
+        val dead = lib.pool("act").filter { act ->
+            poses.none { pose -> pose.casts.any { it in act.casts } && gen.poseFits(pose.text, act.text) }
+        }.map { it.text }
+        assertTrue("动作的要求落不到任何姿势上：$dead", dead.isEmpty())
     }
 
     @Test

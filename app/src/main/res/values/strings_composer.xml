@@ -6,6 +6,9 @@
     <string name="tc_header_counts">%1$d groups · %2$d tags</string>
     <string name="tc_header_hint">Tap a category name to reroll it</string>
     <string name="tc_story">Story</string>
+    <string name="tc_outfits">Outfits</string>
+    <string name="tc_outfit_random">Random set</string>
+    <string name="tc_outfit_applied">Outfit applied: %1$s</string>
     <string name="tc_settings">Settings</string>
     <string name="tc_library_menu">Library actions</string>
     <string name="tc_import_merge">Import and merge</string>

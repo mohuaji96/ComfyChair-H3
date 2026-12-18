@@ -1,5 +1,5 @@
 {
-  "version": "0.9.8.8382.677",
+  "version": "0.9.8.8382.678",
   "categories": [
     {
       "id": "sceneTrace",
@@ -836,7 +836,31 @@
             "豹纹吊带背心",
             "格纹西装外套",
             "爱心印花T恤",
-            "透视装"
+            "透视装",
+            "披风",
+            "斗篷",
+            "短披肩",
+            "薄纱披肩",
+            "毛领披风",
+            "连帽斗篷",
+            "披肩",
+            "乳帘",
+            "腰帘",
+            "圣诞装",
+            "万圣节装",
+            "小黑裙",
+            "鸡尾酒裙",
+            "振袖",
+            "舞妓",
+            "女武神",
+            "比基尼铠甲",
+            "驾驶服",
+            "露背毛衣",
+            "娃娃装睡衣",
+            "反兔女郎",
+            "赛车女郎",
+            "哥特萝莉",
+            "西装外套校服"
           ]
         }
       ],
@@ -2039,7 +2063,12 @@
             "内裤从腰际微微露出",
             "内裤拨到一侧，私处露在外面",
             "裙摆掀起来，私处正对着镜头",
-            "衣物褪到腰上，下身没有遮挡"
+            "衣物褪到腰上，下身没有遮挡",
+            "下胸露出",
+            "胸口镂空",
+            "腰侧镂空",
+            "撕破的衬衫",
+            "扯破的衣服"
           ]
         }
       ],
@@ -2098,7 +2127,8 @@
             "银发冠",
             "猫耳发箍",
             "兽耳发箍",
-            "铃铛项圈"
+            "铃铛项圈",
+            "圣诞帽"
           ]
         },
         {
@@ -2189,7 +2219,28 @@
             "长命锁",
             "红绳手链",
             "耳坠",
-            "腰佩"
+            "腰佩",
+            "白手套",
+            "黑手套",
+            "及肘长手套",
+            "短手套",
+            "露指手套",
+            "皮手套",
+            "乳胶手套",
+            "蕾丝手套",
+            "婚纱手套",
+            "毛绒手套",
+            "网眼手套",
+            "袖套",
+            "蕾丝袖套",
+            "黑丝袖套",
+            "领带",
+            "领结",
+            "蝴蝶结领结",
+            "领巾",
+            "围巾",
+            "格纹围巾",
+            "毛绒围巾"
           ]
         }
       ],
@@ -5389,7 +5440,8 @@
       "手放在自己腿上": 1,
       "双手撑在膝上": 2,
       "一只手扶着阴茎根部": 1,
-      "指甲陷入他的背部": 1
+      "指甲陷入他的背部": 1,
+      "压制住手腕": 1
     },
     "posture": {
       "M字开腿": "stand",
@@ -6626,6 +6678,11 @@
       ],
       "蜡油痕": [
         "toys:低温蜡烛"
+      ],
+      "喉咙收缩": [
+        "sexAct:口交",
+        "sexAct:深喉",
+        "sexAct:舔阴茎"
       ]
     },
     "people": {
@@ -7123,10 +7180,6 @@
       "自己扒开臀部，露出私处": 1,
       "仰躺分开腿，把私处亮给镜头": 1,
       "双手撑在膝上": 1,
-      "下犬式": 2,
-      "手推车式": 2,
-      "斗牛犬式": 2,
-      "跳蛙式": 2,
       "一只手扶着阴茎根部": 2,
       "舌尖绕着龟头打转": 2,
       "嘴唇轻触龟头": 2,
@@ -7499,21 +7552,6 @@
       [
         "全裸",
         "内裤在阴部勒出形状"
-      ],
-      [
-        "水下摄影"
-      ],
-      [
-        "水下摄影",
-        "落地窗"
-      ],
-      [
-        "水下摄影",
-        "办公桌下"
-      ],
-      [
-        "水下摄影",
-        "三个人靠在一面墙上"
       ],
       [
         "低头",
@@ -14362,7 +14400,22 @@
       "彩色丝袜",
       "渐变丝袜",
       "双色丝袜",
-      "金属胸罩"
+      "金属胸罩",
+      "圣诞装",
+      "万圣节装",
+      "小黑裙",
+      "鸡尾酒裙",
+      "振袖",
+      "舞妓",
+      "女武神",
+      "比基尼铠甲",
+      "驾驶服",
+      "露背毛衣",
+      "娃娃装睡衣",
+      "反兔女郎",
+      "赛车女郎",
+      "哥特萝莉",
+      "西装外套校服"
     ],
     "skinByRegion": {
       "北欧": [
@@ -14837,7 +14890,7 @@
   "meta": {
     "name": "词库组合默认词库",
     "note": "handCap 为全局手占用上限；handCost 为每个词占几只；posture 为姿态组；requires 为该词的成立前提。stylePrompts 为每个媒介的整句输出；styleFeel 为媒介强制指定的调色词；styleGroups 为媒介在界面上的分组。",
-    "version": "0.9.8.8382.677",
+    "version": "0.9.8.8382.678",
     "promptTiers": {
       "0": [
         "mood",
@@ -15249,7 +15302,310 @@
       "成人OVA肉感": "成人OVA肉感动漫"
     },
     "profile": "nsfw",
-    "rating": "adult"
+    "rating": "adult",
+    "outfits": [
+      {
+        "name": "护士",
+        "items": {
+          "top.type": "护士服",
+          "headwear.item": "护士帽",
+          "socks.type": "丝袜",
+          "socks.color": "白色",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "白色",
+          "jewelry.item": "白手套"
+        }
+      },
+      {
+        "name": "女仆",
+        "items": {
+          "top.type": "女仆装",
+          "headwear.item": "女仆头饰",
+          "socks.type": "丝袜",
+          "socks.color": "白色",
+          "shoes.type": "玛丽珍鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "水手服",
+        "items": {
+          "top.type": "水手服",
+          "bottom.type": "校服裙",
+          "socks.type": "过膝袜",
+          "socks.color": "白色",
+          "shoes.type": "乐福鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "兔女郎",
+        "items": {
+          "top.type": "兔女郎装",
+          "headwear.item": "兽耳发箍",
+          "socks.type": "丝袜",
+          "socks.color": "黑色",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "空姐",
+        "items": {
+          "top.type": "空姐制服",
+          "headwear.item": "空姐小圆帽",
+          "socks.type": "丝袜",
+          "socks.color": "肉色",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "警服",
+        "items": {
+          "top.type": "警服",
+          "headwear.item": "警帽",
+          "bottom.type": "短裙",
+          "bottom.color": "黑色",
+          "shoes.type": "长靴",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "修女",
+        "items": {
+          "top.type": "修女服",
+          "headwear.item": "修女头巾",
+          "socks.type": "过膝袜",
+          "socks.color": "黑色",
+          "shoes.type": "玛丽珍鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "和服",
+        "items": {
+          "top.type": "和服",
+          "headwear.item": "玉簪",
+          "shoes.type": "木屐"
+        }
+      },
+      {
+        "name": "浴衣",
+        "items": {
+          "top.type": "浴衣",
+          "headwear.item": "发带",
+          "shoes.type": "木屐"
+        }
+      },
+      {
+        "name": "旗袍",
+        "items": {
+          "top.type": "旗袍",
+          "jewelry.item": "珍珠项链",
+          "headwear.item": "珠钗",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "汉服",
+        "items": {
+          "top.type": "汉服",
+          "headwear.item": "步摇",
+          "jewelry.item": "玉佩",
+          "shoes.type": "绣花鞋"
+        }
+      },
+      {
+        "name": "婚纱",
+        "items": {
+          "top.type": "婚纱",
+          "headwear.item": "头纱",
+          "jewelry.item": "珍珠项链",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "白色"
+        }
+      },
+      {
+        "name": "晚礼服",
+        "items": {
+          "top.type": "晚礼服",
+          "jewelry.item": "长耳坠",
+          "headwear.item": "发卡",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "鸡尾酒裙",
+        "items": {
+          "top.type": "鸡尾酒裙",
+          "jewelry.item": "细项链",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "圣诞",
+        "items": {
+          "top.type": "圣诞装",
+          "headwear.item": "圣诞帽",
+          "socks.type": "过膝袜",
+          "socks.color": "红色",
+          "shoes.type": "短靴",
+          "shoes.color": "红色"
+        }
+      },
+      {
+        "name": "万圣节",
+        "items": {
+          "top.type": "万圣节装",
+          "headwear.item": "尖顶帽",
+          "socks.type": "过膝袜",
+          "socks.color": "黑色",
+          "shoes.type": "短靴",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "JK",
+        "items": {
+          "top.type": "JK制服",
+          "bottom.type": "百褶裙",
+          "bottom.color": "藏蓝",
+          "socks.type": "过膝袜",
+          "socks.color": "白色",
+          "shoes.type": "乐福鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "女巫",
+        "items": {
+          "top.type": "女巫长袍",
+          "headwear.item": "尖顶帽",
+          "shoes.type": "短靴",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "忍者",
+        "items": {
+          "top.type": "忍者装",
+          "headwear.item": "忍者护额",
+          "shoes.type": "帆布鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "骑士铠甲",
+        "items": {
+          "top.type": "将军女甲胄",
+          "shoes.type": "长靴",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "芭蕾",
+        "items": {
+          "top.type": "芭蕾练功服",
+          "socks.type": "裤袜",
+          "socks.color": "白色",
+          "shoes.type": "芭蕾平底"
+        }
+      },
+      {
+        "name": "啦啦队",
+        "items": {
+          "top.type": "啦啦队服",
+          "bottom.type": "啦啦队裙",
+          "socks.type": "过膝袜",
+          "socks.color": "白色",
+          "shoes.type": "运动鞋",
+          "shoes.color": "白色"
+        }
+      },
+      {
+        "name": "打歌服",
+        "items": {
+          "top.type": "打歌服",
+          "bottom.type": "百褶裙",
+          "bottom.color": "白色",
+          "socks.type": "过膝袜",
+          "socks.color": "白色",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "白色"
+        }
+      },
+      {
+        "name": "比基尼",
+        "items": {
+          "top.type": "比基尼上装",
+          "bottom.type": "比基尼下装",
+          "jewelry.item": "脚链",
+          "shoes.type": "拖鞋"
+        }
+      },
+      {
+        "name": "教师",
+        "items": {
+          "top.type": "教师套装",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "秘书",
+        "items": {
+          "top.type": "秘书套装",
+          "socks.type": "丝袜",
+          "socks.color": "黑色",
+          "shoes.type": "高跟鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "白大褂医生",
+        "items": {
+          "top.type": "白大褂",
+          "shoes.type": "小白鞋"
+        }
+      },
+      {
+        "name": "赛车",
+        "items": {
+          "top.type": "赛车服",
+          "headwear.item": "棒球帽",
+          "shoes.type": "运动鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "西装校服",
+        "items": {
+          "top.type": "西装外套校服",
+          "bottom.type": "校服裙",
+          "socks.type": "过膝袜",
+          "socks.color": "黑色",
+          "shoes.type": "乐福鞋",
+          "shoes.color": "黑色"
+        }
+      },
+      {
+        "name": "哥特洛丽",
+        "items": {
+          "top.type": "哥特萝莉",
+          "bottom.type": "蓬蓬裙",
+          "bottom.color": "黑色",
+          "socks.type": "过膝袜",
+          "socks.color": "黑色",
+          "shoes.type": "玛丽珍鞋",
+          "shoes.color": "黑色",
+          "headwear.item": "发带"
+        }
+      }
+    ]
   },
   "anchors": {
     "families": {

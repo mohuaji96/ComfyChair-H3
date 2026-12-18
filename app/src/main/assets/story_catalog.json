@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": "0.9.8.8382.677",
+  "version": "0.9.8.8382.678",
   "note": "剧情组合专用词库。六族体位 + 衣物状态机，requires 查在场，requiresWorn 查还穿着。 525: partner/outfit_b 池内置，mood 走模板占位。",
   "casts": {
     "solo": {
@@ -156,138 +156,13 @@
         "common": true
       },
       {
-        "text": "电影剧照质感",
-        "common": true
+        "text": "3D半写实CG国漫"
       },
       {
-        "text": "手机私房写真",
-        "common": true,
-        "eras": [
-          "modern"
-        ]
+        "text": "次世代游戏CG"
       },
       {
-        "text": "日系写真集风",
-        "common": true
-      },
-      {
-        "text": "高级私房摄影",
-        "common": true
-      },
-      {
-        "text": "电影感私房人像",
-        "common": true
-      },
-      {
-        "text": "霓虹夜色赛博人像",
-        "common": true,
-        "times": [
-          "傍晚",
-          "凌晨",
-          "深夜",
-          "闷热的夏夜",
-          "深夜",
-          "深夜",
-          "黄昏",
-          "外面下着小雨",
-          "外面阴着天",
-          "外面飘着雪"
-        ]
-      },
-      {
-        "text": "港风复古人像",
-        "common": true
-      },
-      {
-        "text": "柔焦梦幻人像",
-        "common": true
-      },
-      {
-        "text": "3D次世代CG",
-        "common": true
-      },
-      {
-        "text": "韩漫彩稿",
-        "common": true
-      },
-      {
-        "text": "成人OVA肉感动漫",
-        "common": true
-      },
-      {
-        "text": "复古杂志写真"
-      },
-      {
-        "text": "复古低清DV"
-      },
-      {
-        "text": "日系动漫"
-      },
-      {
-        "text": "赛璐璐动画"
-      },
-      {
-        "text": "2D动画"
-      },
-      {
-        "text": "美式漫画"
-      },
-      {
-        "text": "Galgame立绘"
-      },
-      {
-        "text": "京都清透动漫"
-      },
-      {
-        "text": "日系半写实动漫清透风"
-      },
-      {
-        "text": "新海诚光影动漫"
-      },
-      {
-        "text": "90年代复古动漫"
-      },
-      {
-        "text": "日系成熟向漫画彩稿"
-      },
-      {
-        "text": "欧美厚涂插画"
-      },
-      {
-        "text": "半写实电影感动漫厚涂"
-      },
-      {
-        "text": "半写实成熟向动漫厚涂"
-      },
-      {
-        "text": "欧式古典油画"
-      },
-      {
-        "text": "维多利亚哥特暗黑美学",
-        "times": [
-          "傍晚",
-          "凌晨",
-          "深夜",
-          "闷热的夏夜",
-          "深夜",
-          "深夜",
-          "黄昏",
-          "外面下着小雨",
-          "外面阴着天",
-          "外面飘着雪"
-        ]
-      },
-      {
-        "text": "3D写实渲染"
-      },
-      {
-        "text": "3D卡通渲染"
-      },
-      {
-        "text": "3D国漫玄幻"
-      },
-      {
-        "text": "韩系成熟厚涂"
+        "text": "日系2D动漫"
       }
     ],
     "hair": [
@@ -3075,85 +2950,114 @@
         "text": "衣裳还很整齐",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 0
       },
       {
         "text": "衣裳已经有点乱",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 1
       },
       {
         "text": "衣裳半褪，露出半边肩膀",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 2
       },
       {
         "text": "衣裳半褪，胸口露了出来",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 3
       },
       {
         "text": "衣襟松散敞着，没穿内衣的胸部大片裸露在外",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "removes": [
+          "内衣"
+        ],
+        "tier": 3
       },
       {
         "text": "衣扣崩散敞开，乳房从敞开的衣襟间挤出半边弧度",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 3
       },
       {
         "text": "衣襟大敞，敞开的衣衫下未着寸缕，露出白皙的双乳",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "removes": [
+          "内衣",
+          "内裤"
+        ],
+        "tier": 4
       },
       {
         "text": "衣裳全湿透了，贴在身上",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 1
       },
       {
         "text": "衣裳被扯开一半，挂在臂弯",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 3
       },
       {
         "text": "衣裳滑到肩下，随时会掉",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 2
       },
       {
         "text": "只挂着一点衣料，什么都遮不住",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "removes": [
+          "内衣",
+          "内裤"
+        ],
+        "tier": 4
       },
       {
         "text": "衣裳穿得整整齐齐，里面什么都没穿",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "removes": [
+          "内衣",
+          "内裤"
+        ],
+        "tier": 0
       },
       {
         "text": "腰带松了，衣裳松松垮垮",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 1
       },
       {
         "text": "身上还带着刚洗完的水汽",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 0
       }
     ],
     "outfit_mid": [
@@ -3165,26 +3069,30 @@
         "common": true,
         "requiresWorn": [
           "内裤"
-        ]
+        ],
+        "tier": 4
       },
       {
         "text": "内裤被拉到膝盖",
         "requiresWorn": [
           "内裤"
         ],
+        "tier": 3,
         "common": true
       },
       {
         "text": "内裤被拨到一边",
         "requiresWorn": [
           "内裤"
-        ]
+        ],
+        "tier": 2
       },
       {
         "text": "内裤湿了一片",
         "requiresWorn": [
           "内裤"
-        ]
+        ],
+        "tier": 1
       },
       {
         "text": "胸罩被拉了下来",
@@ -3194,7 +3102,8 @@
         "common": true,
         "requiresWorn": [
           "内衣"
-        ]
+        ],
+        "tier": 3
       },
       {
         "text": "内衣被扔在一边",
@@ -3203,7 +3112,8 @@
         ],
         "requiresWorn": [
           "内衣"
-        ]
+        ],
+        "tier": 4
       },
       {
         "text": "浴巾掉在地上",
@@ -3213,13 +3123,15 @@
         "requiresWorn": [
           "浴巾",
           "毛巾"
-        ]
+        ],
+        "tier": 5
       },
       {
         "text": "围裙被扯到一边",
         "requiresWorn": [
           "围裙"
-        ]
+        ],
+        "tier": 2
       },
       {
         "text": "丝袜被扯开一道口子",
@@ -3229,6 +3141,7 @@
           "袜",
           "半截蕾丝袜"
         ],
+        "tier": 1,
         "common": true,
         "eras": [
           "modern"
@@ -3242,6 +3155,7 @@
           "袜",
           "半截蕾丝袜"
         ],
+        "tier": 1,
         "eras": [
           "modern"
         ]
@@ -3251,38 +3165,44 @@
         "requiresWorn": [
           "*"
         ],
-        "common": true
+        "common": true,
+        "tier": 1
       },
       {
         "text": "衣襟敞开着，没脱",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 3
       },
       {
         "text": "下摆堆在腰上",
         "requiresWorn": [
           "*"
         ],
-        "common": true
+        "common": true,
+        "tier": 3
       },
       {
         "text": "下摆卡在腰上，没脱",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 3
       },
       {
         "text": "下摆被撩到腰上",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 3
       },
       {
         "text": "下装褪到脚踝",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 4
       },
       {
         "text": "外套掉在肩上",
@@ -3291,52 +3211,60 @@
           "风衣",
           "大衣",
           "西装"
-        ]
+        ],
+        "tier": 2
       },
       {
         "text": "衣裳被推到胸口上方，露出一边",
         "requiresWorn": [
           "*"
         ],
-        "common": true
+        "common": true,
+        "tier": 3
       },
       {
         "text": "肩带断了一根，半边衣裳挂不住",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 3
       },
       {
         "text": "只脱了一只袖子，衣裳斜挂着",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 2
       },
       {
         "text": "衣料被扯破，遮不住了",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 4
       },
       {
         "text": "衣裳湿透了，贴在身上",
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 1
       },
       {
         "text": "半裸着上身，衣裳堆在腰上",
         "requiresWorn": [
           "*"
         ],
-        "common": true
+        "common": true,
+        "tier": 4
       },
       {
         "text": "衣裳堆在脚边，身上只挂着一点",
         "common": true,
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 5
       },
       {
         "text": "只剩丝袜了",
@@ -3358,7 +3286,8 @@
         "common": true,
         "eras": [
           "modern"
-        ]
+        ],
+        "tier": 5
       },
       {
         "text": "只剩内衣和内裤",
@@ -3371,8 +3300,9 @@
         ],
         "common": true,
         "requiresWorn": [
-          "*"
-        ]
+          "内衣"
+        ],
+        "tier": 4
       },
       {
         "text": "只剩一件外套披着",
@@ -3386,7 +3316,8 @@
         ],
         "requiresWorn": [
           "*"
-        ]
+        ],
+        "tier": 4
       },
       {
         "text": "只剩高跟鞋",
@@ -3403,20 +3334,23 @@
         ],
         "eras": [
           "modern"
-        ]
+        ],
+        "tier": 5
       },
       {
         "text": "已经完全脱光",
         "removes": [
           "*"
         ],
-        "common": true
+        "common": true,
+        "tier": 5
       },
       {
         "text": "全身赤裸",
         "removes": [
           "*"
-        ]
+        ],
+        "tier": 5
       }
     ],
     "chore": [
@@ -4467,9 +4401,14 @@
         ]
       },
       {
-        "text": "低头含住",
+        "text": "低头含住她的乳尖",
         "casts": [
-          "mf",
+          "mf"
+        ]
+      },
+      {
+        "text": "低头含住女一的乳尖",
+        "casts": [
           "mff"
         ]
       },
@@ -4677,9 +4616,14 @@
         ]
       },
       {
-        "text": "先吻另一个人",
+        "text": "先吻上女二的唇",
         "casts": [
-          "mff",
+          "mff"
+        ]
+      },
+      {
+        "text": "先吻上女一的唇",
+        "casts": [
           "ff"
         ]
       },
@@ -4902,7 +4846,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "把她的腿折到胸前压下去（折叠位）",
@@ -4912,7 +4859,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "把她的腿架上肩膀",
@@ -4922,7 +4872,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "把她的双腿并拢压向一侧",
@@ -4931,7 +4884,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她仰躺在床沿，头垂下去",
@@ -4948,7 +4904,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "把她平放在台面上",
@@ -4960,7 +4919,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她坐上来，扶着腰（正面骑乘）",
@@ -4970,7 +4932,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让她背对着骑上来（反向骑乘）",
@@ -4980,7 +4945,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "back",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让她蹲在上面上下（深蹲骑乘）",
@@ -4990,14 +4958,20 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "squat",
+        "hand": "free"
       },
       {
         "text": "让她盘腿跨坐着紧抱（莲花座）",
         "key": "莲花",
         "casts": [
           "mf"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让她坐在椅子边缘",
@@ -5014,7 +4988,10 @@
           "room",
           "office",
           "school"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让她坐在洗衣机上",
@@ -5029,7 +5006,10 @@
         ],
         "groups": [
           "bath"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让她侧躺着，一条腿抬起（侧入）",
@@ -5039,7 +5019,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "side",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "从身后环抱着她侧躺进入（汤匙式）",
@@ -5048,7 +5031,10 @@
           "mf",
           "ff"
         ],
-        "common": true
+        "common": true,
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "侧躺着面对面",
@@ -5056,7 +5042,10 @@
         "casts": [
           "mf",
           "ff"
-        ]
+        ],
+        "dir": "side",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她侧躺，从后面翻进去",
@@ -5064,14 +5053,20 @@
         "casts": [
           "mf",
           "mff"
-        ]
+        ],
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "双腿交错着贴在一起（剪刀式）",
         "key": "剪刀",
         "casts": [
           "ff"
-        ]
+        ],
+        "dir": "side",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她扶着台面，从后面进入（标准后入）",
@@ -5084,7 +5079,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "back",
+        "body": "stand",
+        "hand": "busy"
       },
       {
         "text": "让她扶着墙，从后面进入",
@@ -5097,7 +5095,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "back",
+        "body": "stand",
+        "hand": "busy"
       },
       {
         "text": "让她完全趴平，从上方压进去（熨斗式）",
@@ -5107,7 +5108,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她跪着塌下腰（跪趴）",
@@ -5117,7 +5121,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "back",
+        "body": "kneel",
+        "hand": "free"
       },
       {
         "text": "让她双手撑地，抬起她的双腿（老汉推车）",
@@ -5125,7 +5132,10 @@
         "casts": [
           "mf",
           "mff"
-        ]
+        ],
+        "dir": "back",
+        "body": "stand",
+        "hand": "busy"
       },
       {
         "text": "让她扶着墙站好，从身后贴住",
@@ -5137,7 +5147,10 @@
         "requires": [
           "墙"
         ],
-        "common": true
+        "common": true,
+        "dir": "back",
+        "body": "stand",
+        "hand": "busy"
       },
       {
         "text": "让她趴在床边，脚踩在地上",
@@ -5153,7 +5166,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "back",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "把她抵在墙上，抬起一条腿",
@@ -5165,7 +5181,10 @@
         "requires": [
           "墙"
         ],
-        "common": true
+        "common": true,
+        "dir": "front",
+        "body": "stand",
+        "hand": "busy"
       },
       {
         "text": "把她整个抱起来（火车便当）",
@@ -5173,7 +5192,10 @@
         "casts": [
           "mf"
         ],
-        "common": true
+        "common": true,
+        "dir": "front",
+        "body": "float",
+        "hand": "busy"
       },
       {
         "text": "面对面把她抱起来",
@@ -5181,7 +5203,10 @@
         "casts": [
           "mf"
         ],
-        "common": true
+        "common": true,
+        "dir": "front",
+        "body": "float",
+        "hand": "busy"
       },
       {
         "text": "让她单腿抬高，架在臂弯上",
@@ -5190,7 +5215,10 @@
           "mf",
           "mff"
         ],
-        "common": true
+        "common": true,
+        "dir": "front",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "让她摆成弓箭步的姿势",
@@ -5198,7 +5226,10 @@
         "casts": [
           "mf",
           "mff"
-        ]
+        ],
+        "dir": "front",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "让她面对面坐在腿上（莲花坐姿）",
@@ -5208,7 +5239,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "把她抱坐在台面上",
@@ -5220,7 +5254,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让她坐在桌沿，双腿架在腰上（桌沿式）",
@@ -5237,14 +5274,20 @@
           "kitchen",
           "room",
           "room-ancient"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "他跪坐着，让她背对着坐下",
         "key": "背坐",
         "casts": [
           "mf"
-        ]
+        ],
+        "dir": "back",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "半跪着贴近她",
@@ -5252,7 +5295,10 @@
         "casts": [
           "mf",
           "mff"
-        ]
+        ],
+        "dir": "front",
+        "body": "kneel",
+        "hand": "free"
       },
       {
         "text": "让她躺在浴缸边",
@@ -5268,7 +5314,10 @@
         "groups": [
           "bath",
           "hotel"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "乳交",
@@ -5277,7 +5326,11 @@
           "mf",
           "mff"
         ],
-        "common": true
+        "common": true,
+        "dir": "front",
+        "body": "sit",
+        "hand": "busy",
+        "focus": "breast"
       },
       {
         "text": "69",
@@ -5286,7 +5339,11 @@
           "mf",
           "ff"
         ],
-        "common": true
+        "common": true,
+        "dir": "front",
+        "body": "lie",
+        "hand": "busy",
+        "focus": "69"
       },
       {
         "text": "让她跨坐在脸上（颜面骑乘）",
@@ -5295,28 +5352,45 @@
           "mf",
           "ff",
           "mff"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free",
+        "focus": "face"
       },
       {
         "text": "把她的双腿夹紧摩擦（股间交）",
         "key": "股间",
         "casts": [
           "mf"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free",
+        "focus": "thigh"
       },
       {
         "text": "用足部贴着磨（足交）",
         "key": "足交",
         "casts": [
-          "mf"
-        ]
+          "mf",
+          "mff"
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free",
+        "focus": "foot"
       },
       {
         "text": "贴着腋下磨蹭（腋交）",
         "key": "腋交",
         "casts": [
           "mf"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free",
+        "focus": "armpit"
       },
       {
         "text": "贴着外面磨，不进去（素股）",
@@ -5324,28 +5398,41 @@
         "casts": [
           "mf",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free",
+        "focus": "thigh"
       },
       {
         "text": "一前一后夹住她（三明治式）",
         "key": "三明治",
         "casts": [
           "mff"
-        ]
+        ],
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让两个人都叠趴在一起（叠罗汉式）",
         "key": "叠",
         "casts": [
           "mff"
-        ]
+        ],
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让两个人前后相连（火车式）",
         "key": "火车",
         "casts": [
           "mff"
-        ]
+        ],
+        "dir": "back",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让两个人轮流",
@@ -5366,7 +5453,10 @@
         "groups": [
           "bath",
           "hotel"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "靠在墙上",
@@ -5376,7 +5466,10 @@
         ],
         "requires": [
           "墙"
-        ]
+        ],
+        "dir": "front",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "躺在床上",
@@ -5391,7 +5484,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "骑着枕头",
@@ -5401,14 +5497,21 @@
         ],
         "requires": [
           "床"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free",
+        "focus": "pillow"
       },
       {
         "text": "蹲下来",
         "key": "蹲",
         "casts": [
           "solo"
-        ]
+        ],
+        "dir": "front",
+        "body": "squat",
+        "hand": "free"
       },
       {
         "text": "趴在床上，腰塌下去",
@@ -5423,7 +5526,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "坐在椅子上，腿分开",
@@ -5438,7 +5544,10 @@
           "room",
           "office",
           "school"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "夹着被子",
@@ -5448,56 +5557,81 @@
         ],
         "requires": [
           "床"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "仰躺下来，把腿张开",
         "key": "仰开",
         "casts": [
           "solo"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "侧躺下来，两腿夹紧",
         "key": "侧收",
         "casts": [
           "solo"
-        ]
+        ],
+        "dir": "side",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "趴下去，腰塌到底",
         "key": "趴塌",
         "casts": [
           "solo"
-        ]
+        ],
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "跪坐起来，膝盖分开",
         "key": "跪分",
         "casts": [
           "solo"
-        ]
+        ],
+        "dir": "front",
+        "body": "kneel",
+        "hand": "free"
       },
       {
         "text": "面对面贴着磨",
         "key": "面对面",
         "casts": [
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "从背后环抱住她",
         "key": "背后",
         "casts": [
           "ff"
-        ]
+        ],
+        "dir": "back",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "共用一件道具",
         "key": "道具",
         "casts": [
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "busy",
+        "focus": "toy"
       },
       {
         "text": "在驾驶座上让她跨坐上来",
@@ -5508,7 +5642,10 @@
         "requires": [
           "车"
         ],
-        "common": true
+        "common": true,
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "把她按在放倒的车后座上",
@@ -5519,7 +5656,10 @@
         ],
         "requires": [
           "车"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她腰部垫在沙发扶手上仰躺",
@@ -5533,14 +5673,20 @@
         ],
         "groups": [
           "room"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "从身后托起她的双腿悬空抱住",
         "key": "悬空",
         "casts": [
           "mf"
-        ]
+        ],
+        "dir": "back",
+        "body": "float",
+        "hand": "busy"
       },
       {
         "text": "两人身体呈十字交叉侧卧",
@@ -5548,7 +5694,10 @@
         "casts": [
           "mf",
           "mff"
-        ]
+        ],
+        "dir": "side",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她背对着抬起一条腿",
@@ -5556,14 +5705,20 @@
         "casts": [
           "mf"
         ],
-        "common": true
+        "common": true,
+        "dir": "back",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "让她用双腿死死盘住腰",
         "key": "面对面坐",
         "casts": [
           "mf"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让她反跨坐在椅子上，扶着椅背",
@@ -5578,7 +5733,10 @@
           "room",
           "office",
           "school"
-        ]
+        ],
+        "dir": "back",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "把她的双手反剪在身后，按着她的手腕",
@@ -5586,7 +5744,10 @@
         "casts": [
           "mf"
         ],
-        "common": true
+        "common": true,
+        "dir": "back",
+        "body": "kneel",
+        "hand": "busy"
       },
       {
         "text": "单手掐住她的脖子，把她按在床上",
@@ -5601,7 +5762,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "把她按在镜子上，逼她看着镜子里的自己",
@@ -5616,7 +5780,10 @@
           "bath",
           "backstage",
           "room"
-        ]
+        ],
+        "dir": "front",
+        "body": "stand",
+        "hand": "busy"
       },
       {
         "text": "让她跪坐在车厢的软垫上",
@@ -5626,7 +5793,10 @@
         ],
         "requires": [
           "垫子"
-        ]
+        ],
+        "dir": "front",
+        "body": "kneel",
+        "hand": "free"
       },
       {
         "text": "让她站着承受",
@@ -5635,16 +5805,10 @@
           "mf",
           "mff",
           "ff"
-        ]
-      },
-      {
-        "text": "让她跪趴下去",
-        "key": "跪趴下",
-        "casts": [
-          "mf",
-          "mff",
-          "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "让她仰躺张开腿",
@@ -5653,7 +5817,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她跪坐着",
@@ -5662,7 +5829,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "kneel",
+        "hand": "free"
       },
       {
         "text": "让她把腿张开",
@@ -5671,7 +5841,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "把她的腿掰成M字",
@@ -5680,7 +5853,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "把她的腿抬起来",
@@ -5689,16 +5865,10 @@
           "mf",
           "mff",
           "ff"
-        ]
-      },
-      {
-        "text": "让她塌腰翘臀",
-        "key": "塌腰",
-        "casts": [
-          "mf",
-          "mff",
-          "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她弯下腰",
@@ -5707,7 +5877,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "让她蹲下去",
@@ -5716,16 +5889,10 @@
           "mf",
           "mff",
           "ff"
-        ]
-      },
-      {
-        "text": "让她翘起一条腿",
-        "key": "翘腿",
-        "casts": [
-          "mf",
-          "mff",
-          "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "squat",
+        "hand": "free"
       },
       {
         "text": "让她盘腿坐着",
@@ -5734,16 +5901,10 @@
           "mf",
           "mff",
           "ff"
-        ]
-      },
-      {
-        "text": "让她侧躺下来",
-        "key": "侧躺",
-        "casts": [
-          "mf",
-          "mff",
-          "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让她俯身撑在床上",
@@ -5760,7 +5921,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "back",
+        "body": "kneel",
+        "hand": "busy"
       },
       {
         "text": "让她趴在床上",
@@ -5777,7 +5941,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她坐在椅子上",
@@ -5794,7 +5961,10 @@
           "room",
           "office",
           "school"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "让她跨坐上来",
@@ -5803,34 +5973,10 @@
           "mf",
           "mff",
           "ff"
-        ]
-      },
-      {
-        "text": "让她背对着坐下去",
-        "key": "背坐",
-        "casts": [
-          "mf",
-          "mff",
-          "ff"
-        ]
-      },
-      {
-        "text": "让她骑上来自己动",
-        "key": "骑动",
-        "casts": [
-          "mf",
-          "mff",
-          "ff"
-        ]
-      },
-      {
-        "text": "让她蹲在上面",
-        "key": "蹲上",
-        "casts": [
-          "mf",
-          "mff",
-          "ff"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "坐在床沿，一条腿曲起来",
@@ -5844,7 +5990,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "跪在床上，上身伏下去",
@@ -5858,7 +6007,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "back",
+        "body": "kneel",
+        "hand": "free"
       },
       {
         "text": "侧身躺着，一条腿曲起",
@@ -5867,7 +6019,10 @@
         ],
         "requires": [
           "床"
-        ]
+        ],
+        "dir": "side",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "仰躺着，膝盖向上收",
@@ -5876,7 +6031,10 @@
         ],
         "requires": [
           "床"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "背靠着床头，腿分开",
@@ -5890,7 +6048,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "趴在枕头上，臀部抬起来",
@@ -5899,13 +6060,19 @@
         ],
         "requires": [
           "床"
-        ]
+        ],
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "蹲在地上，膝盖朝外张",
         "casts": [
           "solo"
-        ]
+        ],
+        "dir": "front",
+        "body": "squat",
+        "hand": "free"
       },
       {
         "text": "坐在镜子前的地板上",
@@ -5919,13 +6086,19 @@
           "bath",
           "backstage",
           "room"
-        ]
+        ],
+        "dir": "front",
+        "body": "sit",
+        "hand": "free"
       },
       {
         "text": "半跪着，一只脚踩地",
         "casts": [
           "solo"
-        ]
+        ],
+        "dir": "front",
+        "body": "kneel",
+        "hand": "free"
       },
       {
         "text": "靠着浴室墙站着，一条腿抬起",
@@ -5937,7 +6110,10 @@
         ],
         "groups": [
           "bath"
-        ]
+        ],
+        "dir": "front",
+        "body": "stand",
+        "hand": "free"
       },
       {
         "text": "躺在床上，双腿垂在床沿",
@@ -5951,7 +6127,10 @@
           "room",
           "room-ancient",
           "hotel"
-        ]
+        ],
+        "dir": "front",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "跪趴着，上身压低",
@@ -5960,7 +6139,10 @@
         ],
         "requires": [
           "床"
-        ]
+        ],
+        "dir": "back",
+        "body": "kneel",
+        "hand": "free"
       },
       {
         "text": "让她身子压下去、臀部抬到最高（下犬式）",
@@ -5969,7 +6151,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "back",
+        "body": "kneel",
+        "hand": "busy"
       },
       {
         "text": "让她趴平，膝盖弯曲、小腿竖起来（斗牛犬式）",
@@ -5978,7 +6163,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "back",
+        "body": "lie",
+        "hand": "free"
       },
       {
         "text": "让她跪着分开两膝，胸口压下去（跳蛙式）",
@@ -5987,7 +6175,10 @@
           "mf",
           "mff",
           "ff"
-        ]
+        ],
+        "dir": "back",
+        "body": "kneel",
+        "hand": "free"
       }
     ],
     "act": [
@@ -5996,7 +6187,6 @@
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6004,15 +6194,16 @@
         "casts": [
           "solo"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needHand": [
+          "free"
+        ]
       },
       {
         "text": "玩具的前端抵着穴口，慢慢推到底",
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6020,7 +6211,6 @@
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6028,35 +6218,17 @@
         "casts": [
           "solo"
         ],
-        "poses": [
-          "蹲",
-          "坐椅",
-          "坐边"
-        ],
-        "penetrating": false
-      },
-      {
-        "text": "一手掰开阴唇，一手揉着阴蒂",
-        "casts": [
-          "solo"
-        ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "sit",
+          "squat"
+        ]
       },
       {
         "text": "指尖在穴口来回滑，水顺着指缝往下滴",
         "casts": [
           "solo"
         ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "手指插到底，拇指压着阴蒂",
-        "casts": [
-          "solo"
-        ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6064,7 +6236,6 @@
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6072,15 +6243,17 @@
         "casts": [
           "solo"
         ],
-        "poses": [
-          "趴",
-          "趴塌"
-        ],
         "penetrating": false,
         "groups": [
           "room",
           "room-ancient",
           "hotel"
+        ],
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "lie"
         ]
       },
       {
@@ -6088,19 +6261,17 @@
         "casts": [
           "solo"
         ],
-        "poses": [
-          "躺",
-          "仰开",
-          "跪分"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "lie",
+          "sit"
+        ]
       },
       {
         "text": "高潮后手指还在轻轻抽送",
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6108,7 +6279,6 @@
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6116,22 +6286,20 @@
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
-        "text": "夹着腿磨，隔着内裤按着阴蒂",
+        "text": "夹着腿磨，隔着内裤按着腿间",
         "casts": [
           "solo"
-        ],
-        "poses": [
-          "夹被",
-          "侧收",
-          "靠墙"
         ],
         "penetrating": false,
         "requiresWorn": [
           "内裤"
+        ],
+        "needBody": [
+          "lie",
+          "stand"
         ]
       },
       {
@@ -6139,7 +6307,6 @@
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6147,15 +6314,16 @@
         "casts": [
           "solo"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needHand": [
+          "free"
+        ]
       },
       {
         "text": "手指插着，身体绷紧到脚背",
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6163,7 +6331,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6171,7 +6338,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6179,31 +6345,16 @@
         "casts": [
           "mf"
         ],
-        "poses": [
-          "后入",
-          "侧后",
-          "站立后",
-          "跪趴",
-          "跪趴下",
-          "俯卧",
-          "趴床沿",
-          "推车",
-          "墙",
-          "趴床",
-          "塌腰",
-          "背坐",
-          "侧躺",
-          "汤匙",
-          "下犬"
-        ],
-        "penetrating": true
+        "penetrating": true,
+        "needDir": [
+          "back"
+        ]
       },
       {
         "text": "扶着阴茎对准她，一口气插到底",
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6211,7 +6362,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6219,7 +6369,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6227,7 +6376,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6235,7 +6383,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6243,29 +6390,26 @@
         "casts": [
           "mf"
         ],
-        "poses": [
-          "莲花",
-          "面对面坐",
-          "抱坐",
-          "盘腿",
-          "背坐"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "sit"
+        ]
       },
       {
         "text": "拉着她的手按在小腹上，让她感觉阴茎在里面",
         "casts": [
           "mf"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needHand": [
+          "free"
+        ]
       },
       {
         "text": "拔出来，龟头蹭着阴唇磨了两下",
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6273,83 +6417,51 @@
         "casts": [
           "mf"
         ],
-        "poses": [
-          "压",
-          "面对面坐",
-          "莲花",
-          "抱坐",
-          "台面平",
-          "床沿",
-          "仰躺开",
-          "张腿",
-          "M字",
-          "抬腿",
-          "侧躺",
-          "汤匙",
-          "骑乘",
-          "反骑",
-          "跨坐",
-          "蹲骑",
-          "坐椅",
-          "椅边",
-          "侧面对面",
-          "盘腿"
+        "penetrating": true,
+        "needDir": [
+          "front",
+          "side"
         ],
-        "penetrating": true
+        "needBody": [
+          "lie",
+          "sit"
+        ]
       },
       {
         "text": "从侧后方插进去，一条腿架在臂弯里",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "侧后",
-          "单腿站",
-          "侧躺",
-          "汤匙",
-          "侧面对面",
-          "翘腿"
-        ],
-        "penetrating": true
+        "penetrating": true,
+        "needDir": [
+          "side"
+        ]
       },
       {
         "text": "把她抱起来，边走边插",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "悬空",
-          "正面抱",
-          "墙",
-          "站承",
-          "弓步"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "float"
+        ]
       },
       {
         "text": "让她自己扶着阴茎慢慢坐下去",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "骑乘",
-          "蹲骑",
-          "反骑",
-          "椅边",
-          "坐机器",
-          "蹲下",
-          "跨坐",
-          "背坐",
-          "骑动"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "sit"
+        ]
       },
       {
         "text": "顶到最里面停着，逼她开口",
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6357,7 +6469,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6365,7 +6476,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6373,31 +6483,29 @@
         "casts": [
           "mf"
         ],
-        "poses": [
-          "折叠",
-          "并腿",
-          "压",
-          "M字",
-          "抬腿",
-          "张腿",
-          "仰躺开"
+        "penetrating": true,
+        "needDir": [
+          "front"
         ],
-        "penetrating": true
+        "needBody": [
+          "lie"
+        ]
       },
       {
         "text": "抽出来，用龟头拍她的阴蒂",
         "casts": [
           "mf"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front"
+        ]
       },
       {
         "text": "插进去一半就停住，看她忍不住",
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6405,23 +6513,16 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
-        "penetrating": true
-      },
-      {
-        "text": "手伸到下面揉着阴蒂，阴茎抽得更快",
-        "casts": [
-          "mf"
-        ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": true,
+        "needDir": [
+          "front"
+        ]
       },
       {
         "text": "阴茎退到穴口又狠狠顶回去",
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -6429,41 +6530,29 @@
         "casts": [
           "mf"
         ],
-        "poses": [
-          "跪趴",
-          "后入",
-          "跪趴下",
-          "塌腰",
-          "弯腰",
-          "站立后",
-          "半跪",
-          "下犬"
+        "penetrating": false,
+        "needDir": [
+          "back"
         ],
-        "penetrating": false
+        "needBody": [
+          "kneel"
+        ]
       },
       {
         "text": "按着她的后颈，把阴茎送到最深处",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "趴床沿",
-          "跪趴",
-          "俯卧",
-          "推车",
-          "俯撑",
-          "趴床",
-          "斗牛",
-          "跳蛙"
-        ],
-        "penetrating": true
+        "penetrating": true,
+        "needDir": [
+          "back"
+        ]
       },
       {
         "text": "她夹得很紧，抽出来时被裹住",
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6471,147 +6560,154 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
-        "text": "一人被他插着，另一人趴在她身上舔她的阴蒂",
+        "text": "女一被他插着，女二趴在她身上舔她的阴蒂",
         "casts": [
           "mff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一人跪趴着被后入，另一人躺在下面含住她的乳尖",
-        "casts": [
-          "mff"
-        ],
-        "poses": [
-          "叠",
-          "跪趴"
         ],
         "penetrating": false
       },
       {
-        "text": "一人被插着，另一人跨坐在她脸上让她舔",
+        "text": "女一跪趴着被后入，女二躺在下面含住她的乳尖",
         "casts": [
           "mff"
         ],
-        "poses": [],
+        "penetrating": false,
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "kneel"
+        ]
+      },
+      {
+        "text": "女一被插着，女二跨坐在她脸上让她舔",
+        "casts": [
+          "mff"
+        ],
         "penetrating": false
       },
       {
-        "text": "一人被插着，另一人凑过去和她接吻",
+        "text": "女一被插着，女二凑过去和她接吻",
         "casts": [
           "mff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
-        "text": "一人被插着，另一人用手指揉她的阴蒂",
+        "text": "女一被插着，女二用手指揉她的阴蒂",
         "casts": [
           "mff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
-        "text": "一人骑在他身上，另一人跪在旁边舔他的蛋蛋",
+        "text": "女一骑在他身上，女二跪在旁边舔他的蛋蛋",
         "casts": [
           "mff"
         ],
-        "poses": [],
+        "penetrating": false,
+        "needBody": [
+          "sit"
+        ]
+      },
+      {
+        "text": "女一骑在他身上，女二从背后揉她的胸口",
+        "casts": [
+          "mff"
+        ],
+        "penetrating": false,
+        "needBody": [
+          "sit"
+        ]
+      },
+      {
+        "text": "他躺下，女一骑在阴茎上，女二坐在他脸上",
+        "casts": [
+          "mff"
+        ],
+        "penetrating": false,
+        "needBody": [
+          "sit"
+        ]
+      },
+      {
+        "text": "女一扶着阴茎往下坐，女二从后面推她的腰",
+        "casts": [
+          "mff"
+        ],
+        "penetrating": false,
+        "needBody": [
+          "sit"
+        ]
+      },
+      {
+        "text": "女一被后入，女二跪在前面让她舔",
+        "casts": [
+          "mff"
+        ],
+        "penetrating": false,
+        "needDir": [
+          "back"
+        ]
+      },
+      {
+        "text": "女一被插着，女二把玩具按在自己阴蒂上",
+        "casts": [
+          "mff"
+        ],
         "penetrating": false
       },
       {
-        "text": "一人骑在他身上，另一人从背后揉她的胸口",
+        "text": "女一被插着，女二掰开她的臀瓣看得更清楚",
         "casts": [
           "mff"
         ],
-        "poses": [],
+        "penetrating": false,
+        "needDir": [
+          "back"
+        ]
+      },
+      {
+        "text": "女一被插着，女二把她的腿举起来",
+        "casts": [
+          "mff"
+        ],
+        "penetrating": false,
+        "needBody": [
+          "lie"
+        ]
+      },
+      {
+        "text": "女一被插着，女二跪在旁边舔结合处",
+        "casts": [
+          "mff"
+        ],
         "penetrating": false
       },
       {
-        "text": "他躺下，一人骑在阴茎上，另一人坐在他脸上",
+        "text": "女一在下面承受，女二贴着她耳朵说脏话",
         "casts": [
           "mff"
         ],
-        "poses": [],
+        "penetrating": false,
+        "needBody": [
+          "lie"
+        ]
+      },
+      {
+        "text": "女一被抱着操，女二在旁边自己揉",
+        "casts": [
+          "mff"
+        ],
         "penetrating": false
       },
       {
-        "text": "一人扶着阴茎往下坐，另一人从后面推她的腰",
+        "text": "他抽出来换到女二身上，前一个还张着腿喘",
         "casts": [
           "mff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一人被后入，另一人跪在前面让她舔",
-        "casts": [
-          "mff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一人被插着，另一人把玩具按在自己阴蒂上",
-        "casts": [
-          "mff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一人被插着，另一人掰开她的臀瓣看得更清楚",
-        "casts": [
-          "mff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一人被插着，另一人把她的腿举起来",
-        "casts": [
-          "mff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一人被插着，另一人跪在旁边舔结合处",
-        "casts": [
-          "mff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一人在下面承受，另一人贴着她耳朵说脏话",
-        "casts": [
-          "mff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一人被抱着操，另一人在旁边自己揉",
-        "casts": [
-          "mff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "他抽出来换到另一人身上，前一个还张着腿喘",
-        "casts": [
-          "mff"
-        ],
-        "poses": [
-          "轮流"
         ],
         "penetrating": false
       },
@@ -6620,26 +6716,16 @@
         "casts": [
           "mff"
         ],
-        "poses": [
-          "火车",
-          "三明治"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "back"
+        ]
       },
       {
-        "text": "一人被插到高潮，另一人用手指接着刺激她的阴蒂",
+        "text": "女一被插着，女二跨在她腿上磨着",
         "casts": [
           "mff"
         ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一人被插着，另一人跨在她腿上磨着",
-        "casts": [
-          "mff"
-        ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6647,17 +6733,13 @@
         "casts": [
           "mff"
         ],
-        "poses": [
-          "叠"
-        ],
         "penetrating": false
       },
       {
-        "text": "一人被插着，另一人低头含住她的舌头",
+        "text": "女一被插着，女二低头含住她的舌头",
         "casts": [
           "mff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6665,35 +6747,37 @@
         "casts": [
           "mff"
         ],
-        "poses": [
-          "轮流"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel"
+        ]
       },
       {
-        "text": "一人躺在下面被插，另一人骑在她脸上，他被夹在中间",
+        "text": "女一躺在下面被插，女二骑在她脸上，他被夹在中间",
         "casts": [
           "mff"
         ],
-        "poses": [
-          "三明治"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "lie"
+        ]
       },
       {
         "text": "舌头压在她的阴蒂上来回舔",
         "casts": [
           "ff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front",
+          "side"
+        ]
       },
       {
         "text": "两根手指插进去抽送",
         "casts": [
           "ff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6701,88 +6785,76 @@
         "casts": [
           "ff"
         ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "舌尖伸进去，鼻尖蹭着阴蒂",
-        "casts": [
-          "ff"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "手指插着，拇指揉着阴蒂",
-        "casts": [
-          "ff"
-        ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front",
+          "side"
+        ]
       },
       {
         "text": "69，互相舔着",
         "casts": [
           "ff"
         ],
-        "poses": [
+        "penetrating": false,
+        "needFocus": [
           "69"
-        ],
-        "penetrating": false
+        ]
       },
       {
         "text": "跨坐在她脸上让她舔",
         "casts": [
           "ff"
         ],
-        "poses": [
-          "颜骑"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "face"
+        ]
       },
       {
         "text": "贴着磨阴部，两个人都湿了",
         "casts": [
           "ff"
         ],
-        "poses": [
-          "面对面",
-          "剪刀"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front",
+          "side"
+        ]
       },
       {
         "text": "用玩具插她，一边看她的表情",
         "casts": [
           "ff"
         ],
-        "poses": [
-          "道具"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "toy"
+        ]
       },
       {
         "text": "舔到她潮吹，水喷在脸上",
         "casts": [
           "ff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front",
+          "side"
+        ]
       },
       {
         "text": "手指刚拔出来，她夹着不放",
         "casts": [
           "ff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
-        "text": "一人用嘴，一人用手指",
+        "text": "女一用嘴，女二用手指",
         "casts": [
           "ff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6790,25 +6862,16 @@
         "casts": [
           "ff"
         ],
-        "poses": [
-          "道具"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "toy"
+        ]
       },
       {
         "text": "亲着她的脖子，手指还在里面",
         "casts": [
           "ff"
         ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一边接吻一边揉她的阴蒂",
-        "casts": [
-          "ff"
-        ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6816,7 +6879,6 @@
         "casts": [
           "ff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -6824,16 +6886,21 @@
         "casts": [
           "ff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "lie"
+        ]
       },
       {
         "text": "一起磨到高潮",
         "casts": [
           "ff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front",
+          "side"
+        ]
       },
       {
         "text": "接吻，舌头缠在一起",
@@ -6842,7 +6909,6 @@
           "mff",
           "ff"
         ],
-        "poses": [],
         "penetrating": false,
         "common": true
       },
@@ -6853,18 +6919,6 @@
           "mff",
           "ff"
         ],
-        "poses": [],
-        "penetrating": false,
-        "common": true
-      },
-      {
-        "text": "换个姿势，把她翻过来",
-        "casts": [
-          "mf",
-          "mff",
-          "ff"
-        ],
-        "poses": [],
         "penetrating": false,
         "common": true
       },
@@ -6875,7 +6929,6 @@
           "mff",
           "ff"
         ],
-        "poses": [],
         "penetrating": false,
         "common": true
       },
@@ -6886,69 +6939,65 @@
           "mff",
           "ff"
         ],
-        "poses": [],
         "penetrating": false,
-        "common": true
+        "common": true,
+        "needDir": [
+          "front"
+        ]
       },
       {
         "text": "让她跪下去含住阴茎",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "跪趴",
-          "跪趴下",
-          "跪坐",
-          "蹲下",
-          "蹲上",
-          "趴床"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "按着她的头深喉，喉口裹着龟头",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "跪趴",
-          "跪趴下",
-          "跪坐",
-          "蹲下",
-          "蹲上",
-          "趴床"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "用胸部夹着阴茎上下滑动",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "乳交"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "breast"
+        ]
       },
       {
         "text": "用脚心夹着阴茎慢慢磨",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "足交"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "foot"
+        ]
       },
       {
         "text": "隔着内裤揉她的阴蒂",
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": false,
         "requiresWorn": [
           "内裤"
+        ],
+        "needDir": [
+          "front"
         ]
       },
       {
@@ -6956,67 +7005,63 @@
         "casts": [
           "mf"
         ],
-        "poses": [
-          "仰躺开",
-          "张腿",
-          "M字",
-          "抬腿",
-          "床沿",
-          "台面平",
-          "侧躺",
-          "跪坐",
-          "盘腿",
-          "椅边",
-          "坐椅"
+        "penetrating": false,
+        "needDir": [
+          "front"
         ],
-        "penetrating": false
-      },
-      {
-        "text": "手指插着她，舌头压着阴蒂",
-        "casts": [
-          "mf"
-        ],
-        "poses": [],
-        "penetrating": false
+        "needBody": [
+          "lie",
+          "sit"
+        ]
       },
       {
         "text": "让她舔着龟头，等她抬头再插进去",
         "casts": [
           "mf"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "两人轮流含着阴茎",
         "casts": [
           "mff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
-        "text": "一人含着他的阴茎，另一人从后面舔他的后腰",
+        "text": "女一含着他的阴茎，女二从后面舔他的后腰",
         "casts": [
           "mff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "用舌头把她的阴唇含进嘴里",
         "casts": [
           "ff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front"
+        ]
       },
       {
         "text": "舔着她的耳后，手指还在里面动",
         "casts": [
           "ff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -7024,93 +7069,88 @@
         "casts": [
           "mf"
         ],
-        "poses": [
+        "penetrating": false,
+        "needFocus": [
           "69"
-        ],
-        "penetrating": false
+        ]
       },
       {
         "text": "坐在他脸上，让他从下面舔",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "颜骑"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "face"
+        ]
       },
       {
         "text": "把双腿夹紧，让阴茎在股间磨",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "股间",
-          "素股"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "thigh"
+        ]
       },
       {
         "text": "贴着他的腋下慢慢磨",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "腋交"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "armpit"
+        ]
       },
       {
         "text": "抱着枕头骑在上面磨",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "骑乘",
-          "跨坐",
-          "骑动",
-          "蹲骑",
-          "蹲上",
-          "背坐",
-          "反骑"
+        "penetrating": false,
+        "needBody": [
+          "sit"
         ],
-        "penetrating": false
+        "needHand": [
+          "free"
+        ]
       },
       {
-        "text": "一人用胸部夹着阴茎，另一人凑过来一起舔",
+        "text": "女一用胸部夹着阴茎，女二凑过来一起舔",
         "casts": [
           "mff"
         ],
-        "poses": [
-          "乳交"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "breast"
+        ]
       },
       {
-        "text": "一人用脚心夹着阴茎磨，另一人被他插着",
+        "text": "女一用脚心夹着阴茎磨，女二被他插着",
         "casts": [
           "mff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "foot"
+        ]
       },
       {
-        "text": "一人坐在他脸上，另一人扶着阴茎往下坐",
+        "text": "女一坐在他脸上，女二扶着阴茎往下坐",
         "casts": [
           "mff"
         ],
-        "poses": [
-          "颜骑"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "face"
+        ]
       },
       {
         "text": "三个人挤在一起，两双手一起弄着阴茎",
         "casts": [
           "mff"
-        ],
-        "poses": [
-          "轮流"
         ],
         "penetrating": false
       },
@@ -7119,7 +7159,6 @@
         "casts": [
           "ff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -7127,61 +7166,56 @@
         "casts": [
           "solo"
         ],
-        "poses": [
-          "枕头"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "pillow"
+        ]
       },
       {
         "text": "压低了上身贴着她的胸，阴茎插在里面，低头跟她接吻",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "压",
-          "床沿",
-          "台面平",
-          "桌沿",
-          "浴缸边",
-          "坐椅"
+        "penetrating": true,
+        "needDir": [
+          "front"
         ],
-        "penetrating": true
+        "needBody": [
+          "lie"
+        ]
       },
       {
         "text": "把她的一条腿扛到肩上，阴茎斜着往里插到底",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "肩扛"
+        "penetrating": false,
+        "needDir": [
+          "front"
         ],
-        "penetrating": false
+        "needBody": [
+          "lie"
+        ]
       },
       {
         "text": "她两条腿盘住他的腰，阴茎插在最里面慢慢地磨",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "面对面坐",
-          "莲花",
-          "正面抱",
-          "悬空",
-          "抱坐",
-          "跨坐",
-          "骑乘",
-          "盘腿",
-          "蹲骑",
-          "反骑"
+        "penetrating": false,
+        "needDir": [
+          "front"
         ],
-        "penetrating": false
+        "needBody": [
+          "sit",
+          "float"
+        ]
       },
       {
         "text": "在她臀下垫了个枕头，把胯部贴得极紧",
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -7189,7 +7223,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -7197,7 +7230,6 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -7205,31 +7237,36 @@
         "casts": [
           "mf"
         ],
-        "poses": [],
-        "penetrating": true
+        "penetrating": true,
+        "needDir": [
+          "back"
+        ]
       },
       {
         "text": "掌掴她的臀肉，阴茎跟着插得更深，穴口被撑得发白",
         "casts": [
           "mf"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": true,
+        "needDir": [
+          "back"
+        ]
       },
       {
         "text": "边插边低头咬她的脖子，她缩了一下，里面跟着绞紧",
         "casts": [
           "mf"
         ],
-        "poses": [],
-        "penetrating": true
+        "penetrating": true,
+        "needDir": [
+          "front"
+        ]
       },
       {
         "text": "整根抽出来再整根撞回去，胯部撞得发红",
         "casts": [
           "mf"
         ],
-        "poses": [],
         "penetrating": true
       },
       {
@@ -7237,20 +7274,17 @@
         "casts": [
           "ff"
         ],
-        "poses": [
-          "背后",
-          "压",
-          "侧躺",
-          "汤匙"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front",
+          "side"
+        ]
       },
       {
         "text": "两根手指弯起来刮她的G点",
         "casts": [
           "ff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -7258,7 +7292,6 @@
         "casts": [
           "ff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -7266,59 +7299,38 @@
         "casts": [
           "ff"
         ],
-        "poses": [
-          "素股",
-          "剪刀",
-          "面对面"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front",
+          "side"
+        ]
       },
       {
         "text": "两个人各坐一头，被同一根玩具填满",
         "casts": [
           "ff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "toy"
+        ]
       },
       {
         "text": "把她舔到高潮，才换过来让她舔自己的穴",
         "casts": [
           "ff"
         ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "两根手指夹着阴蒂轻轻捻",
-        "casts": [
-          "solo"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "指腹快速地左右拨着阴蒂，越拨越快",
-        "casts": [
-          "solo"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一只手揉着阴蒂，一只手伸进去弯着刮前面",
-        "casts": [
-          "solo"
-        ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needDir": [
+          "front",
+          "side"
+        ]
       },
       {
         "text": "对着镜子张开腿，看着自己的手指在穴里进出",
         "casts": [
           "solo"
         ],
-        "poses": [],
         "penetrating": false,
         "groups": [
           "bath",
@@ -7327,11 +7339,10 @@
         ]
       },
       {
-        "text": "花洒对着阴蒂冲，水顺着腿往下流",
+        "text": "花洒对着腿间冲，水顺着腿往下流",
         "casts": [
           "solo"
         ],
-        "poses": [],
         "groups": [
           "bath",
           "hotel"
@@ -7343,15 +7354,16 @@
         "casts": [
           "solo"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needHand": [
+          "free"
+        ]
       },
       {
         "text": "两个女人一前一后贴着他，他插着其中一个，另一个贴着她的脸接吻",
         "casts": [
           "mff"
         ],
-        "poses": [],
         "penetrating": false
       },
       {
@@ -7359,8 +7371,11 @@
         "casts": [
           "mff"
         ],
-        "poses": [],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "抹了润滑，龟头抵着后穴慢慢推进去",
@@ -7368,24 +7383,16 @@
           "mf",
           "mff"
         ],
-        "poses": [
-          "后入",
-          "侧后",
-          "站立后",
-          "跪趴",
-          "跪趴下",
-          "俯卧",
-          "趴床沿",
-          "推车",
-          "墙",
-          "趴床",
-          "塌腰",
-          "背坐",
-          "侧躺",
-          "汤匙"
-        ],
         "penetrating": false,
-        "common": true
+        "common": true,
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "kneel",
+          "lie",
+          "stand"
+        ]
       },
       {
         "text": "整根插进后穴，她的腰塌下去",
@@ -7393,24 +7400,16 @@
           "mf",
           "mff"
         ],
-        "poses": [
-          "后入",
-          "侧后",
-          "站立后",
-          "跪趴",
-          "跪趴下",
-          "俯卧",
-          "趴床沿",
-          "推车",
-          "墙",
-          "趴床",
-          "塌腰",
-          "背坐",
-          "侧躺",
-          "汤匙"
-        ],
         "penetrating": true,
-        "common": true
+        "common": true,
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "kneel",
+          "lie",
+          "stand"
+        ]
       },
       {
         "text": "拔出来又顶进后穴，动作比刚才更慢",
@@ -7418,24 +7417,16 @@
           "mf",
           "mff"
         ],
-        "poses": [
-          "后入",
-          "侧后",
-          "站立后",
-          "跪趴",
-          "跪趴下",
-          "俯卧",
-          "趴床沿",
-          "推车",
-          "墙",
-          "趴床",
-          "塌腰",
-          "背坐",
-          "侧躺",
-          "汤匙"
-        ],
         "penetrating": true,
-        "common": true
+        "common": true,
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "kneel",
+          "lie",
+          "stand"
+        ]
       },
       {
         "text": "手指先探进后穴，再换成阴茎",
@@ -7443,48 +7434,23 @@
           "mf",
           "mff"
         ],
-        "poses": [
-          "后入",
-          "侧后",
-          "站立后",
-          "跪趴",
-          "跪趴下",
-          "俯卧",
-          "趴床沿",
-          "推车",
-          "墙",
-          "趴床",
-          "塌腰",
-          "背坐",
-          "侧躺",
-          "汤匙"
-        ],
         "penetrating": false,
-        "common": true
+        "common": true,
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "kneel",
+          "lie",
+          "stand",
+          "float"
+        ]
       },
       {
         "text": "后穴被撑开，她抓着床单",
         "casts": [
           "mf",
           "mff"
-        ],
-        "poses": [
-          "后入",
-          "侧后",
-          "站立后",
-          "跪趴",
-          "跪趴下",
-          "俯卧",
-          "趴床沿",
-          "推车",
-          "墙",
-          "趴床",
-          "塌腰",
-          "背坐",
-          "侧躺",
-          "汤匙",
-          "仰躺开",
-          "张腿"
         ],
         "penetrating": false,
         "common": true,
@@ -7495,6 +7461,14 @@
           "room",
           "room-ancient",
           "hotel"
+        ],
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "kneel",
+          "lie",
+          "stand"
         ]
       },
       {
@@ -7503,24 +7477,16 @@
           "mf",
           "mff"
         ],
-        "poses": [
-          "后入",
-          "侧后",
-          "站立后",
-          "跪趴",
-          "跪趴下",
-          "俯卧",
-          "趴床沿",
-          "推车",
-          "墙",
-          "趴床",
-          "塌腰",
-          "背坐",
-          "侧躺",
-          "汤匙"
-        ],
         "penetrating": true,
-        "common": true
+        "common": true,
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "kneel",
+          "lie",
+          "stand"
+        ]
       },
       {
         "text": "射进后穴，拔出来时还在收缩",
@@ -7528,24 +7494,16 @@
           "mf",
           "mff"
         ],
-        "poses": [
-          "后入",
-          "侧后",
-          "站立后",
-          "跪趴",
-          "跪趴下",
-          "俯卧",
-          "趴床沿",
-          "推车",
-          "墙",
-          "趴床",
-          "塌腰",
-          "背坐",
-          "侧躺",
-          "汤匙"
-        ],
         "penetrating": false,
-        "common": true
+        "common": true,
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "kneel",
+          "lie",
+          "stand"
+        ]
       },
       {
         "text": "前面插着手指，后面被阴茎填满",
@@ -7553,86 +7511,86 @@
           "mf",
           "mff"
         ],
-        "poses": [],
         "penetrating": false,
-        "common": true
+        "common": true,
+        "needDir": [
+          "back"
+        ]
       },
       {
         "text": "两女并排跪着，一左一右一起舔着阴茎",
         "casts": [
           "mff"
         ],
-        "poses": [
-          "跪趴",
-          "跪坐"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel"
+        ]
       },
       {
         "text": "两张脸贴在一起，同时舔着同一根阴茎",
         "casts": [
           "mff"
         ],
-        "poses": [
-          "跪趴",
-          "跪坐"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "两条舌头从两侧同时舔过阴茎",
         "casts": [
           "mff"
         ],
-        "poses": [
-          "跪趴",
-          "跪坐"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
-        "text": "一人含着阴茎根部，另一人舔着龟头",
+        "text": "女一含着阴茎根部，女二舔着龟头",
         "casts": [
           "mff"
         ],
-        "poses": [
-          "跪趴",
-          "跪坐"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "两女一前一后轮流含着阴茎吞吐",
         "casts": [
           "mff"
         ],
-        "poses": [
-          "跪趴",
-          "轮流"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "把她抱到洗手台上，从正面顶进去",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "台面平"
-        ],
         "requires": [
           "台面"
         ],
-        "penetrating": true
+        "penetrating": true,
+        "needDir": [
+          "front"
+        ],
+        "needBody": [
+          "sit"
+        ]
       },
       {
         "text": "把她按在镜子前，让她看着镜子里的自己被插",
         "casts": [
           "mf"
-        ],
-        "poses": [
-          "台面平",
-          "墙"
         ],
         "requires": [
           "镜"
@@ -7642,16 +7600,18 @@
           "bath",
           "backstage",
           "room"
+        ],
+        "needDir": [
+          "front"
+        ],
+        "needBody": [
+          "stand"
         ]
       },
       {
         "text": "把她压趴在桌面上，从后面插进去",
         "casts": [
           "mf"
-        ],
-        "poses": [
-          "后入",
-          "俯卧"
         ],
         "requires": [
           "台面"
@@ -7662,6 +7622,13 @@
           "kitchen",
           "room",
           "room-ancient"
+        ],
+        "needDir": [
+          "back"
+        ],
+        "needBody": [
+          "stand",
+          "lie"
         ]
       },
       {
@@ -7669,138 +7636,124 @@
         "casts": [
           "mf"
         ],
-        "poses": [
-          "趴床",
-          "俯卧",
-          "后入"
+        "penetrating": true,
+        "needDir": [
+          "back"
         ],
-        "penetrating": true
+        "needBody": [
+          "lie",
+          "kneel"
+        ]
       },
       {
         "text": "双手托起她的臀部，把她抱在腰间抽送",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "悬空",
-          "正面抱"
-        ],
-        "penetrating": true
+        "penetrating": true,
+        "needBody": [
+          "float"
+        ]
       },
       {
         "text": "把她的双腿并拢压在胸前，一口气顶到底",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "并腿",
-          "折叠"
+        "penetrating": true,
+        "needDir": [
+          "front"
         ],
-        "penetrating": true
+        "needBody": [
+          "lie"
+        ]
       },
       {
         "text": "阴茎夹在她紧并的两条大腿之间来回抽送",
         "casts": [
           "mf"
         ],
-        "poses": [
-          "素股",
-          "股间"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "needFocus": [
+          "thigh"
+        ]
       },
       {
-        "text": "指腹快速拨弄着充血的阴蒂",
-        "casts": [
-          "solo"
-        ],
-        "poses": [],
-        "penetrating": false
-      },
-      {
-        "text": "一手揉着阴蒂，两根手指插在里面抽送",
+        "text": "两根手指插在里面抽送，另一只手压着小腹",
         "casts": [
           "solo",
           "ff"
         ],
-        "poses": [],
         "penetrating": false,
-        "common": true
+        "common": true,
+        "needHand": [
+          "free"
+        ]
       },
       {
         "text": "一只手扶着根部，嘴唇只含住龟头",
         "casts": [
-          "mf"
+          "mf",
+          "mff"
         ],
-        "poses": [
-          "跪趴",
-          "跪趴下",
-          "跪坐",
-          "蹲下",
-          "蹲上",
-          "趴床"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "common": true,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "舌尖绕着龟头打转，抬眼看他",
         "casts": [
-          "mf"
+          "mf",
+          "mff"
         ],
-        "poses": [
-          "跪趴",
-          "跪趴下",
-          "跪坐",
-          "蹲下",
-          "蹲上",
-          "趴床"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "common": true,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "嘴唇贴着根部一路含到最前端",
         "casts": [
-          "mf"
+          "mf",
+          "mff"
         ],
-        "poses": [
-          "跪趴",
-          "跪趴下",
-          "跪坐",
-          "蹲下",
-          "蹲上",
-          "趴床"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "common": true,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "含着用力吮吸，双颊都陷了下去",
         "casts": [
-          "mf"
+          "mf",
+          "mff"
         ],
-        "poses": [
-          "跪趴",
-          "跪趴下",
-          "跪坐",
-          "蹲下",
-          "蹲上",
-          "趴床"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "common": true,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       },
       {
         "text": "鼻尖埋进他的毛发里",
         "casts": [
-          "mf"
+          "mf",
+          "mff"
         ],
-        "poses": [
-          "跪趴",
-          "跪趴下",
-          "跪坐",
-          "蹲下",
-          "蹲上",
-          "趴床"
-        ],
-        "penetrating": false
+        "penetrating": false,
+        "common": true,
+        "needBody": [
+          "kneel",
+          "squat"
+        ]
       }
     ],
     "act_finish": [
@@ -7980,16 +7933,6 @@
         ]
       },
       {
-        "text": "空调嗡嗡响着，盖住了她的声音",
-        "groups": [
-          "room",
-          "hotel"
-        ],
-        "eras": [
-          "modern"
-        ]
-      },
-      {
         "text": "她贴着车窗，玻璃蒙了一层雾",
         "requires": [
           "车"
@@ -8055,14 +7998,6 @@
           "窗"
         ],
         "common": true,
-        "groups": []
-      },
-      {
-        "text": "楼下有人经过，她不敢出声",
-        "groups": []
-      },
-      {
-        "text": "音乐还在放，盖住了她的声音",
         "groups": []
       },
       {

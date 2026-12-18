@@ -19,7 +19,7 @@ import kotlin.random.Random
  */
 class StoryPovTest {
 
-    private val marker = "男方第一人称视角"
+    private val marker = "可按男方第一人称视角改写"
 
     private fun storyFile(): File {
         val file = File("src/main/assets/story_catalog.json")

@@ -1,0 +1,25 @@
+v0.9.8.8382.678-h3
+Updates:
+- Tag library adds 51 clothing words: gloves, ties and scarves, capes and cloaks, cut-out tops, and themed costumes
+- Tag composer adds an Outfits entry: 30 ready-made sets applied in one tap, plus Random set
+- Story mode now starts each main-scene group on its own line
+- The story look list now offers only the four tiers: photoreal, 3D semi-realistic CG donghua, next-gen game CG and Japanese 2D anime
+- Five oral detail acts in the story library are open to the one-man-two-women cast
+- Throat clench now requires an oral act; downward dog, wheelbarrow, bulldog and leapfrog poses are drawn in solo scenes too
+- A pinned wrist counts as an occupied hand; a raincoat no longer counts as outerwear
+- Story poses and acts now pair by condition: each pose declares facing, posture, whether the hands are free and its own kind of play, and each act states only what it needs; in the pose panel acts that do not fit are no longer highlighted or auto-paired
+- Special-play poses in the story library (breastjob, 69, footjob, thigh grinding, shared toy, pillow riding, sandwich) now declare facing, posture and hand state; two two-woman poses gain a posture; 23 solo and shared poses gain a front facing; the last 5 poses gain a hand state
+Fixes:
+- In one-man-two-women acts the two women are named as first and second woman instead of one and the other
+- The mid-scene wording no longer steps back to a less undressed state than the opening
+- Phrases such as 低头含住 now carry their object instead of trailing off
+- Three story detail lines that drowned out voices are gone
+- Removed an exclude rule in the tag library that could never match
+- Repeated clitoral-play acts are down to six, and seven near-duplicate poses are merged
+- First woman uses her mouth, first woman uses her fingers is now first woman uses her mouth, second woman uses her fingers
+- Removed the act change position, turn her over: every pose now carries its own act
+- Lifting her up and carrying her while thrusting now pairs only with carry poses, no longer with against the wall or the lunge stance
+- Oral acts no longer pair with lying flat or braced on the bed; the anal group no longer pairs with lying on the back with legs apart
+- Her legs lock around his waist no longer pairs with sitting with her back turned
+- Rear-entry acts no longer pair with poses that do not fit, such as lying with legs apart, kneeling or standing; the solo act of fingering from behind on the bed pairs only with lying face down
+- Wardrobe states no longer contradict themselves: lines such as only underwear left or only a coat left appear only when that item is really worn; an opening state of nothing on or no bra worn no longer comes with underwear actually worn; outfits that already include socks or shoes get no second pair and no barefoot line; opening states and mid-way undressing lines all carry a tier, and each woman's undressing is checked against her own clothes

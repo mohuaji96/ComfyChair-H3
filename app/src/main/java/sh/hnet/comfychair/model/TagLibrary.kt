@@ -334,6 +334,12 @@ data class TagConstraints(
     val hasWeight: Boolean get() = weight.isNotEmpty()
 }
 
+/** 一套配好的装束：名字 + 若干「分类.格 -> 词」。 */
+data class OutfitPreset(
+    val name: String = "",
+    val items: Map<String, String> = emptyMap()
+)
+
 /** The whole word library: categories, rules and constraints, all editable in one file. */
 data class TagLibrary(
     val schemaVersion: Int = 1,
@@ -390,7 +396,9 @@ data class TagLibrary(
     /** 媒介在界面上的分组，只影响显示顺序，不参与抽取。 */
     val styleGroups: List<StyleGroup> = emptyList(),
     /** 主色规则模板，"%s" 处填主色词，例如 主色只用%s，其余压成灰阶。 */
-    val paletteRule: String = ""
+    val paletteRule: String = "",
+    /** 套装：词库组合页「套装」入口列的就是这张表。 */
+    val outfits: List<OutfitPreset> = emptyList()
 ) {
     val tagCount: Int get() = categories.sumOf { category -> category.slots.sumOf { it.pool.size } }
 
@@ -513,7 +521,8 @@ object TagLibraryJson {
             styleFeel = readStringMap(meta?.optJSONObject("styleFeel")),
             styleAliases = readStringMap(meta?.optJSONObject("styleAliases")),
             styleGroups = readStyleGroups(meta?.optJSONArray("styleGroups")),
-            paletteRule = meta?.optString("paletteRule").orEmpty()
+            paletteRule = meta?.optString("paletteRule").orEmpty(),
+            outfits = readOutfits(meta?.optJSONArray("outfits"))
         )
     }
 
@@ -571,6 +580,13 @@ object TagLibraryJson {
             })
         }
         if (library.paletteRule.isNotBlank()) meta.put("paletteRule", library.paletteRule)
+        if (library.outfits.isNotEmpty()) {
+            meta.put("outfits", JSONArray().apply {
+                library.outfits.forEach { outfit ->
+                    put(JSONObject().put("name", outfit.name).put("items", JSONObject(outfit.items)))
+                }
+            })
+        }
         if (library.uiOrder.isNotEmpty()) meta.put("uiOrder", JSONArray(library.uiOrder))
         if (library.groups.isNotEmpty()) {
             meta.put("groups", JSONArray().apply {
@@ -958,6 +974,15 @@ object TagLibraryJson {
             if (words.isEmpty()) return@mapNotNull null
             // An unnamed group keeps an empty label; the sheet shows R.string.lib_other_group for it.
             StyleGroup(label = node.optString("label"), words = words)
+        }
+    }
+
+    private fun readOutfits(array: JSONArray?): List<OutfitPreset> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val node = array.optJSONObject(index) ?: return@mapNotNull null
+            val name = node.optString("name").ifBlank { return@mapNotNull null }
+            OutfitPreset(name = name, items = readStringMap(node.optJSONObject("items")))
         }
     }
 

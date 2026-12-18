@@ -86,4 +86,16 @@ class Catalog677Test {
             }
         }
     }
+
+    /** 「水下摄影」不在任何词池里，互斥表里留着它只会是永远不会命中的死规则。 */
+    @Test
+    fun deadUnderwaterExcludesStayGone() {
+        val lib = library()!!
+        val pools = lib.categories.flatMap { it.slots }.flatMap { it.pool }
+        assertTrue("词池里又出现了「水下摄影」", "水下摄影" !in pools)
+        assertTrue(
+            "互斥表里又出现了「水下摄影」",
+            lib.constraints.excludes.none { "水下摄影" in it }
+        )
+    }
 }

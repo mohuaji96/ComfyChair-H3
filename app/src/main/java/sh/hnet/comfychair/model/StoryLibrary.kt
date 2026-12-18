@@ -59,7 +59,29 @@ data class StoryWord(
      * 口交、足交、夹着磨这类并进去就成了「顺势挺腰让她跪下去口交」。标 false
      * 的动作改用逗号直接接上。
      */
-    val penetrating: Boolean = true
+    val penetrating: Boolean = true,
+    /**
+     * 衣着露出的档位，只给「状态」和「过程中」两格用：数字越大露得越多。
+     *
+     * 过程中只能比开场走得更远，不能开场已经敞开了、后面又回头写「衣裳半褪」。
+     * -1 表示不分档（湿透、水汽、腰带松了这种谈不上露不露的），不参与比较。
+     */
+    val tier: Int = -1,
+    /**
+     * 姿势的四个属性：她朝哪边（front/back/side）、什么体位（lie/kneel/squat/sit/stand/float）、
+     * 双手是不是空着（free/busy）、是不是专配某类玩法（breast/foot/armpit/thigh/face/69/pillow/toy）。
+     *
+     * 动作只写自己要求什么（[needDir] 那四个），不再逐个点名姿势，所以加一条新姿势不用回头改动作。
+     */
+    val dir: String = "",
+    val body: String = "",
+    val hand: String = "",
+    val focus: String = "",
+    /** 动作对姿势的要求，空表示不限。 */
+    val needDir: List<String> = emptyList(),
+    val needBody: List<String> = emptyList(),
+    val needHand: List<String> = emptyList(),
+    val needFocus: List<String> = emptyList()
 ) {
     fun allowsGroup(group: String): Boolean =
         group.isEmpty() || groups.isEmpty() || "*" in groups || group in groups
@@ -228,7 +250,16 @@ object StoryLibraryJson {
                     times = readStrings(obj.optJSONArray("times")).toSet(),
                     eras = readStrings(obj.optJSONArray("eras")).toSet(),
                     keep = readStrings(obj.optJSONArray("keep")).toSet(),
-                    penetrating = obj.optBoolean("penetrating", true)
+                    penetrating = obj.optBoolean("penetrating", true),
+                    tier = obj.optInt("tier", -1),
+                    dir = obj.optString("dir", ""),
+                    body = obj.optString("body", ""),
+                    hand = obj.optString("hand", ""),
+                    focus = obj.optString("focus", ""),
+                    needDir = readStrings(obj.optJSONArray("needDir")),
+                    needBody = readStrings(obj.optJSONArray("needBody")),
+                    needHand = readStrings(obj.optJSONArray("needHand")),
+                    needFocus = readStrings(obj.optJSONArray("needFocus"))
                 )
             }
         }
@@ -286,7 +317,10 @@ object StoryLibraryJson {
             word.requires.isEmpty() && word.requiresWorn.isEmpty() &&
             word.avoidGroups.isEmpty() && !word.common && !word.exclusive &&
             word.times.isEmpty() && word.eras.isEmpty() && word.keep.isEmpty() &&
-            word.penetrating
+            word.penetrating && word.tier < 0 &&
+            word.dir.isBlank() && word.body.isBlank() && word.hand.isBlank() && word.focus.isBlank() &&
+            word.needDir.isEmpty() && word.needBody.isEmpty() && word.needHand.isEmpty() &&
+            word.needFocus.isEmpty()
         ) {
             return word.text
         }
@@ -309,6 +343,15 @@ object StoryLibraryJson {
             if (word.eras.isNotEmpty()) put("eras", JSONArray(word.eras.toList()))
             if (word.keep.isNotEmpty()) put("keep", JSONArray(word.keep.toList()))
             if (!word.penetrating) put("penetrating", false)
+            if (word.tier >= 0) put("tier", word.tier)
+            if (word.dir.isNotBlank()) put("dir", word.dir)
+            if (word.body.isNotBlank()) put("body", word.body)
+            if (word.hand.isNotBlank()) put("hand", word.hand)
+            if (word.focus.isNotBlank()) put("focus", word.focus)
+            if (word.needDir.isNotEmpty()) put("needDir", JSONArray(word.needDir))
+            if (word.needBody.isNotEmpty()) put("needBody", JSONArray(word.needBody))
+            if (word.needHand.isNotEmpty()) put("needHand", JSONArray(word.needHand))
+            if (word.needFocus.isNotEmpty()) put("needFocus", JSONArray(word.needFocus))
             if (word.common) put("common", true)
         }
     }

@@ -81,6 +81,7 @@ import sh.hnet.comfychair.ui.components.AppSnackbarHost
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import sh.hnet.comfychair.model.OutfitPreset
 import sh.hnet.comfychair.model.StyleGroup
 import sh.hnet.comfychair.model.TagCategory
 import sh.hnet.comfychair.model.TagSlot
@@ -132,6 +133,7 @@ fun TagComposerScreen(onOpenStory: () -> Unit = {}, viewModel: TagComposerViewMo
     var confirmReset by remember { mutableStateOf(false) }
     var showFull by remember { mutableStateOf(false) }
     var showOptimize by remember { mutableStateOf(false) }
+    var showOutfits by remember { mutableStateOf(false) }
 
     val importMergeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { viewModel.importLibrary(it, merge = true) }
@@ -199,6 +201,8 @@ fun TagComposerScreen(onOpenStory: () -> Unit = {}, viewModel: TagComposerViewMo
                 },
                 onReset = { confirmReset = true },
                 onStory = onOpenStory,
+                outfitCount = library.outfits.size,
+                onOutfits = { showOutfits = true },
                 onStatusLamp = { ServerStatusLamp() }
             )
             Row(
@@ -340,6 +344,15 @@ fun TagComposerScreen(onOpenStory: () -> Unit = {}, viewModel: TagComposerViewMo
         )
     }
 
+    if (showOutfits) {
+        OutfitDialog(
+            outfits = library.outfits,
+            onDismiss = { showOutfits = false },
+            onPick = { viewModel.applyOutfit(it); showOutfits = false },
+            onRandom = { viewModel.randomizeOutfit(); showOutfits = false }
+        )
+    }
+
     if (showOptimize) {
         PromptOptimizeSheet(
             libraryPrompt = composed,
@@ -440,6 +453,8 @@ private fun ComposerHeader(
     onExport: () -> Unit,
     onReset: () -> Unit,
     onStory: () -> Unit,
+    outfitCount: Int,
+    onOutfits: () -> Unit,
     onStatusLamp: @Composable () -> Unit
 ) {
     // Put actions on the title row and let the metadata use the full width below it.
@@ -456,6 +471,15 @@ private fun ComposerHeader(
                 maxLines = 1,
                 softWrap = false
             )
+            if (outfitCount > 0) {
+                TextButton(
+                    onClick = onOutfits,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                ) { Text(stringResource(R.string.tc_outfits), style = MaterialTheme.typography.labelLarge, maxLines = 1) }
+            }
             TextButton(
                 onClick = onStory,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 5.dp),
@@ -1492,6 +1516,38 @@ private fun PoolChip(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OutfitDialog(
+    outfits: List<OutfitPreset>,
+    onDismiss: () -> Unit,
+    onPick: (OutfitPreset) -> Unit,
+    onRandom: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tc_outfits)) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedButton(onClick = onRandom, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.tc_outfit_random))
+                }
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    outfits.forEach { outfit ->
+                        OutlinedButton(
+                            onClick = { onPick(outfit) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) { Text(outfit.name, style = MaterialTheme.typography.labelLarge, maxLines = 1) }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.tc_cancel)) } }
+    )
 }
 
 private fun copyToClipboard(context: Context, text: String) {

@@ -520,6 +520,7 @@ fun StoryComposerScreen(onBack: () -> Unit) {
             poseOptions = generator.allowed(poseKey, picks - actKey, forPick = true).map { it to it },
             actOptions = generator.allowed(actKey, picks - poseKey, forPick = true).map { it to it },
             library = library,
+            fits = generator::poseFits,
             isExcluded = { pool, text -> library.isExcluded(pool, text) },
             onPickPose = { idx, value ->
                 val pList = picks[poseKey]?.value.orEmpty().split(StoryGenerator.SEP).filter { it.isNotBlank() }.toMutableList()
@@ -527,15 +528,10 @@ fun StoryComposerScreen(onBack: () -> Unit) {
                 while (pList.size <= idx) pList.add("")
                 while (aList.size <= idx) aList.add("")
                 pList[idx] = value
-                val poseWord = library.word("pose", value)
-                val key = poseWord?.key.orEmpty()
                 val curAct = aList[idx]
-                val curActWord = library.word("act", curAct)
                 val scopedActs = generator.allowed(actKey, picks + (poseKey to StoryPick(value)), forPick = true)
-                if (curAct.isEmpty() || curAct !in scopedActs ||
-                    (key.isNotEmpty() && curActWord != null && curActWord.poses.isNotEmpty() && key !in curActWord.poses)
-                ) {
-                    val match = scopedActs.filter { library.word("act", it)?.poses?.contains(key) == true }.randomOrNull()
+                if (curAct.isEmpty() || curAct !in scopedActs || !generator.poseFits(value, curAct)) {
+                    val match = scopedActs.filter { generator.poseFits(value, it) }.randomOrNull()
                         ?: scopedActs.firstOrNull { library.word("act", it)?.common != true }
                         ?: scopedActs.firstOrNull()
                     if (match != null) aList[idx] = match
@@ -548,17 +544,11 @@ fun StoryComposerScreen(onBack: () -> Unit) {
                 while (pList.size <= idx) pList.add("")
                 while (aList.size <= idx) aList.add("")
                 aList[idx] = value
-                val actWord = library.word("act", value)
                 val curPose = pList[idx]
-                val curPoseWord = library.word("pose", curPose)
                 val scopedPoses = generator.allowed(poseKey, picks - actKey, forPick = true)
-                if (curPose.isEmpty() || curPose !in scopedPoses ||
-                    (actWord != null && actWord.poses.isNotEmpty() && (curPoseWord == null || curPoseWord.key !in actWord.poses))
-                ) {
-                    val match = if (actWord != null && actWord.poses.isNotEmpty()) {
-                        scopedPoses.filter { library.word("pose", it)?.key in actWord.poses }.randomOrNull()
-                            ?: scopedPoses.firstOrNull()
-                    } else scopedPoses.firstOrNull()
+                if (curPose.isEmpty() || curPose !in scopedPoses || !generator.poseFits(curPose, value)) {
+                    val match = scopedPoses.filter { generator.poseFits(it, value) }.randomOrNull()
+                        ?: scopedPoses.firstOrNull()
                     if (match != null) pList[idx] = match
                 }
                 updatePair(pList, aList)
@@ -573,9 +563,8 @@ fun StoryComposerScreen(onBack: () -> Unit) {
                     while (pList.size <= idx) pList.add("")
                     while (aList.size <= idx) aList.add("")
                     pList[idx] = randomPose
-                    val key = library.word("pose", randomPose)?.key.orEmpty()
                     val allowedActs = generator.allowed(actKey, picks + (poseKey to StoryPick(randomPose)), forPick = true)
-                    val match = allowedActs.filter { library.word("act", it)?.poses?.contains(key) == true }.randomOrNull()
+                    val match = allowedActs.filter { generator.poseFits(randomPose, it) }.randomOrNull()
                         ?: allowedActs.filter { library.word("act", it)?.common != true }.randomOrNull()
                         ?: allowedActs.randomOrNull()
                     if (match != null) aList[idx] = match
@@ -590,9 +579,8 @@ fun StoryComposerScreen(onBack: () -> Unit) {
                 val randomPose = allowedPoses.filter { it != lastPose }.randomOrNull() ?: allowedPoses.randomOrNull()
                 if (randomPose != null) {
                     pList.add(randomPose)
-                    val key = library.word("pose", randomPose)?.key.orEmpty()
                     val allowedActs = generator.allowed(actKey, picks + (poseKey to StoryPick(randomPose)), forPick = true)
-                    val match = allowedActs.filter { library.word("act", it)?.poses?.contains(key) == true }.randomOrNull()
+                    val match = allowedActs.filter { generator.poseFits(randomPose, it) }.randomOrNull()
                         ?: allowedActs.filter { library.word("act", it)?.common != true }.randomOrNull()
                         ?: allowedActs.randomOrNull()
                     if (match != null) aList.add(match)
@@ -1234,6 +1222,7 @@ private fun PairSheet(
     poseOptions: List<Pair<String, String>>,
     actOptions: List<Pair<String, String>>,
     library: StoryLibrary,
+    fits: (String, String) -> Boolean,
     isExcluded: (String, String) -> Boolean,
     onPickPose: (Int, String) -> Unit,
     onPickAct: (Int, String) -> Unit,
@@ -1266,15 +1255,12 @@ private fun PairSheet(
 
     val curPose = poses.getOrNull(activeIndex).orEmpty()
     val curAct = acts.getOrNull(activeIndex).orEmpty()
-    val curPoseKey = library.word("pose", curPose)?.key.orEmpty()
-    val curActWord = library.word("act", curAct)
-
-    val highlightedActs = if (curPoseKey.isNotEmpty()) {
-        library.pool("act").filter { it.poses.contains(curPoseKey) }.map { it.text }.toSet()
+    val highlightedActs = if (curPose.isNotEmpty()) {
+        library.pool("act").filter { fits(curPose, it.text) }.map { it.text }.toSet()
     } else emptySet()
 
-    val highlightedPoses = if (curActWord != null && curActWord.poses.isNotEmpty()) {
-        library.pool("pose").filter { it.key in curActWord.poses }.map { it.text }.toSet()
+    val highlightedPoses = if (curAct.isNotEmpty()) {
+        library.pool("pose").filter { fits(it.text, curAct) }.map { it.text }.toSet()
     } else emptySet()
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {

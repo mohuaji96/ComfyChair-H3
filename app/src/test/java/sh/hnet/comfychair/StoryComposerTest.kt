@@ -50,7 +50,14 @@ class StoryComposerTest {
             if (field.key == StoryGenerator.STATE) {
                 val worn = library().word("outfit", picks[StoryGenerator.OUTFIT]?.value.orEmpty())
                     ?.wears.orEmpty()
-                val outer = worn.filterNot { it in setOf("内衣", "内裤", "丝袜", "袜", "鞋", "高跟鞋") }
+                // 不算衣裳的东西和引擎那边同一口径：贴身衣物、鞋袜、配件、围裙泳装这类。
+                val notOuter = setOf(
+                    "内衣", "内裤", "丝袜", "袜", "半截蕾丝袜", "罗袜",
+                    "鞋", "高跟鞋", "布鞋", "绣花鞋", "木屐", "手套",
+                    "肚兜", "抹胸", "吊带", "背心", "打底衫", "泳装",
+                    "浴巾", "毛巾", "围裙"
+                )
+                val outer = worn.filterNot { it in notOuter }
                 if (outer.isEmpty()) return@forEach
             }
             assertTrue("${field.label} 没抽到", picks[field.key]?.value?.isNotBlank() == true)
@@ -116,9 +123,8 @@ class StoryComposerTest {
     @Test
     fun `styles come from the image library and drop ink wash`() {
         val styles = library().pool("style").map { it.text }
-        assertTrue("画风太少", styles.size >= 30)
+        assertEquals("画风只留四档", listOf("真人写实", "3D半写实CG国漫", "次世代游戏CG", "日系2D动漫"), styles)
         assertFalse("水墨不适合这个场景", styles.any { it.contains("水墨") })
-        assertTrue(styles.contains("真人写实"))
     }
 
     @Test
@@ -318,7 +324,7 @@ class StoryComposerTest {
         val expected = mapOf(
             "world" to 14, "place" to 105, "chore" to 140, "outfit" to 58,
             "socks" to 20, "shoes" to 15, "pose" to 62, "act" to 78,
-            "detail" to 40, "style" to 30
+            "detail" to 40, "style" to 4
         )
         expected.forEach { (pool, size) ->
             assertTrue("$pool 只有 ${lib.pool(pool).size} 条，应该至少 $size", lib.pool(pool).size >= size)
@@ -389,8 +395,8 @@ class StoryComposerTest {
     fun `every act belongs to a single cast`() {
         val acts = library().pool("act").filter { it.text.isNotEmpty() }
         val shared = acts.filter { it.casts.size > 1 }
-        // 肛交那组并入 act 后有 8 条同时适用 mf 与 mff，共用动作随之变多。
-        assertTrue("多人数共用的动作超过十五条：${shared.map { it.text }}", shared.size <= 15)
+        // 肛交那组并入 act 后有 8 条同时适用 mf 与 mff，五条口部细部动作也并进一男两女，共用动作随之变多。
+        assertTrue("多人数共用的动作超过二十条：${shared.map { it.text }}", shared.size <= 20)
         assertTrue(
             "共用动作没标 common：${shared.filter { !it.common }.map { it.text }}",
             shared.all { it.common }
@@ -513,7 +519,7 @@ class StoryComposerTest {
     @Test
     fun `state works with the newly added outfits`() {
         val gen = generator()
-        listOf("穿着汉服", "穿着雨衣", "穿着瑜伽服").forEach { outfit ->
+        listOf("穿着汉服", "穿着浴袍", "穿着瑜伽服").forEach { outfit ->
             val picks = gen.emptyPicks() + mapOf(
                 StoryGenerator.CAST to StoryPick("mf", locked = true),
                 StoryGenerator.OUTFIT to StoryPick(outfit, locked = true)
@@ -597,15 +603,17 @@ class StoryComposerTest {
     }
 
     @Test
-    fun `night styles never show up at noon`() {
+    fun `style choices are the same four tiers at any hour`() {
         val gen = generator()
         val picks = gen.emptyPicks() + mapOf(
             StoryGenerator.CAST to StoryPick("mf", locked = true),
             StoryGenerator.TIME to StoryPick("午后", locked = true)
         )
-        assertFalse("午后出现了霓虹夜色", "霓虹夜色赛博人像" in gen.allowed(StoryGenerator.STYLE, picks))
-        val night = picks + (StoryGenerator.TIME to StoryPick("深夜", locked = true))
-        assertTrue("深夜应该能用", "霓虹夜色赛博人像" in gen.allowed(StoryGenerator.STYLE, night))
+        assertEquals(
+            "四档画风不该受时段影响",
+            listOf("真人写实", "3D半写实CG国漫", "次世代游戏CG", "日系2D动漫"),
+            gen.allowed(StoryGenerator.STYLE, picks)
+        )
     }
 
     @Test
@@ -665,12 +673,21 @@ class StoryComposerTest {
     fun `at most a few acts stay universal`() {
         // 体位无关的动作现在是常态（姿势格自己给体位），真正要少的是跨人数共用的那几条。
         val generic = library().pool("act").filter { it.common }.map { it.text }
-        // 肛交那组并入 act 后有 8 条跨 mf／mff 共用，通用动作随之变多。
-        assertTrue("通用动作太多了，串人的面会变大：$generic", generic.size <= 15)
+        // 肛交那组并入 act 后有 8 条跨 mf／mff 共用，五条口部细部动作也并进去，通用动作随之变多。
+        assertTrue("通用动作太多了，串人的面会变大：$generic", generic.size <= 20)
         assertTrue("停下来喘气这类才算通用", "停下来抱着喘气" in generic)
-        val posed = library().pool("act").filter { it.poses.isNotEmpty() }
-        assertTrue("写明体位的动作该绑住姿势", posed.isNotEmpty())
-        assertTrue("绑了姿势却不写体位的也有问题", posed.all { it.text.isNotEmpty() })
+        val posed = library().pool("act").filter {
+            it.needDir.isNotEmpty() || it.needBody.isNotEmpty() ||
+                it.needHand.isNotEmpty() || it.needFocus.isNotEmpty()
+        }
+        assertTrue("写明要求的动作该有", posed.isNotEmpty())
+        assertTrue("动作写了要求就该落得到姿势上", posed.all { it.text.isNotEmpty() })
+        val gen = generator()
+        val poses = library().pool("pose")
+        val dead = posed.filter { act ->
+            poses.none { pose -> pose.casts.any { it in act.casts } && gen.poseFits(pose.text, act.text) }
+        }.map { it.text }
+        assertTrue("这些动作的要求落不到任何姿势上：$dead", dead.isEmpty())
     }
 
     @Test
@@ -999,12 +1016,12 @@ class StoryComposerTest {
     }
 
     @Test
-    fun `renamed styles are in place and the old names are gone`() {
+    fun `old style names are gone and only the four tiers remain`() {
         val styles = library().pool("style").map { it.text }
-        listOf("手机私房写真", "复古低清DV", "3D写实渲染", "韩漫彩稿", "韩系成熟厚涂", "欧美厚涂插画")
-            .forEach { assertTrue("改名没生效：$it", it in styles) }
-        listOf("私房业余", "低保真DV录像", "3D渲染", "韩漫2.5D", "韩系成熟向2.5D", "厚涂插画")
-            .forEach { assertFalse("旧名还在：$it", it in styles) }
+        listOf("手机私房写真", "复古低清DV", "3D写实渲染", "韩漫彩稿", "霓虹夜色赛博人像", "欧美厚涂插画")
+            .forEach { assertFalse("旧画风还在：$it", it in styles) }
+        listOf("真人写实", "3D半写实CG国漫", "次世代游戏CG", "日系2D动漫")
+            .forEach { assertTrue("四档里缺：$it", it in styles) }
     }
 
     @Test
@@ -1308,7 +1325,7 @@ class StoryComposerTest {
         assertFalse("「她」后面不该加「的」：$textMid", textMid.contains("她的身上的衣物"))
 
         // 3. 验证版本号同步
-        assertEquals("0.9.8.8382.677", library().version)
+        assertEquals("0.9.8.8382.678", library().version)
     }
 
     @Test
@@ -1321,7 +1338,7 @@ class StoryComposerTest {
         assertEquals("服务端有任务时队列数字必须正确统计", 2, resolvedQueueSize)
 
         // 验证版本号同步
-        assertEquals("0.9.8.8382.677", library().version)
+        assertEquals("0.9.8.8382.678", library().version)
     }
 
     /** 整段重抽要换人数，单格重抽不能把人数一起换掉。 */
@@ -1357,9 +1374,9 @@ class StoryComposerTest {
     @Test
     fun `mff names what the other woman is doing`() {
         val mff = promptOf("mff", 11)
-        // 主戏那一段要点到两个人：光写「另一个人」是旧写法，569 起直接叫女一女二。
-        val tail = mff.substringAfterLast("\n\n")
-        assertTrue("一男两女的主戏只写了一个人：$mff", tail.contains("女一") && tail.contains("女二"))
+        // 主戏那是一组一段，要点到两个人：光写「另一个人」是旧写法，569 起直接叫女一女二。
+        val acts = mff.substringBeforeLast("\n\n")
+        assertTrue("一男两女的主戏只写了一个人：$mff", acts.contains("女一") && acts.contains("女二"))
         val mf = promptOf("mf", 11)
         assertFalse("一男一女冒出第三个人：$mf", mf.contains("另一人"))
     }
@@ -1432,5 +1449,188 @@ class StoryComposerTest {
         val nipple = gen.allowed(StoryGenerator.NIPPLE, picks, forPick = true)
         assertTrue("乳晕面板不该空：${areola.size}", areola.isNotEmpty())
         assertTrue("乳头面板不该空：${nipple.size}", nipple.isNotEmpty())
+    }
+
+    /** 三句会盖住人声的细节删掉了，池子只剩 49 条。 */
+    @Test
+    fun `muffling details are gone`() {
+        val details = library().pool("detail").map { it.text }
+        assertEquals("细节池应是 49 条", 49, details.size)
+        listOf("空调嗡嗡响着，盖住了她的声音", "楼下有人经过，她不敢出声", "音乐还在放，盖住了她的声音")
+            .forEach { assertFalse("盖人声的细节还在：$it", it in details) }
+    }
+
+    /** 只有贴身衣物、围裙、泳装这类时，不算「身上有一件衣裳」，状态留空。 */
+    @Test
+    fun `states need a real outer garment`() {
+        val gen = generator()
+        val base = gen.emptyPicks() + mapOf(
+            StoryGenerator.CAST to StoryPick("mf", locked = true),
+            StoryGenerator.PLACE to StoryPick("卧室床边", locked = true)
+        )
+        listOf("只围了一条围裙", "只穿着丝袜和高跟鞋", "只穿着袜子", "只穿着一套黑色内衣", "只穿着肚兜", "全裸", "穿着雨衣")
+            .forEach { outfit ->
+                val picks = base + (StoryGenerator.OUTFIT to StoryPick(outfit, locked = true))
+                assertTrue("「$outfit」不该有状态：${gen.allowed(StoryGenerator.STATE, picks)}",
+                    gen.allowed(StoryGenerator.STATE, picks).isEmpty())
+            }
+        listOf("只穿了一件白衬衫", "穿着浴袍", "穿着旗袍").forEach { outfit ->
+            val picks = base + (StoryGenerator.OUTFIT to StoryPick(outfit, locked = true))
+            assertTrue("「$outfit」应该有状态", gen.allowed(StoryGenerator.STATE, picks).isNotEmpty())
+        }
+    }
+
+    /** 过程中只能比开场更靠后：开场半褪时不能再冒出「上衣还挂在肩上」。 */
+    @Test
+    fun `process states never roll back behind the opening state`() {
+        val gen = generator()
+        val base = gen.emptyPicks() + mapOf(
+            StoryGenerator.CAST to StoryPick("mf", locked = true),
+            StoryGenerator.PLACE to StoryPick("卧室床边", locked = true),
+            StoryGenerator.OUTFIT to StoryPick("只穿了一件白衬衫", locked = true)
+        )
+        fun mids(state: String) = gen.allowed(
+            StoryGenerator.MID,
+            base + (StoryGenerator.STATE to StoryPick(state, locked = true))
+        )
+        val tidy = mids("衣裳还很整齐")
+        assertTrue("开场整齐时该能脱到半裸", "半裸着上身，衣裳堆在腰上" in tidy)
+        assertTrue("开场整齐时该能只脱一只袖子", "只脱了一只袖子，衣裳斜挂着" in tidy)
+
+        val half = mids("衣裳半褪，露出半边肩膀")
+        assertFalse("开场半褪不该退回上衣还挂在肩上", "上衣还挂在肩上" in half)
+        assertFalse("开场半褪不该写只脱一只袖子", "只脱了一只袖子，衣裳斜挂着" in half)
+        assertTrue("开场半褪还能继续脱到敞开", "衣襟敞开着，没脱" in half)
+        assertFalse("湿透的衣服也按档位走，开场半褪不会再退回湿透", "衣裳湿透了，贴在身上" in half)
+        assertTrue("总能走到全裸", "全身赤裸" in half)
+    }
+
+    /** 衣着状态不许自相矛盾：说没穿的就不许再当穿着，自带鞋袜的不另穿，说只剩某件时那件得真在身上。 */
+    @Test
+    fun `wardrobe states do not contradict themselves`() {
+        val lib = library()
+        val gen = generator()
+        lib.pool("outfit_state").forEach { assertTrue("${it.text} 缺档位", it.tier >= 0) }
+        lib.pool("outfit_mid").forEach { assertTrue("${it.text} 缺档位", it.tier >= 0) }
+
+        val base = gen.emptyPicks() + (StoryGenerator.CAST to StoryPick("mf", locked = true))
+        val stockings = base + (StoryGenerator.OUTFIT to StoryPick("只穿着丝袜和高跟鞋", locked = true))
+        assertTrue("自带高跟鞋不该再挑鞋", gen.allowed(StoryGenerator.SHOES, stockings).isEmpty())
+        assertTrue("自带丝袜不该再挑袜", gen.allowed(StoryGenerator.SOCKS, stockings).isEmpty())
+        val apron = base + (StoryGenerator.OUTFIT to StoryPick("只围了一条围裙", locked = true))
+        assertTrue("围裙照旧能配高跟鞋", gen.allowed(StoryGenerator.SHOES, apron).any { it == "踩着高跟鞋" })
+
+        val coat = base + mapOf(
+            StoryGenerator.OUTFIT to StoryPick("只穿着内衣，外面套件外套", locked = true),
+            StoryGenerator.STATE to StoryPick("衣襟大敞，敞开的衣衫下未着寸缕，露出白皙的双乳", locked = true)
+        )
+        val mids = gen.allowed(StoryGenerator.MID, coat)
+        assertTrue("说未着寸缕却还在摆弄内衣内裤：$mids", mids.none { it.contains("内裤") || it.contains("胸罩") || it.contains("内衣") })
+
+        val shirt = base + (StoryGenerator.OUTFIT to StoryPick("只穿了一件白衬衫", locked = true))
+        assertFalse("白衬衫凭空只剩内衣", "只剩内衣和内裤" in gen.allowed(StoryGenerator.MID, shirt))
+        assertFalse("没有外套却说只剩外套", "只剩一件外套披着" in gen.allowed(StoryGenerator.MID, shirt))
+        val bra = base + (StoryGenerator.OUTFIT to StoryPick("只穿着内衣，外面套件外套", locked = true))
+        assertTrue("真穿着内衣就该能写只剩内衣", "只剩内衣和内裤" in gen.allowed(StoryGenerator.MID, bra))
+    }
+
+    /** 档位要能存进词库、读回来还是原值。 */
+    @Test
+    fun `state tiers survive a round trip`() {
+        val lib = library()
+        val again = StoryLibraryJson.parse(StoryLibraryJson.write(lib))
+        assertEquals(0, again.word("outfit_state", "衣裳还很整齐")?.tier)
+        assertEquals(3, again.word("outfit_state", "衣裳半褪，胸口露了出来")?.tier)
+        assertEquals(1, again.word("outfit_state", "衣裳全湿透了，贴在身上")?.tier)
+        assertEquals(3, again.word("outfit_mid", "衣襟敞开着，没脱")?.tier)
+        assertEquals(5, again.word("outfit_mid", "全身赤裸")?.tier)
+        assertEquals(1, again.word("outfit_mid", "丝袜勾了丝")?.tier)
+    }
+
+    /** 开始那句要指名道姓，不能「先吻另一个人」「低头含住」没有对象。 */
+    @Test
+    fun `escalate names its target`() {
+        val gen = generator()
+        fun esc(cast: String) = gen.allowed(
+            StoryGenerator.ESCALATE,
+            gen.emptyPicks() + (StoryGenerator.CAST to StoryPick(cast, locked = true))
+        )
+        val mf = esc("mf")
+        assertTrue("一男一女该有低头含住她的乳尖", "低头含住她的乳尖" in mf)
+        assertFalse("一男一女不该出现女二", mf.any { it.contains("女二") })
+        val mff = esc("mff")
+        assertTrue("一男两女该点女一", "低头含住女一的乳尖" in mff)
+        assertTrue("一男两女该点女二", "先吻上女二的唇" in mff)
+        val ff = esc("ff")
+        assertTrue("两女该点女一", "先吻上女一的唇" in ff)
+        assertFalse("两女不该出现女二作为出手方", "先吻上女二的唇" in ff)
+        val all = mf + mff + ff
+        assertFalse("旧写法还在", "先吻另一个人" in all || "低头含住" in all)
+    }
+
+    /** 独自动作那句不能再重复主语。 */
+    @Test
+    fun `solo escalate does not repeat her name`() {
+        val gen = generator(seed = 4)
+        val pattern = Regex("此时她正在[^，。]+，她")
+        var hit = 0
+        repeat(30) { seed ->
+            var picks = gen.emptyPicks() + (StoryGenerator.CAST to StoryPick("solo", locked = true))
+            picks = gen.randomize(picks).first
+            val text = gen.compose(picks, detail = false, dialogue = false)
+            if (pattern.containsMatchIn(text)) hit++
+        }
+        assertEquals("单人开场重复了主语", 0, hit)
+    }
+
+    /** 特殊玩法姿势与单人、通用姿势的朝向体位要补全，只剩「让两个人轮流」一条流程句。 */
+    @Test
+    fun `special poses carry facing posture and hand`() {
+        val lib = library()
+        val gen = generator()
+        val poses = lib.pool("pose")
+        val special = poses.filter {
+            it.focus.isNotBlank() || it.text.startsWith("一前一后夹住她") ||
+                it.text == "面对面贴着磨" || it.text == "从背后环抱住她"
+        }
+        assertTrue("特殊姿势没找到", special.size >= 10)
+        special.forEach { p ->
+            assertTrue("${p.text} 缺朝向", p.dir.isNotBlank())
+            assertTrue("${p.text} 缺体位", p.body.isNotBlank())
+            assertTrue("${p.text} 缺手", p.hand.isNotBlank())
+        }
+        val holes = poses.filter { it.dir.isBlank() || it.body.isBlank() }.map { it.text }
+        assertEquals("还有姿势缺朝向或体位", listOf("让两个人轮流"), holes)
+        val handHoles = poses.filter { it.hand.isBlank() }.map { it.text }
+        assertEquals("还有姿势缺手部状态", listOf("让两个人轮流"), handHoles)
+        val freeNeeded = lib.pool("act").filter { "free" in it.needHand }
+        val busyHit = poses.filter { it.hand == "busy" }.flatMap { p ->
+            freeNeeded.filter { a -> gen.poseFits(p.text, a.text) }.map { a -> "${p.text}×${a.text}" }
+        }
+        assertTrue("手占着的姿势被要求手空着的动作配上了：$busyHit", busyHit.isEmpty())
+    }
+
+    /** 主戏一组一行，每行各自收句号。 */
+    @Test
+    fun `each act group takes its own line`() {
+        var checked = 0
+        repeat(20) { seed ->
+            val g = generator(seed = seed + 30)
+            val picks = g.randomize(g.emptyPicks()).first
+            val groups = g.mergeChain(picks).split("\n").filter { it.isNotBlank() }
+            if (groups.size < 2) return@repeat
+            val text = g.compose(picks, detail = false, dialogue = false)
+            val lines = text.split("\n").map { it.trim() }
+            assertFalse("主戏还拿分号串着：$text", groups.any { it.contains("；") })
+            groups.forEachIndexed { index, group ->
+                val clean = group.trim().trimEnd('。')
+                // 最后一组后面会接上题材、画风那一行，比对其余各组整行相等。
+                val hit = if (index == groups.lastIndex) lines.any { it.startsWith("$clean。") }
+                else lines.any { it == "$clean。" }
+                assertTrue("「$clean」没单独成行：$text", hit)
+            }
+            checked++
+        }
+        assertTrue("没抽到多组主戏", checked > 0)
     }
 }
