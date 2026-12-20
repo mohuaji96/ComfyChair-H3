@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "version": "0.9.8.8382.678",
+  "version": "0.9.8.8382.679",
   "note": "剧情组合专用词库。六族体位 + 衣物状态机，requires 查在场，requiresWorn 查还穿着。 525: partner/outfit_b 池内置，mood 走模板占位。",
   "casts": {
     "solo": {
@@ -5373,8 +5373,7 @@
         "text": "贴着外面磨，不进去（素股）",
         "key": "素股",
         "casts": [
-          "mf",
-          "ff"
+          "mf"
         ],
         "dir": "front",
         "body": "lie",

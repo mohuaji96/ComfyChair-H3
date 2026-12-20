@@ -376,7 +376,6 @@ fun BurstProjectEditorScreen(
                 ).show()
                 return
             }
-        withContext(Dispatchers.IO) { runCatching { File(old.localUri).delete() } }
         val updated = project.copy(
             assets = project.assets.map {
                 if (it.id == assetId) {
@@ -390,6 +389,13 @@ fun BurstProjectEditorScreen(
             }
         )
         markTouched(updated)
+        val projectId = project.id
+        withContext(Dispatchers.IO) {
+            runCatching {
+                // 副本共用原项目那份素材文件，只有没有别的项目再用它时才删旧图。
+                if (!store.isFileUsedByOtherProject(old.localUri, projectId)) File(old.localUri).delete()
+            }
+        }
         Toast.makeText(context, context.getString(R.string.h3_burst_asset_replaced), Toast.LENGTH_SHORT).show()
     }
 

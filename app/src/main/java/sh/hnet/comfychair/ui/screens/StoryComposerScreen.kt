@@ -450,8 +450,47 @@ fun StoryComposerScreen(onBack: () -> Unit) {
             allowAdd = key != StoryGenerator.CAST,
             onPick = { value ->
                 // 选词只换值，不动锁定状态。要固定就点「锁定」，别让人每选一次都被暗锁。
-                val next = if (key == StoryGenerator.ACT || key == StoryGenerator.POSE) toggleAct(pick.value, value) else value
-                picks = picks + (key to pick.copy(value = next, ignored = false))
+                val old = pick.value
+                val next = if (key == StoryGenerator.ACT || key == StoryGenerator.POSE) toggleAct(old, value) else value
+                var updated = picks + (key to pick.copy(value = next, ignored = false))
+                // 从中间删掉一格时，另一列同一位置的也一起拿掉，后面几组不会错位。
+                if ((key == StoryGenerator.ACT || key == StoryGenerator.POSE) && next.length < old.length) {
+                    val other = if (key == StoryGenerator.ACT) StoryGenerator.POSE else StoryGenerator.ACT
+                    val oldList = old.split(StoryGenerator.SEP).filter { it.isNotBlank() }
+                    val newList = next.split(StoryGenerator.SEP).filter { it.isNotBlank() }
+                    if (newList.size < oldList.size) {
+                        val gone = oldList.indices.firstOrNull { i -> i >= newList.size || oldList[i] != newList[i] }
+                        if (gone != null) {
+                            val op = updated[other] ?: StoryPick()
+                            updated = updated + (other to op.copy(value = dropAt(op.value, gone)))
+                        }
+                    }
+                }
+                // 手改了上游（人数、穿着、场地、题材）之后，下游那些按旧条件选出来的词不合规就清掉。
+                if (key == StoryGenerator.CAST || key == StoryGenerator.OUTFIT ||
+                    key == StoryGenerator.PLACE || key == StoryGenerator.WORLD
+                ) {
+                    val dependents = listOf(
+                        StoryGenerator.STATE, "w2_state", StoryGenerator.MID, StoryGenerator.W2_MID,
+                        StoryGenerator.SOCKS, "w2_socks", StoryGenerator.SHOES, "w2_shoes", StoryGenerator.ACT
+                    )
+                    dependents.filter { it != key }.forEach { dep ->
+                        val cur = updated[dep] ?: return@forEach
+                        if (cur.value.isEmpty()) return@forEach
+                        val options = generator.allowed(dep, updated)
+                        if (options.isEmpty()) return@forEach
+                        val parts = cur.value.split(StoryGenerator.SEP).filter { it.isNotBlank() }
+                        val bad = parts.any { it !in options }
+                        if (bad) {
+                            val kept = parts.filter { it in options }
+                            updated = updated + (dep to cur.copy(
+                                value = kept.joinToString(StoryGenerator.SEP),
+                                locked = false
+                            ))
+                        }
+                    }
+                }
+                picks = updated
             }
         )
     }
@@ -517,8 +556,13 @@ fun StoryComposerScreen(onBack: () -> Unit) {
 
         PairSheet(
             picks = picks,
-            poseOptions = generator.allowed(poseKey, picks - actKey, forPick = true).map { it to it },
-            actOptions = generator.allowed(actKey, picks - poseKey, forPick = true).map { it to it },
+            // 管理面板要能看到被禁用的词条（否则禁用后找不回来），只把可抽取的排在前面。
+            poseOptions = (generator.allowed(poseKey, picks - actKey, forPick = true) +
+                library.pool("pose").map { it.text }.filter { library.isExcluded("pose", it) })
+                .distinct().map { it to it },
+            actOptions = (generator.allowed(actKey, picks - poseKey, forPick = true) +
+                library.pool("act").map { it.text }.filter { library.isExcluded("act", it) })
+                .distinct().map { it to it },
             library = library,
             fits = generator::poseFits,
             isExcluded = { pool, text -> library.isExcluded(pool, text) },

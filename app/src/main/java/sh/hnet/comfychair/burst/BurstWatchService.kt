@@ -131,10 +131,16 @@ class BurstWatchService : Service() {
                     return
                 }
             } else {
-                silentTicks = 0
+                var failures = 0
                 live.forEach { task ->
                     // 一轮只发起一次请求：同一条链上面已经取消，任务不会因为没连上而重复问。
-                    runCatching { BurstTaskCoordinator.syncTaskStatus(this, client, store, task.id) }
+                    if (runCatching { BurstTaskCoordinator.syncTaskStatus(this, client, store, task.id) }.isFailure) failures++
+                }
+                // 有连接但每一轮请求都失败（服务器挂了、插件没响应）也要算沉默，不能永远转圈。
+                if (failures >= live.size) silentTicks++ else silentTicks = 0
+                if (silentTicks >= SILENT_TICKS_BEFORE_STOP) {
+                    stopSelf()
+                    return
                 }
             }
             // 一轮只读一次盘：这一份读数既是同步结果，也是通知上的文字。

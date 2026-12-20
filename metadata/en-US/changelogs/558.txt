@@ -1,0 +1,14 @@
+v0.9.8.8382.679-h3
+Fixes:
+- Clearing the queue now removes only your own waiting jobs and never wipes other people's jobs on the server
+- Replacing a shared asset in a burst copy no longer deletes the image the original project still uses
+- Restoring a backup no longer restores the provider endpoint bindings, so an old key is not sent to a new address; Tag Composer, Story Composer and cache-policy states are restored under their real names
+- Reference image slots and submit validation now use the same limit when a tail frame is attached
+- The prompt copied from a video's details is the original submitted text, no longer the whole workflow
+- Job recovery only looks on the server the job was submitted to, and the ordinary generation resume check is server-aware too
+- Backup restore no longer parses the project index as a project and rebuilds the list from project files; burst assets skipped over the budget are listed in the restore report; burst task server ids are remapped on restore
+- The 素股 pose is no longer offered in the ff cast
+- A failed submit or connection clears the pending-claim marker, so other people's jobs are not adopted; progress and preview accept only your own job
+- Outfits and random outfit no longer touch locked sections; merging a library keeps the outfits shipped in the imported file; excluded words stay visible and restorable in the management panel
+- Removing a middle pose or act removes the matching item in the other column; changing cast, outfit, place or world clears downstream options that no longer fit
+- Drafts are stored per server; burst background watching stops after repeated failures; recovery retries once connected; H3 waiting status counts only H3 jobs; the burst project count refreshes on return

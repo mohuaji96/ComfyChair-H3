@@ -284,7 +284,7 @@ class BackupManager(private val context: Context) {
         }
 
         // 连拍项目与任务记录：换机、重装之后这些东西以前整批消失，项目里的素材也跟着没了。
-        val burst = json.optJSONObject("burst")?.let { restoreBurst(it) } ?: BurstRestoreReport()
+        val burst = json.optJSONObject("burst")?.let { restoreBurst(it, serverIdMapping) } ?: BurstRestoreReport()
 
         DebugLogger.i(TAG, "Backup restore completed. Servers changed: $serversChanged, skipped workflows: ${skippedWorkflows.size}, skipped prompts: ${skippedPrompts.size}, skipped burst assets: ${burst.skippedAssets.size}")
         return RestoreResult.Success(
@@ -1019,7 +1019,8 @@ class BackupManager(private val context: Context) {
         val root = File(context.filesDir, folder)
         if (!root.exists()) return out
         root.walkTopDown()
-            .filter { it.isFile && it.extension == "json" }
+            // 索引是缓存：导出去会被当成项目解析失败，恢复时也会挡在项目列表前面。
+            .filter { it.isFile && it.extension == "json" && it.name != "projects_index.json" }
             .sortedBy { it.absolutePath }
             .forEach { file ->
                 // 读不出来的跳过：一份坏记录不该让整个备份失败。
@@ -1046,7 +1047,7 @@ class BackupManager(private val context: Context) {
      * 任何可读文件。读成模型之后，只保留真正落在 `burst_assets` 里的素材，其余引用一并去掉，
      * 这样恢复出来的项目重新提交时只会用到自己带来的图。
      */
-    private fun restoreBurst(burst: JSONObject): BurstRestoreReport {
+    private fun restoreBurst(burst: JSONObject, serverIdMapping: Map<String, String>): BurstRestoreReport {
         val folder = assetsFolder()
         if (!folder.exists()) folder.mkdirs()
 
@@ -1083,6 +1084,13 @@ class BackupManager(private val context: Context) {
         val kept = folder.listFiles()?.filter { it.isFile }?.map { it.name }?.toSet() ?: emptySet()
 
         val skippedProjects = mutableListOf<String>()
+        // 导出时因超出预算没进备份的素材，也要出现在缺失清单里。
+        burst.optJSONArray("assetsSkipped")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val n = arr.optString(i)
+                if (n.isNotBlank()) skippedAssets.add(n)
+            }
+        }
         writeBurstTree("burst_projects", burst.optJSONArray("projects"), skippedProjects) { text ->
             val project = runCatching { BurstProjectJson.parseProject(text) }.getOrNull() ?: return@writeBurstTree null
             BurstProjectJson.serializeProject(BurstRestoreRules.scrubOwnedAssets(project, folder, kept))
@@ -1093,11 +1101,16 @@ class BackupManager(private val context: Context) {
             // follow it, and leaving it "running" would keep the background watch alive forever.
             val restored = BurstRestoreRules.normalizeImportedTask(snapshot)
             BurstProjectJson.serializeSnapshot(
-                restored.copy(snapshot = restored.snapshot?.let {
-                    BurstRestoreRules.scrubOwnedAssets(it, folder, kept)
-                })
+                BurstRestoreRules.remapServers(
+                    restored.copy(snapshot = restored.snapshot?.let {
+                        BurstRestoreRules.scrubOwnedAssets(it, folder, kept)
+                    }),
+                    serverIdMapping
+                )
             )
         }
+        // 恢复完项目文件后重建列表（索引不随备份走）：新恢复出来的项目才会出现在项目中心。
+        sh.hnet.comfychair.burst.storage.BurstProjectStore(context).let { it.invalidateSummaries(); it.listSummaries() }
 
         return BurstRestoreReport(
             skippedAssets = skippedAssets.distinct(),
@@ -1161,9 +1174,11 @@ class BackupManager(private val context: Context) {
         "h3_studio_draft",
         "h3_presets",
         "h3_choices",
-        "tag_composer_state",
-        "story_composer_state",
-        "LocalCachePolicyPrefs"
+        "TagComposerPrefs_nsfw",
+        "TagComposerPrefs_sfw",
+        "story_composer_state_nsfw",
+        "story_composer_state_sfw",
+        "media_cache_policy"
     )
 
     private fun readH3Extensions(): JSONObject = JSONObject().apply {
@@ -1204,6 +1219,9 @@ class BackupManager(private val context: Context) {
             val keys = obj.keys()
             while (keys.hasNext()) {
                 val k = keys.next()
+                // 提示词供应商的密钥和地址绑定记录不随备份恢复：本机的密钥不在备份里，
+                // 把绑定换成备份里的新地址，旧密钥就会被发到那台新服务器去。
+                if (prefName == "PromptProviders" && k.startsWith("key_endpoint_")) continue
                 val entry = obj.optJSONObject(k) ?: continue
                 when (entry.optString("t")) {
                     "s" -> editor.putString(k, entry.optString("v"))

@@ -261,6 +261,8 @@ fun H3StudioContent(
     var burstModalScreen by remember { mutableStateOf<BurstScreen?>(null) }
     LaunchedEffect(Unit, burstModalScreen) {
         withContext(Dispatchers.IO) {
+            // 项目中心那份存储自己写过盘，这里那份缓存的列表要作废重读，不然数字不刷新。
+            if (burstModalScreen == null) burstProjectStore.invalidateSummaries()
             burstProjectCount = burstProjectStore.listSummaries().size
             burstTaskCount = burstTaskStore.listSnapshots().count { it.status == "running" || it.status == "queued" }
         }
@@ -320,7 +322,10 @@ fun H3StudioContent(
     // The WebSocket status message only says how many jobs the server holds, not where ours sits,
     // and /queue is the only place that order exists. Poll it while we wait, stop the moment the
     // job starts or the queue empties.
-    val ownJobWaiting = queueState.ownActiveJobCount > 0
+    val ownJobWaiting = queueState.ownJobs.values.any {
+        it.ownerId == H3_OWNER_ID && (it.status == sh.hnet.comfychair.queue.JobStatus.PENDING ||
+            it.status == sh.hnet.comfychair.queue.JobStatus.EXECUTING)
+    }
     // Keep polling while the page still believes our job is executing, not only while a tracked
     // job exists: once the registry dropped the job the old loop stopped, and a stale "中止"
     // stayed on the button with nothing left to poll it away.
@@ -358,7 +363,9 @@ fun H3StudioContent(
     // 末帧衔接占掉最后一张图的位置，剩下的才是自己的参考图。连拍链在工作区里跑，
     // 主屏只在挂了尾帧时让出一格。
     val reservesTailSlot = draft.continuation.isNotBlank()
-    val refCapacity = H3_MAX_PICTURES - if (reservesTailSlot) 1 else 0
+    // refCapacity 是「参考图 + 尾帧」合起来的总格数；refCeiling 才是自己的参考图能放到第几张。
+    val refCapacity = if (reservesTailSlot) H3_MAX_PICTURES - 1 else H3_MAX_PICTURES
+    val refCeiling = if (reservesTailSlot) H3_MAX_PICTURES - 2 else H3_MAX_PICTURES
 
     val aspectOptions = remember(models.nodeDefinitionsRevision) {
         ConnectionManager.nodeTypeRegistry
@@ -478,7 +485,7 @@ fun H3StudioContent(
      */
     fun placeReferences(names: List<String>) {
         if (names.isEmpty()) return
-        val ceiling = minOf(refCapacity, H3Plan.refLimit(spec))
+        val ceiling = minOf(refCeiling, H3Plan.refLimit(spec))
         val refs = draft.refs.toMutableList()
         while (refs.size < ceiling) refs += ""
         var placed = 0
@@ -1062,7 +1069,7 @@ fun H3StudioContent(
      * 与提交校验用的是同一个上限 [ceiling]。
      */
     fun freeEnabledSlots(): Int {
-        val ceiling = minOf(refCapacity, H3Plan.refLimit(spec))
+        val ceiling = minOf(refCeiling, H3Plan.refLimit(spec))
         return (0 until ceiling).count { i ->
             draft.refs.getOrNull(i).isNullOrBlank() && i !in draft.disabledRefs
         }
@@ -1086,7 +1093,7 @@ fun H3StudioContent(
         // reached one picture earlier and the answer is "reserved", not "server did not say".
         // 闸门必须和提交校验同一个数：refLimit = min(服务器声明, 工作流实连槽数)。
         // 只看声明时，二采模板实连 6 槽却按 9 放行，加到第 7 张点了提交才报超出上限。
-        val ceiling = minOf(refCapacity, H3Plan.refLimit(spec))
+        val ceiling = minOf(refCeiling, H3Plan.refLimit(spec))
         if (used >= ceiling) {
             message = if (reservesTailSlot) context.getString(R.string.h3_refs_reserve_tail, ceiling)
             else context.getString(R.string.h3_refs_min_max, ceiling)
@@ -1106,15 +1113,8 @@ fun H3StudioContent(
             .filter { it.status == sh.hnet.comfychair.queue.JobStatus.PENDING }
             .map { it.promptId }
         if (pending.isEmpty()) {
-            if (queueState.totalQueueSize > 0) {
-                live.clearQueue { ok ->
-                    main.post {
-                        message = if (ok) context.getString(R.string.h3_msg_queue_cleared) else context.getString(R.string.h3_msg_queue_clear_failed)
-                    }
-                }
-            } else {
-                message = context.getString(R.string.h3_msg_queue_empty)
-            }
+            // 只清自己的等待任务：没有自己的就不动服务器队列，别人的任务不能被误清。
+            message = context.getString(R.string.h3_msg_queue_empty)
             return
         }
         live.deleteQueueItems(pending) { ok ->
@@ -1290,6 +1290,7 @@ fun H3StudioContent(
                 previewExtras.firstOrNull { it.input == input }
                     ?.let { draft.extras[it.key] ?: it.value.toString() }
                     ?.toDoubleOrNull()?.toInt() ?: fallback
+            val recordPrompt = prompt
             val patched = H3SamplingPreview.apply(
                 prompt,
                 enabled = previewWanted,
@@ -1347,7 +1348,7 @@ fun H3StudioContent(
                                 id,
                                 MetadataStore.ANY_FILE,
                                 GenerationMetadata(
-                                    positivePrompt = prompt,
+                                    positivePrompt = recordPrompt,
                                     seed = seed,
                                     steps = draft.steps.toIntOrNull(),
                                     unets = listOfNotNull(unet),
@@ -1508,7 +1509,7 @@ fun H3StudioContent(
                     title = stringResource(if (area == H3Plan.Area.R2V) R.string.h3_section_refs else R.string.h3_section_material),
                     subtitle = if (area == H3Plan.Area.R2V) {
                         // 与加图闸门、提交校验同一口径，避免标题写 9 而实际只能放 6。
-                        val maxCap = minOf(refCapacity, H3Plan.refLimit(spec))
+                        val maxCap = minOf(refCeiling, H3Plan.refLimit(spec))
                         (if (filledRefs.isEmpty()) stringResource(R.string.h3_refs_min_max, maxCap)
                         else stringResource(R.string.h3_refs_selected, filledRefs.size, maxCap) +
                             (if (draft.continuation.isNotBlank()) stringResource(R.string.h3_includes_last) else "")) +
@@ -3466,10 +3467,14 @@ internal object H3DraftDefaults {
 private class H3DraftStore(context: android.content.Context) {
     private val prefs = context.applicationContext.getSharedPreferences("h3_studio_draft", android.content.Context.MODE_PRIVATE)
 
+    /** 草稿按服务器分开存：草稿里的参考图是那台服务器上的文件名，换服务器不能沿用。 */
+    private fun draftKey(workflowId: String, area: H3Plan.Area): String =
+        "${sh.hnet.comfychair.connection.ConnectionManager.currentServerId.orEmpty()}|$workflowId|${area.name}"
+
     fun load(workflowId: String, area: H3Plan.Area, spec: H3Plan.Spec): H3Draft {
         val defaults = H3DraftDefaults.of(spec)
         val empty = defaults.copy(refs = List(spec.refIndices.size) { "" })
-        val raw = prefs.getString("$workflowId|${area.name}", null) ?: return empty
+        val raw = prefs.getString(draftKey(workflowId, area), null) ?: return empty
         val o = runCatching { JSONObject(raw) }.getOrNull() ?: return empty
         val refs = mutableListOf<String>()
         o.optJSONArray("refs")?.let { arr -> for (i in 0 until arr.length()) refs.add(arr.optString(i)) }
@@ -3562,12 +3567,12 @@ private class H3DraftStore(context: android.content.Context) {
     }
 
     fun save(workflowId: String, area: H3Plan.Area, draft: H3Draft) {
-        prefs.edit().putString("$workflowId|${area.name}", encode(draft)).apply()
+        prefs.edit().putString(draftKey(workflowId, area), encode(draft)).apply()
     }
 
     /** Synchronous durable save for continuation checkpoints; call from Dispatchers.IO. */
     fun saveDurable(workflowId: String, area: H3Plan.Area, draft: H3Draft): Boolean =
-        prefs.edit().putString("$workflowId|${area.name}", encode(draft)).commit()
+        prefs.edit().putString(draftKey(workflowId, area), encode(draft)).commit()
 }
 
 @Composable

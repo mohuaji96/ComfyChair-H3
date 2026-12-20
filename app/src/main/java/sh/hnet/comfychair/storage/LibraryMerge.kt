@@ -5,6 +5,7 @@ import sh.hnet.comfychair.model.TagConstraints
 import sh.hnet.comfychair.model.TagLibrary
 import sh.hnet.comfychair.model.TagSkipRule
 import sh.hnet.comfychair.model.TagSlot
+import sh.hnet.comfychair.model.OutfitPreset
 
 /**
  * Folds a shipped library update into the copy the user has been editing.
@@ -67,6 +68,7 @@ object LibraryMerge {
             singletons = foldList(base?.singletons, local.singletons, incoming.singletons),
             skipRules = foldList(base?.skipRules, local.skipRules, incoming.skipRules),
             mutex = foldPairs(base?.mutex, local.mutex, incoming.mutex),
+            outfits = foldOutfits(base?.outfits, local.outfits, incoming.outfits),
             constraints = TagConstraints(
                 handCap = right.handCap,
                 handCost = foldIntMap(old?.handCost, left.handCost, right.handCost),
@@ -160,6 +162,14 @@ object LibraryMerge {
             myExcluded.forEach { if (it !in oldExcluded && it !in excluded) excluded += it }
         }
         return incoming.copy(pool = pool, excluded = excluded)
+    }
+
+    /** 套装清单：导入文件里的在前，本机自己加的（导入文件里没有的）接在后面。 */
+    private fun foldOutfits(base: List<OutfitPreset>?, local: List<OutfitPreset>, incoming: List<OutfitPreset>): List<OutfitPreset> {
+        val out = incoming.toMutableList()
+        val names = incoming.map { it.name }.toMutableSet()
+        local.forEach { if (it.name !in names) { out += it; names += it.name } }
+        return out
     }
 
     /** New entries win; anything the user added on top stays; anything he deleted stays deleted. */

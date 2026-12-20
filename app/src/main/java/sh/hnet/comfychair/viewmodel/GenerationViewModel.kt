@@ -144,6 +144,7 @@ class GenerationViewModel : ViewModel() {
         private const val PREF_OWNER_ID = "ownerId"
         private const val PREF_CONTENT_TYPE = "contentType"
         private const val PREF_STARTED_AT = "startedAt"
+    private const val PREF_SERVER = "serverUrl"
         private const val COMPLETION_POLLING_INTERVAL_MS = 3000L
     }
 
@@ -264,7 +265,9 @@ class GenerationViewModel : ViewModel() {
                 }
             }
             is WebSocketMessage.Progress -> {
-                if (currentState.isGenerating) {
+                if (currentState.isGenerating &&
+                    (message.promptId == null || message.promptId == currentState.promptId)
+                ) {
                     _generationState.value = currentState.copy(
                         progress = message.value,
                         maxProgress = message.max,
@@ -274,9 +277,11 @@ class GenerationViewModel : ViewModel() {
                 }
             }
             is WebSocketMessage.PreviewImage -> {
-                // Only process previews if we're generating and live preview is enabled
+                // Only process previews if we're generating and live preview is enabled;
+                // 只在当前执行的确实是自己的任务时才收，共用服务器上别把别人的预览画进来。
                 val context = applicationContext
-                if (currentState.isGenerating && context != null && AppSettings.isLivePreviewEnabled(context)) {
+                val runningOurs = JobRegistry.queueState.value.executingPromptId == currentState.promptId
+                if (currentState.isGenerating && runningOurs && context != null && AppSettings.isLivePreviewEnabled(context)) {
                     _livePreview.value = message.bitmap
                     dispatchEvent(GenerationEvent.PreviewImage(message.bitmap))
                 }
@@ -612,6 +617,7 @@ class GenerationViewModel : ViewModel() {
 
     // Content type for current generation (used in submitWorkflow)
     private var generationContentType: ContentType = ContentType.IMAGE
+    private var generationServerUrl: String? = null
 
     /**
      * Start generation with the given workflow JSON
@@ -651,6 +657,8 @@ class GenerationViewModel : ViewModel() {
             if (connected && comfyUIClient === initialClient && ConnectionManager.clientOrNull === initialClient) {
                 submitWorkflow(workflowJson, front, ownerId, contentType, requestId, onResult)
             } else {
+                // 没提交成功就别留着「下一个冒出来的任务是我的」这个标记，否则共用服务器上会认领别人的任务。
+                if (generationOwnerId == ownerId) generationOwnerId = null
                 // Connection failed - dialog already shown by ensureConnection
                 // Don't show Toast (no error message) to avoid duplicate notifications
                 onResult(false, null, null)
@@ -704,6 +712,7 @@ class GenerationViewModel : ViewModel() {
         val mainHandler = Handler(Looper.getMainLooper())
         client.submitPrompt(workflowJson, front, requestId) { success, promptId, errorMessage, failureType, skippedOutputs ->
             if (client !== comfyUIClient || client !== ConnectionManager.clientOrNull) {
+                if (generationOwnerId == submittedOwnerId) generationOwnerId = null
                 mainHandler.post { onResult(false, null, "Server changed; check the original server queue before retrying.") }
                 return@submitPrompt
             }
@@ -749,6 +758,7 @@ class GenerationViewModel : ViewModel() {
                 val stillTracked = JobRegistry.findOwner(promptId) != null
                 val shouldSetState = stillTracked && (isThisJobExecuting || !queueState.isExecuting)
 
+                generationServerUrl = client.getBaseUrl()
                 if (shouldSetState) {
                     _generationState.value = GenerationState(
                         isGenerating = true,
@@ -765,6 +775,7 @@ class GenerationViewModel : ViewModel() {
                 }
                 mainHandler.post { onResult(true, promptId, null) }
             } else {
+                if (generationOwnerId == submittedOwnerId) generationOwnerId = null
                 DebugLogger.e(TAG, "Workflow submission failed: $failureType")
                 // For authentication errors, show the connection alert dialog instead of Toast
                 if (failureType == ConnectionFailure.AUTHENTICATION) {
@@ -949,6 +960,7 @@ class GenerationViewModel : ViewModel() {
         _generationState.value = GenerationState()
         _livePreview.value = null
         generationOwnerId = null
+        generationServerUrl = null
         // Clear persisted state to prevent stale "generating" state on app restart
         applicationContext?.let { saveGenerationState(it) }
     }
@@ -1008,6 +1020,7 @@ class GenerationViewModel : ViewModel() {
             putString(PREF_OWNER_ID, state.ownerId)
             putString(PREF_CONTENT_TYPE, state.contentType.name)
             putLong(PREF_STARTED_AT, state.startedAt)
+            putString(PREF_SERVER, generationServerUrl.orEmpty())
             apply()
         }
     }
@@ -1026,6 +1039,12 @@ class GenerationViewModel : ViewModel() {
         }
 
         val client = comfyUIClient ?: run {
+            onResult(false, null)
+            return
+        }
+        // 续查只认提交时那台服务器：换服务器后拿旧编号去新服务器查，撞号就会把别人的结果当成自己的。
+        if (!generationServerUrl.isNullOrEmpty() && generationServerUrl != client.getBaseUrl()) {
+            resetGenerationState()
             onResult(false, null)
             return
         }
@@ -1130,6 +1149,7 @@ class GenerationViewModel : ViewModel() {
         val startedAt = prefs.getLong(PREF_STARTED_AT, 0L)
 
         if (isGenerating && promptId != null) {
+            generationServerUrl = prefs.getString(PREF_SERVER, null)
             generationOwnerId = ownerId
             generationContentType = contentType
             _generationState.value = GenerationState(

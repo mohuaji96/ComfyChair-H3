@@ -126,9 +126,17 @@ fun H3WorkspaceScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     // Recovery: jobs persisted before a restart or a dropped socket are re-queried by prompt id.
+    // 冷启动时连接可能还没建好：等到有连接再查，不因一次没连上就永远跳过。
     LaunchedEffect(Unit) {
-        val live = sh.hnet.comfychair.connection.ConnectionManager.clientOrNull ?: return@LaunchedEffect
+        var live: sh.hnet.comfychair.ComfyUIClient? = null
+        while (live == null) {
+            live = sh.hnet.comfychair.connection.ConnectionManager.clientOrNull
+            if (live == null) kotlinx.coroutines.delay(1500)
+        }
+        val endpoint = live.getBaseUrl().orEmpty()
         pendingStore.pending().forEach { job ->
+            // 任务只在它提交时那台服务器上找：换了服务器就不拿旧编号去新服务器查。
+            if (job.serverId.isNotEmpty() && job.serverId != endpoint) return@forEach
             live.fetchHistory(job.promptId) { json ->
                 if (json != null) {
                     val snap = sh.hnet.comfychair.workflow.JobRecovery.parse(json.toString(), job.promptId)

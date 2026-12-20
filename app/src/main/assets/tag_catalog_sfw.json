@@ -1,5 +1,5 @@
 {
-  "version": "0.9.8.8382.678",
+  "version": "0.9.8.8382.679",
   "schemaVersion": 1,
   "categories": [
     {
@@ -2321,7 +2321,7 @@
   "meta": {
     "name": "SFW 词库",
     "note": "只抽日常题材。性感保留，露骨不在其中。",
-    "version": "0.9.8.8382.678",
+    "version": "0.9.8.8382.679",
     "profile": "sfw",
     "rating": "general",
     "sectionMode": true,

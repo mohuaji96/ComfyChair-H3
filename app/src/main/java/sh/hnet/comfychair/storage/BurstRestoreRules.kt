@@ -61,6 +61,22 @@ internal object BurstRestoreRules {
      * 换一台手机之后，另一台在跑的任务在本地没有任何东西可以接着跑；留着「进行中」会让后台
      * 监视永远不退出，所以统一记成「不清楚」，交给界面等用户决定。
      */
+    /** 把任务和它里面素材记录上的服务器编号换成本机的编号。 */
+    fun remapServers(snapshot: BurstTaskSnapshot, mapping: Map<String, String>): BurstTaskSnapshot {
+        if (mapping.isEmpty()) return snapshot
+        fun remapNames(names: Map<String, String>): Map<String, String> =
+            names.mapKeys { (k, _) -> mapping[k] ?: k }
+        return snapshot.copy(
+            serverId = mapping[snapshot.serverId] ?: snapshot.serverId,
+            snapshot = snapshot.snapshot?.let { p ->
+                p.copy(
+                    assets = p.assets.map { it.copy(serverFileNames = remapNames(it.serverFileNames)) },
+                    audios = p.audios.map { it.copy(serverFileNames = remapNames(it.serverFileNames)) }
+                )
+            }
+        )
+    }
+
     fun normalizeImportedTask(snapshot: BurstTaskSnapshot): BurstTaskSnapshot =
         if (snapshot.status in BurstTaskSnapshot.LIVE_STATUSES) {
             snapshot.copy(status = "unknown", lastSyncAt = 0L, spot = null, errorCode = null)

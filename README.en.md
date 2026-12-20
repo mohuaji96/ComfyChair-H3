@@ -350,7 +350,7 @@ With the plugin installed, the relay switch in the H3 workspace becomes usable. 
 
 | | |
 | :--- | :--- |
-| Version | 0.9.8.8382.678-h3 (version code 557) |
+| Version | 0.9.8.8382.679-h3 (version code 558) |
 | Platform | Android 13 (API 33) and newer |
 | Package | `com.comfychair.h3` |
 | Base | [ComfyChair](https://github.com/legal-hkr/comfychair) (GPL-3.0) |

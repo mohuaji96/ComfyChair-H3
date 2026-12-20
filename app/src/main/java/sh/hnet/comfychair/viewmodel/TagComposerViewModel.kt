@@ -315,7 +315,10 @@ class TagComposerViewModel(application: Application) : AndroidViewModel(applicat
         val eng = engine()
         val skipBefore = eng.skipped(mutable)
         OUTFIT_CATEGORIES.forEach { categoryId ->
-            library.value.category(categoryId)?.slots?.forEach { slot ->
+            val category = library.value.category(categoryId)
+            val grp = category?.group
+            if (grp != null && grp in lockedGroups) return@forEach
+            category?.slots?.forEach { slot ->
                 val key = "$categoryId.${slot.id}"
                 val current = mutable[key] ?: TagPick()
                 if (current.locked || current.ignored) return@forEach
@@ -323,6 +326,8 @@ class TagComposerViewModel(application: Application) : AndroidViewModel(applicat
             }
         }
         preset.items.forEach { (key, word) ->
+            val itemGroup = library.value.category(key.substringBefore('.'))?.group
+            if (itemGroup != null && itemGroup in lockedGroups) return@forEach
             val current = mutable[key] ?: TagPick()
             if (current.locked || current.ignored) return@forEach
             mutable[key] = current.copy(value = word)
@@ -333,7 +338,7 @@ class TagComposerViewModel(application: Application) : AndroidViewModel(applicat
         hint(app.getString(R.string.tc_outfit_applied, preset.name))
     }
 
-    /** 锁住/解锁一整段。只拦全局随机，段内单格重抽不受影响。 */
+    /** 锁住/解锁一整段。全局随机、套装（整套换上/随机一套）都不改这一段；段内单格重抽仍不受影响。 */
     fun toggleSectionLock(group: String) {
         lockedGroups = if (group in lockedGroups) lockedGroups - group else lockedGroups + group
         stateStore.saveLockedGroups(mode, lockedGroups)

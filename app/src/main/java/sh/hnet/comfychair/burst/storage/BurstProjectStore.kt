@@ -38,6 +38,9 @@ class BurstProjectStore(private val rootDir: File) {
      */
     fun problems(): List<String> = synchronized(lock) { unreadable }
 
+    /** 丢掉内存里的项目列表缓存；别处（例如项目中心自己那份存储）改过盘之后调用。 */
+    fun invalidateSummaries() = synchronized(lock) { cachedSummaries = null }
+
     fun listSummaries(): List<BurstProjectSummary> = synchronized(lock) {
         cachedSummaries?.let { return it.toList() }
         val problems = mutableListOf<String>()
@@ -179,6 +182,15 @@ class BurstProjectStore(private val rootDir: File) {
         list.sortByDescending { it.updatedAt }
         cachedSummaries = list
         writeIndex(list)
+    }
+
+    /** 这个文件是否还被别的项目或音频引用；换图后据此决定能不能删旧文件。 */
+    fun isFileUsedByOtherProject(path: String, exceptProjectId: String): Boolean = synchronized(lock) {
+        val files = projectsDir.listFiles { f -> f.extension == "json" && f.name != "$exceptProjectId.json" } ?: return@synchronized false
+        files.any { f ->
+            val p = runCatching { BurstProjectJson.parseProject(f.readText(Charsets.UTF_8)) }.getOrNull()
+            p != null && (p.assets.any { it.localUri == path } || p.audios.any { it.localUri == path })
+        }
     }
 
     fun deleteProject(id: String): Boolean = synchronized(lock) {
