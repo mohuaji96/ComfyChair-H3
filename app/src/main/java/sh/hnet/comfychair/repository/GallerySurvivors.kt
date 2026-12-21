@@ -58,7 +58,9 @@ object GallerySurvivors {
             type = "output",
             isVideo = ext in VIDEO_EXTS,
             localOnly = true,
-            cachedCopy = true
+            cachedCopy = true,
+            // The cache file name has no room for the server subfolder; record that "" is a guess.
+            subfolderUnknown = true
         )
     }
 }

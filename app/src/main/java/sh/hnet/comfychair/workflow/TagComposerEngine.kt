@@ -968,9 +968,21 @@ class TagComposerEngine(
     private val tiers: List<List<String>> get() = library.promptTiers.ifEmpty { PROMPT_TIERS }
 
     fun compose(picks: Map<String, TagPick>): String {
-        val byCategory = collectPhrases(picks)
-        return if (library.sectionMode) sectionedPrompt(byCategory, picks) else legacyPrompt(byCategory)
+        // 被眼睛关掉（excluded）的词一律当没选：不只分类表这道，人物句等直接读 picks 的地方
+        // 也不能再把它写进正文。与 StoryGenerator.compose 的语义保持一致。
+        val effective = withoutExcluded(picks)
+        val byCategory = collectPhrases(effective)
+        return if (library.sectionMode) sectionedPrompt(byCategory, effective) else legacyPrompt(byCategory)
     }
+
+    private fun withoutExcluded(picks: Map<String, TagPick>): Map<String, TagPick> =
+        picks.mapValues { (key, pick) ->
+            if (pick.value.isEmpty()) return@mapValues pick
+            val parts = key.split('.')
+            if (parts.size != 2) return@mapValues pick
+            val slot = library.slot(parts[0], parts[1]) ?: return@mapValues pick
+            if (pick.value in slot.excluded) pick.copy(value = "") else pick
+        }
 
     /**
      * One sentence for whoever is in frame: 妆容，年龄的国籍气质女名词.
@@ -1884,6 +1896,9 @@ class TagComposerEngine(
             val slotKey = key(category.id, slot.id)
             val pick = picks[slotKey] ?: return@forEach
             if (pick.value.isEmpty() || pick.ignored) return@forEach
+            // 被眼睛关掉（excluded）的词即使还留在 pick 里也不能进正文：列表里已经灰了，
+            // 提示词却照念，是最直白的「界面和结果对不上」。
+            if (pick.value in slot.excluded) return@forEach
             // 「分类.格」规则也要在出句时认一次：穿上衣以后，已经抽中的乳房形态与乳头
             // 不能还挂在句子里。锁住的不算——锁住就是玩家明确要的那一格。
             if (!pick.locked && slotGated(slotKey, picks)) return@forEach

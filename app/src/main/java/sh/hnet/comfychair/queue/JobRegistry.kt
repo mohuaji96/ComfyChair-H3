@@ -44,7 +44,9 @@ data class JobFailure(
     val ownerId: String?,
     val nodeId: String?,
     val nodeType: String?,
-    val message: String
+    val message: String,
+    /** The server's exception class (e.g. a node's Python error type), when it gave one. */
+    val exceptionType: String? = null
 )
 
 /**
@@ -362,25 +364,28 @@ object JobRegistry {
 
         if (job != null) {
             DebugLogger.w(TAG, "Job failed: ${Obfuscator.promptId(promptId)} (owner: ${job.ownerId})")
+        }
 
-            // Remove the failed job and all per-job transient metadata.
-            val newJobs = currentState.ownJobs - promptId
-            descriptions.remove(promptId)
-            startTimes.remove(promptId)
-            startTimesMillis.remove(promptId)
-            missedSnapshots.remove(promptId)
+        // Clear executing state whenever this was the executing job, even if ownJobs no longer holds it: a late
+        // execution_error can arrive after the job was dropped by a queue poll, and executingPromptId must not stay
+        // stuck on an id that will never complete.
+        val isCurrentlyExecuting = currentState.executingPromptId == promptId
+        val newJobs = if (job != null) currentState.ownJobs - promptId else currentState.ownJobs
 
-            // Clear executing state if this was the executing job
-            val isCurrentlyExecuting = currentState.executingPromptId == promptId
+        // Keep a failure notice for our own jobs only: a tracked job, or a failure that names our owner (a late event
+        // for a job whose tracking was already pruned). Another client's failure must not surface as our last failure.
+        val failureIsOurs = failure != null && (job != null || failure.ownerId != null)
 
-            _queueState.value = currentState.copy(
-                executingPromptId = if (isCurrentlyExecuting) null else currentState.executingPromptId,
-                executingOwnerId = if (isCurrentlyExecuting) null else currentState.executingOwnerId,
-                executingContentType = if (isCurrentlyExecuting) null else currentState.executingContentType,
-                ownJobs = newJobs,
-                ownQueuePosition = null,
-                lastFailure = failure ?: currentState.lastFailure
-            )
+        val newState = currentState.copy(
+            executingPromptId = if (isCurrentlyExecuting) null else currentState.executingPromptId,
+            executingOwnerId = if (isCurrentlyExecuting) null else currentState.executingOwnerId,
+            executingContentType = if (isCurrentlyExecuting) null else currentState.executingContentType,
+            ownJobs = newJobs,
+            ownQueuePosition = if (job != null || isCurrentlyExecuting) null else currentState.ownQueuePosition,
+            lastFailure = if (failureIsOurs) failure else currentState.lastFailure
+        )
+        if (newState != currentState) {
+            _queueState.value = newState
         }
     }
 
@@ -445,6 +450,7 @@ object JobRegistry {
      * Bring the tracked jobs in line with the server queue: its size, the job running, and our jobs that left it
      * (completed, removed) dropped, unless they're done and awaiting cleanup.
      */
+    @Synchronized
     fun updateFromServerQueue(snapshot: QueueSnapshot) {
         val currentState = _queueState.value
         var newState = currentState
@@ -558,6 +564,7 @@ object JobRegistry {
      *
      * @param context Application context
      */
+    @Synchronized
     fun restoreState(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val jobsJson = prefs.getString(PREF_JOBS_JSON, null) ?: return

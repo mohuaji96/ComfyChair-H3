@@ -201,7 +201,15 @@ fun H3StudioContent(
     val presetStore = remember { H3PresetStore(context) }
     var presetName by remember { mutableStateOf("") }
     var presets by remember { mutableStateOf(presetStore.list()) }
-    var draft by remember(workflowId, area) { mutableStateOf(draftStore.load(workflowId, area, spec)) }
+    // 草稿按服务器分开存，读草稿的 remember 也必须跟着当前服务器走：不订阅连接状态
+    // 的话，切服务器后这里不会重算，旧服务器的草稿会被原样写进新服务器的存档。
+    val connectionState by ConnectionManager.connectionState.collectAsState()
+    val serverId = when (val state = connectionState) {
+        is sh.hnet.comfychair.connection.ConnectionState.Connected -> state.serverId
+        is sh.hnet.comfychair.connection.ConnectionState.OfflineConnected -> state.serverId
+        else -> null
+    }
+    var draft by remember(workflowId, area, serverId) { mutableStateOf(draftStore.load(workflowId, area, spec)) }
     // Also re-check when returning to the H3 tab (`isVisible == true`): while H3 is kept alive in
     // the background for a running job or 连拍, `workflowId` and `area` do not change on tab return,
     // so a frame sent from Gallery -> 用作素材 would otherwise sit unconsumed in `h3_pending`.

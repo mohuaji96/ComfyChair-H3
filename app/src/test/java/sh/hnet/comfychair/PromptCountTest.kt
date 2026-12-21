@@ -10,6 +10,8 @@ class PromptCountTest {
         assertEquals(4, countPromptWords("photo-realistic don't film_grain 16"))
         assertEquals(3, countPromptWords("123你好"))
         assertEquals(3, countPromptWords("cafe\u0301，光\uD840\uDC00"))
+        assertEquals(3, countPromptWords("1.5 0.8 v2.0"))
+        assertEquals(2, countPromptWords("1.5. 2."))
     }
 
     @Test fun blankAndSymbols() {

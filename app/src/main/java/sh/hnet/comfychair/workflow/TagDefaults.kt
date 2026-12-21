@@ -12,6 +12,13 @@ import sh.hnet.comfychair.model.TagLibrary
  */
 object TagDefaults {
 
+    /**
+     * 这一档的默认项是否要用新词库的版本重下一次。首次切进某一档（还没记过版本）或
+     * 词库升版都为 true；记过同一版就不再覆盖用户当前的选择。
+     */
+    fun needsReseed(library: TagLibrary, appliedVersion: String): Boolean =
+        library.version.isNotBlank() && appliedVersion != library.version
+
     fun ignored(
         library: TagLibrary,
         existing: Map<String, TagPick>

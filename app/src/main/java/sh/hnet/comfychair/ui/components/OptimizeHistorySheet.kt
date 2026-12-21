@@ -202,16 +202,19 @@ private fun HistoryRow(
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PromptCount(record.input)
-            Text(
-                text = " → ",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            PromptCount(record.output)
+            val inWords = promptWordCount(record.input)
+            val outWords = promptWordCount(record.output)
+            if (inWords > 0 || outWords > 0) {
+                Text(
+                    text = stringResource(R.string.opt_chars, inWords) + " → " + stringResource(R.string.opt_chars, outWords),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
             if (record.note.isNotBlank()) {
                 Text(
-                    text = " · ${record.note}",
+                    text = if (inWords > 0 || outWords > 0) " · ${record.note}" else record.note,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,

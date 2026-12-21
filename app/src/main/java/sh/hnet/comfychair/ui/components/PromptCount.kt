@@ -25,8 +25,13 @@ internal fun countPromptWords(text: String): Int {
                 if (!inWord) words++
                 inWord = true
             }
-            inWord && (c == '-'.code || c == '_'.code || c == '\''.code || c == 0x2019 || c == 0x2010 || c == 0x2011) -> {
-                inWord = index < text.length && Character.isLetterOrDigit(text.codePointAt(index))
+            inWord && (c == '-'.code || c == '_'.code || c == '\''.code || c == '.'.code || c == 0x2019 || c == 0x2010 || c == 0x2011) -> {
+                val nextOk = index < text.length && if (c == '.'.code) {
+                    text.codePointAt(index) in '0'.code..'9'.code
+                } else {
+                    Character.isLetterOrDigit(text.codePointAt(index))
+                }
+                inWord = nextOk
             }
             Character.getType(c) != Character.NON_SPACING_MARK.toInt() -> inWord = false
         }

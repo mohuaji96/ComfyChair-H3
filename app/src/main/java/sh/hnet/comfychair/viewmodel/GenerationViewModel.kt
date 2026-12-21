@@ -25,6 +25,7 @@ import sh.hnet.comfychair.connection.ConnectionFailure
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.connection.WebSocketMessage
 import sh.hnet.comfychair.connection.WebSocketState
+import sh.hnet.comfychair.queue.JobFailure
 import sh.hnet.comfychair.queue.JobRegistry
 import sh.hnet.comfychair.queue.JobStatus
 import sh.hnet.comfychair.queue.QueueSnapshot
@@ -35,6 +36,7 @@ import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.util.GenerationOutputs
 import sh.hnet.comfychair.util.Obfuscator
 import sh.hnet.comfychair.util.VideoUtils
+import sh.hnet.comfychair.workflow.SubmitPreflight
 
 /**
  * Generation state data class
@@ -121,6 +123,13 @@ class GenerationViewModel : ViewModel() {
     private var activeEventHandler: ((GenerationEvent) -> Unit)? = null
     private var activeEventHandlerOwnerId: String? = null  // Track who registered the handler
     private var generationOwnerId: String? = null
+
+    /**
+     * The one submission that was sent but has not answered with a prompt_id yet. Only while such a request is in
+     * flight may an execution_start with an unknown id be claimed as ours, and only once: a shared server runs other
+     * clients' jobs too, and a stale owner must never swallow their execution_start.
+     */
+    private val pendingSubmission = PendingSubmissionClaim()
 
     // Per-owner buffered events (keyed by ownerId)
     // This prevents events from one owner overwriting another's when jobs overlap
@@ -294,6 +303,16 @@ class GenerationViewModel : ViewModel() {
                 when {
                     // The running job, or another of ours waiting in the queue
                     isCurrent || message.isOwn -> {
+                        val promptId = message.promptId?.takeIf { it.isNotEmpty() }
+                        if (promptId != null) {
+                            // ConnectionManager normally recorded the failure with the registry's owner before this
+                            // event arrived; add it here only when it couldn't (the job was pruned before the error)
+                            val known = JobRegistry.queueState.value.lastFailure
+                            val ownerId = currentState.ownerId ?: JobRegistry.findOwner(promptId)
+                            if (known == null || known.promptId != promptId || (known.ownerId == null && ownerId != null)) {
+                                JobRegistry.markFailed(promptId, jobFailureOf(message, promptId, ownerId))
+                            }
+                        }
                         applicationContext?.let { reportExecutionError(it, message) }
                         if (isCurrent) resetGenerationState()
                     }
@@ -310,18 +329,19 @@ class GenerationViewModel : ViewModel() {
                     var owner = JobRegistry.findOwner(promptId)
                     var contentType = JobRegistry.findContentType(promptId)
 
-                    // Fallback: If not found in JobRegistry but we have a pending submission,
-                    // use the pending owner/contentType (execution_start arrived before registerJob completed)
-                    if (owner == null && generationOwnerId != null) {
-                        val pendingOwner = generationOwnerId!!
-                        val pendingContentType = generationContentType
-                        owner = pendingOwner
-                        contentType = pendingContentType
-                        DebugLogger.w(TAG, "ExecutionStart arrived before registerJob, using pending owner: $pendingOwner")
+                    // Fallback: execution_start can beat /prompt's answer. Claim it only while a submission that has
+                    // been sent is still waiting for its prompt_id, and consume the claim at once so one in-flight
+                    // request can never claim a later job (e.g. another client's on a shared server).
+                    if (owner == null) {
+                        pendingSubmission.claim()?.let { (pendingOwner, pendingContentType) ->
+                            owner = pendingOwner
+                            contentType = pendingContentType
+                            DebugLogger.w(TAG, "ExecutionStart arrived before registerJob, using in-flight submission owner: $pendingOwner")
 
-                        // Register the job now since we know the promptId
-                        JobRegistry.registerJob(promptId, pendingOwner, pendingContentType)
-                        applicationContext?.let { ctx -> JobRegistry.saveState(ctx) }
+                            // Register the job now since we know the promptId
+                            JobRegistry.registerJob(promptId, pendingOwner, pendingContentType)
+                            applicationContext?.let { ctx -> JobRegistry.saveState(ctx) }
+                        }
                     }
 
                     if (owner != null && contentType != null) {
@@ -647,6 +667,16 @@ class GenerationViewModel : ViewModel() {
             return
         }
 
+        // Never send a raw template variable to the server. This covers every screen using startGeneration
+        // (TTI/TTV/ITI/ITV; H3 also ran the full preflight with the server's COMBO options before this).
+        val unresolved = SubmitPreflight.checkResolved(workflowJson)
+        if (unresolved.isNotEmpty()) {
+            val message = unresolved.joinToString("; ") { it.format(context) }
+            DebugLogger.w(TAG, "Submission refused before sending: unresolved template value(s) in workflow")
+            onResult(false, null, message)
+            return
+        }
+
         // Store the owner and content type before starting generation
         generationOwnerId = ownerId
         generationContentType = contentType
@@ -659,6 +689,7 @@ class GenerationViewModel : ViewModel() {
             } else {
                 // 没提交成功就别留着「下一个冒出来的任务是我的」这个标记，否则共用服务器上会认领别人的任务。
                 if (generationOwnerId == ownerId) generationOwnerId = null
+                pendingSubmission.clear(ownerId)
                 // Connection failed - dialog already shown by ensureConnection
                 // Don't show Toast (no error message) to avoid duplicate notifications
                 onResult(false, null, null)
@@ -678,6 +709,17 @@ class GenerationViewModel : ViewModel() {
 
     private fun claimError(promptId: String): WebSocketMessage.ExecutionError? =
         synchronized(unclaimedErrors) { unclaimedErrors.remove(promptId) }
+
+    /** The registry's record of a failed run, carrying every detail the server gave about it. */
+    private fun jobFailureOf(error: WebSocketMessage.ExecutionError, promptId: String, ownerId: String?): JobFailure =
+        JobFailure(
+            promptId = promptId,
+            ownerId = ownerId,
+            nodeId = error.nodeId,
+            nodeType = error.nodeType,
+            message = error.message,
+            exceptionType = error.exceptionType
+        )
 
     /** The failed job's error, with the node and the server's message and traceback behind Show. */
     private fun reportExecutionError(context: Context, error: WebSocketMessage.ExecutionError) {
@@ -710,8 +752,12 @@ class GenerationViewModel : ViewModel() {
         DebugLogger.d(TAG, "Submitting workflow to server")
         ConnectionManager.ensureWebSocket()
         val mainHandler = Handler(Looper.getMainLooper())
+        // From this moment until the answer (or a successful claim of its execution_start) this is the only
+        // submission allowed to claim an unknown task id as ours
+        pendingSubmission.begin(submittedOwnerId, submittedContentType)
         client.submitPrompt(workflowJson, front, requestId) { success, promptId, errorMessage, failureType, skippedOutputs ->
             if (client !== comfyUIClient || client !== ConnectionManager.clientOrNull) {
+                pendingSubmission.clear(submittedOwnerId)
                 if (generationOwnerId == submittedOwnerId) generationOwnerId = null
                 mainHandler.post { onResult(false, null, "Server changed; check the original server queue before retrying.") }
                 return@submitPrompt
@@ -738,10 +784,12 @@ class GenerationViewModel : ViewModel() {
                     // Save JobRegistry state for persistence
                     applicationContext?.let { ctx -> JobRegistry.saveState(ctx) }
                 }
+                // The prompt_id is here: no fallback claim is needed (or allowed) from here on
+                pendingSubmission.clear(submittedOwnerId)
 
                 // It failed already, before this answer came: report it, and there's nothing to wait for
                 claimError(promptId)?.let { error ->
-                    JobRegistry.markFailed(promptId)
+                    JobRegistry.markFailed(promptId, jobFailureOf(error, promptId, submittedOwnerId))
                     applicationContext?.let { ctx -> reportExecutionError(ctx, error) }
                     mainHandler.post { onResult(true, promptId, null) }
                     return@submitPrompt
@@ -775,6 +823,7 @@ class GenerationViewModel : ViewModel() {
                 }
                 mainHandler.post { onResult(true, promptId, null) }
             } else {
+                pendingSubmission.clear(submittedOwnerId)
                 if (generationOwnerId == submittedOwnerId) generationOwnerId = null
                 DebugLogger.e(TAG, "Workflow submission failed: $failureType")
                 // For authentication errors, show the connection alert dialog instead of Toast
@@ -960,6 +1009,7 @@ class GenerationViewModel : ViewModel() {
         _generationState.value = GenerationState()
         _livePreview.value = null
         generationOwnerId = null
+        pendingSubmission.clear()
         generationServerUrl = null
         // Clear persisted state to prevent stale "generating" state on app restart
         applicationContext?.let { saveGenerationState(it) }
@@ -1151,6 +1201,8 @@ class GenerationViewModel : ViewModel() {
         if (isGenerating && promptId != null) {
             generationServerUrl = prefs.getString(PREF_SERVER, null)
             generationOwnerId = ownerId
+            // A restored job already has its prompt_id: there is no submission in flight that may claim a new id
+            pendingSubmission.clear()
             generationContentType = contentType
             _generationState.value = GenerationState(
                 isGenerating = true,
@@ -1183,4 +1235,41 @@ class GenerationViewModel : ViewModel() {
         // WebSocket is managed by ConnectionManager, don't close it here
         // as other ViewModels may still need it
     }
+}
+
+/**
+ * Tracks the one submission that was sent to the server but has not answered with a `prompt_id` yet.
+ *
+ * `execution_start` may arrive before `/prompt`'s answer; only while such a request is in flight may a job id the
+ * registry doesn't know be claimed for that owner. [claim] consumes the marker, so one submission can claim at most
+ * one execution_start, and the answer clears it either way: on a shared server a later, other client's job must never
+ * be adopted as ours. Thread-safe: [begin]/[clear] run on the HTTP callback thread, [claim] on the event collector.
+ */
+class PendingSubmissionClaim {
+    private var ownerId: String? = null
+    private var contentType: ContentType = ContentType.IMAGE
+
+    @Synchronized
+    fun begin(ownerId: String, contentType: ContentType) {
+        this.ownerId = ownerId
+        this.contentType = contentType
+    }
+
+    /** The one claim an in-flight submission allows as (ownerId, contentType); null when there is none left. */
+    @Synchronized
+    fun claim(): Pair<String, ContentType>? {
+        val owner = ownerId ?: return null
+        val type = contentType
+        ownerId = null
+        return owner to type
+    }
+
+    /** The submission answered (or failed): clear the marker; with [ownerId] only when it is still that submission's. */
+    @Synchronized
+    fun clear(ownerId: String? = null) {
+        if (ownerId == null || this.ownerId == ownerId) this.ownerId = null
+    }
+
+    @Synchronized
+    fun isInFlight(): Boolean = ownerId != null
 }

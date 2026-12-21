@@ -476,14 +476,18 @@ fun GalleryScreen(
                 title = { Text(stringResource(R.string.gal_cache_clear_title)) },
                 text = {
                     val total = uiState.items.size
-                    val favoritesCount = LocalCachePolicy.favorites(context).size
+                    // Only favourites still in the list count: stale keys must not make this negative.
+                    val favoritesCount = LocalCachePolicy.favoriteCount(
+                        uiState.items.map { it.toCacheKey().keyString },
+                        LocalCachePolicy.favorites(context)
+                    )
                     val megabytes = cacheUsedBytes / (1024.0 * 1024.0)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.gal_cache_clear_body))
                         Text(
                             stringResource(
                                 R.string.gal_cache_clear_detail,
-                                total - favoritesCount,
+                                LocalCachePolicy.removableCount(total, favoritesCount),
                                 "%.0f".format(megabytes),
                                 favoritesCount
                             ),
@@ -501,8 +505,11 @@ fun GalleryScreen(
                     Button(
                         onClick = {
                             showClearConfirm = false
-                            val removed = (uiState.items.size - LocalCachePolicy.favorites(context).size)
-                                .coerceAtLeast(0)
+                            val favoritesCount = LocalCachePolicy.favoriteCount(
+                                uiState.items.map { it.toCacheKey().keyString },
+                                LocalCachePolicy.favorites(context)
+                            )
+                            val removed = LocalCachePolicy.removableCount(uiState.items.size, favoritesCount)
                             val before = cacheUsedBytes
                             cacheScope.launch {
                                 val kept = withContext(Dispatchers.IO) {
@@ -949,7 +956,8 @@ private fun GalleryItemCard(
         isLoading = isLoading,
         hasLocalPath = item.localPath != null,
         connected = ConnectionManager.clientOrNull != null,
-        offlineMode = isOfflineMode
+        offlineMode = isOfflineMode,
+        subfolderUnknown = item.subfolderUnknown
     )
 
     Card(
@@ -1100,7 +1108,7 @@ private fun GalleryItemCard(
             }
 
             // Cached-only: the server forgot this one, the phone still has it.
-            if (item.localOnly && item.cachedCopy) Surface(
+            if (item.localOnly && item.cachedCopy && !missing) Surface(
                 modifier = Modifier.align(Alignment.BottomStart).padding(6.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
                 shape = RoundedCornerShape(6.dp)

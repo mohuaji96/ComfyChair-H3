@@ -49,6 +49,7 @@ object GalleryMetadataCache {
                     put("width", item.width)
                     put("height", item.height)
                     put("durationMs", item.durationMs)
+                    put("subfolderUnknown", item.subfolderUnknown)
                 }
                 jsonArray.put(jsonItem)
             }
@@ -95,7 +96,8 @@ object GalleryMetadataCache {
                     sizeBytes = jsonItem.optLong("sizeBytes", 0L),
                     width = jsonItem.optInt("width", 0),
                     height = jsonItem.optInt("height", 0),
-                    durationMs = jsonItem.optLong("durationMs", 0L)
+                    durationMs = jsonItem.optLong("durationMs", 0L),
+                    subfolderUnknown = jsonItem.optBoolean("subfolderUnknown", false)
                 ))
             }
 

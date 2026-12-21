@@ -42,6 +42,7 @@ import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.cache.MediaStateHolder
 import sh.hnet.comfychair.cache.ResultThumbnails
 import sh.hnet.comfychair.model.AuthCredentials
+import sh.hnet.comfychair.queue.JobFailure
 import sh.hnet.comfychair.queue.JobRegistry
 import sh.hnet.comfychair.queue.QueueSnapshot
 import sh.hnet.comfychair.repository.GalleryRepository
@@ -96,7 +97,7 @@ object ConnectionManager {
     private const val TAG = "Connection"
     const val CLIENT_ID_PREFS = "ConnectionClientIds"
     private const val KEEPALIVE_INTERVAL_MS = 30000L
-    private const val MAX_RECONNECT_ATTEMPTS = 8
+    private val MAX_RECONNECT_ATTEMPTS = ConnectionPolicy.MAX_RECONNECT_ATTEMPTS
     /**
      * Preview payloads this app can turn into a picture or short clip: stills, animated WebP,
      * fragmented MP4 (which `ModelPreviewOverrideKJ` prefers whenever PyAV/x264 is available on the
@@ -198,6 +199,9 @@ object ConnectionManager {
 
     // WebSocket management
     private var reconnectAttempts = 0
+    // Last queue_remaining seen in a WS status message and when we last polled /queue on a mismatch, for throttling
+    private var lastStatusQueueRemaining: Int? = null
+    private var lastStaleQueuePollAt = 0L
     // A connection lost while the app was in the background, reconnected when it's back (see scheduleReconnect)
     @Volatile
     var isReconnectPostponed = false
@@ -221,6 +225,8 @@ object ConnectionManager {
      */
     fun clearLogoutFlag() {
         isUserInitiatedLogout = false
+        // A fresh login starts with a fresh retry budget: logout parks it at its limit so no auto-reconnect follows
+        reconnectAttempts = ConnectionPolicy.attemptsAfterConnect(reconnectAttempts)
     }
 
     /**
@@ -330,6 +336,10 @@ object ConnectionManager {
         credentials: AuthCredentials = AuthCredentials.None
     ) {
         DebugLogger.i(TAG, "Connecting to ${Obfuscator.hostname(hostname)} (protocol: $protocol, serverId: $serverId)")
+        // A fresh connection must be able to auto-reconnect when its first drop comes (logout parked the budget)
+        reconnectAttempts = ConnectionPolicy.attemptsAfterConnect(reconnectAttempts)
+        lastStatusQueueRemaining = null
+        lastStaleQueuePollAt = 0L
         val current = connectionState.value
 
         // Check if already connected to the same server with unchanged settings. An edited server
@@ -407,6 +417,8 @@ object ConnectionManager {
         pendingReconnectJob?.cancel()
         pendingReconnectJob = null
         isReconnectPostponed = false
+        lastStatusQueueRemaining = null
+        lastStaleQueuePollAt = 0L
         objectInfoFetch++
         closeWebSocketInternal()
         invalidateAll()
@@ -427,7 +439,7 @@ object ConnectionManager {
         isUserInitiatedLogout = true
         pendingReconnectJob?.cancel()
         pendingReconnectJob = null
-        reconnectAttempts = MAX_RECONNECT_ATTEMPTS  // Prevent reconnection attempts
+        reconnectAttempts = ConnectionPolicy.attemptsAfterLogout()  // Prevent reconnection attempts
         disconnect()
     }
 
@@ -753,22 +765,31 @@ object ConnectionManager {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 DebugLogger.e(TAG, "WebSocket connection failed: ${t::class.simpleName}")
+                // Leave Connecting right away: scheduleReconnect may skip (manual connect/reconnect in progress), and a
+                // socket that is gone while still marked Connecting locks every later reopen out.
+                _webSocketState.value = ConnectionPolicy.stateOnWebSocketFailure(t.message)
                 stopKeepalive()
                 scheduleReconnect()
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 DebugLogger.i(TAG, "WebSocket closed (code: $code)")
+                // No longer connected, never left as Connecting; a non-clean close schedules a retry below.
+                _webSocketState.value = ConnectionPolicy.stateOnWebSocketClosed(code)
                 stopKeepalive()
                 if (code != 1000) {
                     scheduleReconnect()
-                } else {
-                    _webSocketState.value = WebSocketState.Disconnected
                 }
             }
         }
 
-        return client.openWebSocket(id, listener)
+        val opened = client.openWebSocket(id, listener)
+        if (!opened) {
+            // No working protocol (or the client refused): don't leave the state stuck at Connecting
+            DebugLogger.w(TAG, "WebSocket could not be opened")
+            _webSocketState.value = ConnectionPolicy.stateOnWebSocketFailure("WebSocket could not be opened")
+        }
+        return opened
     }
 
     /**
@@ -838,20 +859,36 @@ object ConnectionManager {
                     val promptId = data?.optString("prompt_id")
                     val errorMsg = data?.optString("exception_message", "Unknown error") ?: "Unknown error"
                     DebugLogger.e(TAG, "WS: execution_error (promptId: ${Obfuscator.promptId(promptId)})")
-                    // Ours, before the registry forgets it; then notify JobRegistry of the failure
-                    val isOwn = !promptId.isNullOrEmpty() && JobRegistry.findOwner(promptId) != null
-                    if (!promptId.isNullOrEmpty()) {
-                        JobRegistry.markFailed(promptId)
-                    }
+                    val nodeType = data?.optString("node_type")?.takeIf { it.isNotEmpty() }
+                    val nodeId = data?.optString("node_id")?.takeIf { it.isNotEmpty() }
+                    val exceptionType = data?.optString("exception_type")?.takeIf { it.isNotEmpty() }
                     val traceback = data?.optJSONArray("traceback")?.let { lines ->
                         (0 until lines.length()).map { lines.optString(it) }
                     }.orEmpty()
+                    // Ours, before the registry forgets it; then notify JobRegistry of the failure with the details the
+                    // queue sheet's last-failure card and the H3 status line show
+                    val pid = promptId?.takeIf { it.isNotEmpty() }
+                    val ownerId = pid?.let { JobRegistry.findOwner(it) }
+                    val isOwn = ownerId != null
+                    if (pid != null) {
+                        JobRegistry.markFailed(
+                            pid,
+                            JobFailure(
+                                promptId = pid,
+                                ownerId = ownerId,
+                                nodeId = nodeId,
+                                nodeType = nodeType,
+                                message = errorMsg,
+                                exceptionType = exceptionType
+                            )
+                        )
+                    }
                     WebSocketMessage.ExecutionError(
                         promptId = promptId,
                         message = errorMsg,
-                        nodeType = data?.optString("node_type")?.takeIf { it.isNotEmpty() },
-                        nodeId = data?.optString("node_id")?.takeIf { it.isNotEmpty() },
-                        exceptionType = data?.optString("exception_type")?.takeIf { it.isNotEmpty() },
+                        nodeType = nodeType,
+                        nodeId = nodeId,
+                        exceptionType = exceptionType,
                         traceback = traceback,
                         isOwn = isOwn
                     )
@@ -880,9 +917,22 @@ object ConnectionManager {
                     val queueRemaining = execInfo?.optInt("queue_remaining") ?: 0
                     // Update JobRegistry with queue size
                     JobRegistry.updateFromStatus(queueRemaining)
-                    // More of our jobs waiting than the whole queue holds: some left it without us hearing (e.g. queued
-                    // before a restart); check them against the server's queue
-                    if (JobRegistry.queueState.value.ownActiveJobCount > queueRemaining) pollQueueStatus()
+                    // More of our jobs tracked (pending + executing) than the server queue holds (pending + running):
+                    // some left it without us hearing (e.g. queued before a restart); check them against the server's
+                    // queue. Throttled: status messages arrive every second while a job runs.
+                    val previousRemaining = lastStatusQueueRemaining
+                    lastStatusQueueRemaining = queueRemaining
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val elapsedSincePoll = if (lastStaleQueuePollAt == 0L) null else now - lastStaleQueuePollAt
+                    if (ConnectionPolicy.shouldPollQueueOnStatus(
+                            ownActiveJobCount = JobRegistry.queueState.value.ownActiveJobCount,
+                            queueRemaining = queueRemaining,
+                            previousQueueRemaining = previousRemaining,
+                            elapsedSinceLastPollMs = elapsedSincePoll
+                        )) {
+                        lastStaleQueuePollAt = now
+                        pollQueueStatus()
+                    }
                     WebSocketMessage.Status(queueRemaining)
                 }
                 "previewing", "executed" -> null  // Don't emit for these types
@@ -1004,8 +1054,11 @@ object ConnectionManager {
      * Schedule WebSocket reconnection with exponential backoff
      */
     private fun scheduleReconnect() {
-        // Don't auto-reconnect if manual retry or ensureConnection is in progress
+        // Don't auto-reconnect if manual retry or ensureConnection is in progress. The drop already moved the state
+        // off Connecting; make sure a stale Connecting can't survive the skip either.
         if (_isReconnecting.value || _isConnecting.value) {
+            val kept = ConnectionPolicy.stateWhenReconnectSkipped(_webSocketState.value)
+            if (kept != _webSocketState.value) _webSocketState.value = kept
             DebugLogger.d(TAG, "scheduleReconnect: skipped (manual reconnection in progress)")
             return
         }

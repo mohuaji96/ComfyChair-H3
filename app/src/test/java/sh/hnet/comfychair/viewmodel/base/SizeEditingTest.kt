@@ -74,7 +74,17 @@ class SizeEditingTest {
         assertNull(ratioOf(4000, 4096))
         assertEquals(4000 to 4096, clipped.validSize())
         assertEquals(4096 to 4000, clipped.swapSize().validSize())
+        assertFalse(clipped.swapSize().sizeClipped)
         assertEquals(720 to 1280, clipped.typeSide("720", true).finishSize().validSize())
+    }
+
+    @Test fun largeStepRecalculatesPartnerAfterSnap() {
+        val locked = load().changeStep(64).withRatio(1 to 2).toggleSizeLock()
+        val typed = locked.typeSide("545", true).finishSize()
+        assertEquals(576 to 1152, typed.validSize())
+
+        val picked = load().changeStep(64).copy(width = "545", height = "1024", sizeKeepWidth = true).withRatio(1 to 2)
+        assertEquals(576 to 1152, picked.validSize())
     }
 
     @Test fun allShapesAndPresetsOnEveryGrid() {

@@ -57,7 +57,12 @@ data class GalleryItem(
      * fetched from the server: it renders from this path, and disappears only when the file does.
      * Not persisted — the scan refills it on every refresh.
      */
-    val localPath: String? = null
+    val localPath: String? = null,
+    /**
+     * Rebuilt from a cache file name, which carries no server subfolder; "" is only a guess then.
+     * The gallery uses it to offer a retry/missing notice instead of pretending the entry is fine.
+     */
+    val subfolderUnknown: Boolean = false
 ) {
     /** Create a cache key for this item */
     fun toCacheKey() = MediaCacheKey(promptId, filename)

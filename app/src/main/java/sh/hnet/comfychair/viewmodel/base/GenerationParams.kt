@@ -7,9 +7,11 @@ import sh.hnet.comfychair.model.LoraSelection
 import sh.hnet.comfychair.model.WorkflowCapabilities
 import sh.hnet.comfychair.model.WorkflowDefaults
 import sh.hnet.comfychair.model.WorkflowValues
+import sh.hnet.comfychair.model.validationError
 import sh.hnet.comfychair.ui.components.config.CommonGenerationState
 import sh.hnet.comfychair.util.LoraChainManager
 import sh.hnet.comfychair.util.ValidationUtils
+import sh.hnet.comfychair.workflow.InputDefinition
 
 /**
  * A model selection of a workflow: its placeholder name (`{{placeholder}}` in templates, also the key
@@ -218,7 +220,9 @@ data class GenerationParams(
         options: (fieldKey: String) -> List<String>?,
         fallback: GenerationParams,
         customFields: List<CustomField> = emptyList(),
-        context: android.content.Context? = null
+        context: android.content.Context? = null,
+        /** Each field's node input definition (range/options), when the server's node definitions are loaded. */
+        customFieldDefinitions: Map<String, InputDefinition?> = emptyMap()
     ): GenerationParams {
         val cache = models
         val caps = WorkflowCapabilities.fromPlaceholders(placeholders)
@@ -232,6 +236,14 @@ data class GenerationParams(
         val savedSelections = saved?.let { values ->
             ModelSlot.entries.mapNotNull { slot -> slot.saved(values)?.let { slot to it } }.toMap()
         }.orEmpty()
+        // Custom fields: the saved value, else the value the field was made with; each checked against its own
+        // type and, when known, its node input's range/options, so an old or out-of-range value shows its error
+        // instead of being restored silently and sent to the server.
+        val customValues = customFields.associate { field -> field.id to (saved?.customValues?.get(field.id) ?: field.default) }
+        val customErrors = customFields.mapNotNull { field ->
+            field.validationError(customValues.getValue(field.id), customFieldDefinitions[field.id], context)
+                ?.let { error -> field.id to error }
+        }.toMap()
         return copy(
             selectedWorkflow = workflowName,
             selectedWorkflowId = workflowId,
@@ -279,9 +291,9 @@ data class GenerationParams(
             loraChain = saved?.loraChain?.let { LoraSelection.fromJsonString(it) } ?: emptyList(),
             highnoiseLoraChain = saved?.highnoiseLoraChain?.let { LoraSelection.fromJsonString(it) } ?: emptyList(),
             lownoiseLoraChain = saved?.lownoiseLoraChain?.let { LoraSelection.fromJsonString(it) } ?: emptyList(),
-            // Custom fields: the saved value, else the value the field was made with
-            customValues = customFields.associate { field -> field.id to (saved?.customValues?.get(field.id) ?: field.default) },
-            customErrors = emptyMap(),
+            // Custom fields: the saved value, else the value the field was made with, with per-field errors
+            customValues = customValues,
+            customErrors = customErrors,
             widthError = wError, heightError = hError, megapixelsError = null, lengthError = null, fpsError = null,
             stepsError = null, cfgError = null, seedError = null, denoiseError = null, batchSizeError = null,
             scaleByError = null, stopAtClipLayerError = null

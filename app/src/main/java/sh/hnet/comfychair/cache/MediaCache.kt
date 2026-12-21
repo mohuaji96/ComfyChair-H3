@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.CancellationException
 import sh.hnet.comfychair.ComfyUIClient
 import sh.hnet.comfychair.connection.ConnectionManager
+import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.util.DebugLogger
 import java.io.File
 import java.io.FileOutputStream
@@ -115,6 +116,14 @@ object MediaCache {
     // Caching mode - false for disk-first (default in ComfyChair H3), true for memory-only
     private var isMemoryFirstMode = false
 
+    /**
+     * The strictest mode ([MediaStorageMode.MEMORY_ONLY]): no media byte may reach the device at
+     * all, not even the image cache under gallery_cache. Memory-persisted and device modes still
+     * write their cached originals as before.
+     */
+    @Volatile
+    private var isMemoryOnlyMode = false
+
     // Memory budget: 1/3 of max heap for bitmaps (full-res images), 1/8 for video bytes
     // Bitmaps are large (4MB+ per 1024x1024 image), so we need generous cache for smooth scrolling
     private val maxMemoryKb = (Runtime.getRuntime().maxMemory() / 1024).toInt()
@@ -172,6 +181,21 @@ object MediaCache {
      * Check if memory-first mode is enabled.
      */
     fun isMemoryFirstMode(): Boolean = isMemoryFirstMode
+
+    /**
+     * Mark whether originals must stay in RAM alone ([MediaStorageMode.MEMORY_ONLY]). Set from the
+     * user's storage mode together with [setMemoryFirstMode]; the gallery's record list is not
+     * affected by this and keeps being written by GalleryMetadataCache.
+     */
+    fun setMemoryOnlyMode(enabled: Boolean) {
+        isMemoryOnlyMode = enabled
+    }
+
+    fun isMemoryOnlyMode(): Boolean = isMemoryOnlyMode
+
+    /** The strict flag or the user's saved mode, whichever says originals may not reach disk. */
+    private fun memoryOnlyAt(context: Context): Boolean =
+        isMemoryOnlyMode || AppSettings.isMediaMemoryOnly(context)
 
     /**
      * Get the disk cache directory.
@@ -381,6 +405,7 @@ object MediaCache {
      * re-encode turns a 400 KB JPEG into a 1.5 MB PNG for no visible gain.
      */
     private fun writeBitmapToDisk(context: Context, key: MediaCacheKey, bitmap: Bitmap) {
+        if (memoryOnlyAt(context)) return
         try {
             val file = File(getDiskCacheDir(context), "${key.keyString}.png")
             writeAtomically(file) { out ->
@@ -396,6 +421,9 @@ object MediaCache {
 
     /** Stores the server's own bytes so the saved file and the cached file are the same thing. */
     private fun writeImageBytes(context: Context, key: MediaCacheKey, bytes: ByteArray) {
+        // Memory-only: an original must not be written to gallery_cache. Callers put the decoded
+        // bitmap into the in-memory LRU instead.
+        if (memoryOnlyAt(context)) return
         try {
             val ext = when {
                 bytes.size > 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() -> "jpg"
@@ -447,6 +475,7 @@ object MediaCache {
      * Write video bytes to disk cache.
      */
     private fun writeVideoToDisk(context: Context, key: MediaCacheKey, bytes: ByteArray) {
+        if (memoryOnlyAt(context)) return
         try {
             require(bytes.size >= 12) { "Video response is too small to be a valid container" }
             val file = videoCacheFile(context, key, isMp4 = !looksLikeWebm(bytes))
@@ -655,6 +684,16 @@ object MediaCache {
         thumbnailOrNull(key, maxPx)?.let { return@withContext it }
         val context = applicationContext ?: return@withContext null
         if (!isVideo) {
+            // Memory-only: no original may land in gallery_cache. Decode straight into the in-memory
+            // LRU (a size-keyed thumbnail slot only) and leave the disk untouched.
+            if (memoryOnlyAt(context)) {
+                val frame = tileGate.withPermit {
+                    fetchImage(key, subfolder, type, PriorityLruCache.PRIORITY_ADJACENT)
+                } ?: return@withContext null
+                val sampled = scaleDown(frame, maxPx)
+                bitmapCache.put(thumbKey(key, maxPx), sampled, PriorityLruCache.PRIORITY_ADJACENT)
+                return@withContext sampled
+            }
             var path = localPath(context, key, false)
             if (path == null) {
                 val fetched = tileGate.withPermit {
@@ -1070,6 +1109,9 @@ object MediaCache {
         timeoutMs: Long = PREFETCH_TIMEOUT_MS
     ): Boolean {
         val context = applicationContext ?: return false
+        // Memory-only: warm the in-memory LRU with the decoded image instead of writing the
+        // original bytes to gallery_cache.
+        if (memoryOnlyAt(context)) return prefetchImageInMemory(key, subfolder, type, timeoutMs)
         if (hasLocalCopy(context, key, false)) return true
         val client = comfyUIClient ?: return false
         // A prefetch that never returns blocks the whole warm-up loop, and one stuck request used
@@ -1089,6 +1131,41 @@ object MediaCache {
             null
         } ?: return false
         writeImageBytes(context, key, bytes)
+        return true
+    }
+
+    /**
+     * Memory-only warm-up: the bytes are fetched and decoded into the shared LRU, never written to
+     * disk. Returns true once the bitmap is in memory.
+     */
+    private suspend fun prefetchImageInMemory(
+        key: MediaCacheKey,
+        subfolder: String,
+        type: String,
+        timeoutMs: Long
+    ): Boolean {
+        if (bitmapCache.get(key.keyString) != null) return true
+        val client = comfyUIClient ?: return false
+        val bytes = try {
+            withTimeoutOrNull(timeoutMs) {
+                suspendCancellableCoroutine<ByteArray?> { continuation ->
+                    client.fetchRawBytes(key.filename, subfolder, type) { data, _ ->
+                        if (continuation.isActive) continuation.resume(data)
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            DebugLogger.w(TAG, "Memory prefetch failed: ${error.javaClass.simpleName}")
+            null
+        } ?: return false
+        val bitmap = try {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        bitmapCache.put(key.keyString, bitmap, PriorityLruCache.PRIORITY_ADJACENT)
         return true
     }
 
@@ -1547,6 +1624,8 @@ object MediaCache {
                 for (ext in IMAGE_EXTS) File(getDiskCacheDir(context), "$keyStr.$ext").delete()
                 for (ext in VIDEO_EXTS) File(getDiskCacheDir(context), "$keyStr.$ext").delete()
                 LocalCachePolicy.tombstone(context, listOf(keyStr))
+                // A deleted entry's favourite mark must not pile up forever.
+                LocalCachePolicy.removeFavorite(context, keyStr)
             } catch (_: Exception) {
                 // Ignore deletion failures
             }
@@ -1669,5 +1748,9 @@ object MediaCache {
     fun deleteDiskCache(context: Context) {
         ensureInitialized(context)
         clearAll()
+        // clearAll spares favourites; memory-only must not leave even those originals on disk.
+        applicationContext?.let { ctx ->
+            runCatching { File(ctx.cacheDir, DISK_CACHE_DIR).deleteRecursively() }
+        }
     }
 }

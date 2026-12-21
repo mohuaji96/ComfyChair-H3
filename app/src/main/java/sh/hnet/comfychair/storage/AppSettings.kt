@@ -141,9 +141,15 @@ object AppSettings {
 
     /**
      * Whether media must never be written to the device ([MediaStorageMode.MEMORY_ONLY]).
+     * The gallery's record list lives in filesDir and is not media: it is kept in this mode too.
      */
-    fun isMediaCacheDisabled(context: Context): Boolean =
+    fun isMediaMemoryOnly(context: Context): Boolean =
         getMediaStorageMode(context) == MediaStorageMode.MEMORY_ONLY
+
+    /**
+     * Whether media must never be written to the device ([MediaStorageMode.MEMORY_ONLY]).
+     */
+    fun isMediaCacheDisabled(context: Context): Boolean = isMediaMemoryOnly(context)
 
     /**
      * Check if debug logging is enabled.
@@ -459,4 +465,20 @@ enum class MediaStorageMode(val key: String) {
         fun migrate(memoryFirstCache: Boolean): MediaStorageMode =
             if (memoryFirstCache) MEMORY_ONLY else DEVICE
     }
+}
+
+/**
+ * What each storage mode puts on the device. The gallery's record list is not media: it stays on
+ * disk in every mode, so after a server restart the gallery can still list what the server forgot.
+ * Only the image and video bytes follow the mode; memory-only keeps them in RAM alone.
+ */
+object MediaStoragePolicy {
+    /** True unless the mode says nothing may be written to the device ([MediaStorageMode.MEMORY_ONLY]). */
+    fun writesOriginalsToDisk(mode: MediaStorageMode): Boolean = mode != MediaStorageMode.MEMORY_ONLY
+
+    /** The list of gallery records survives a restart in every mode, including memory-only. */
+    fun keepsGalleryRecordList(mode: MediaStorageMode): Boolean = true
+
+    /** Leftover image cache files are removed at startup in memory-only mode. */
+    fun clearsResidualImageCache(mode: MediaStorageMode): Boolean = mode == MediaStorageMode.MEMORY_ONLY
 }

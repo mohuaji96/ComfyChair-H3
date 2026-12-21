@@ -18,7 +18,9 @@ import sh.hnet.comfychair.WorkflowManager
 import sh.hnet.comfychair.cache.MediaStateHolder
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.model.LoraSelection
+import sh.hnet.comfychair.model.validationError
 import sh.hnet.comfychair.storage.WorkflowValuesStorage
+import sh.hnet.comfychair.ui.components.config.customFieldEntries
 import sh.hnet.comfychair.util.LoraChainManager
 import sh.hnet.comfychair.util.ValidationUtils
 import sh.hnet.comfychair.viewmodel.GenerationScreenEvent
@@ -240,7 +242,8 @@ abstract class BaseGenerationViewModel<UiState> : ViewModel() {
             options = { fieldKey -> WorkflowManager.getNodeSpecificOptionsForField(workflowId, fieldKey) },
             fallback = fallback,
             customFields = WorkflowManager.getWorkflowById(workflowId)?.customFields.orEmpty(),
-            context = applicationContext
+            context = applicationContext,
+            customFieldDefinitions = customFieldEntries(workflowId).associate { it.field.id to it.definition }
         )
     }
 
@@ -270,9 +273,11 @@ abstract class BaseGenerationViewModel<UiState> : ViewModel() {
     fun resetWorkflowValues() {
         val workflowId = currentParams.selectedWorkflowId.takeIf { it.isNotEmpty() } ?: return
         val current = currentParams
+        val customFields = WorkflowManager.getWorkflowById(workflowId)?.customFields.orEmpty()
+        val definitions = customFieldEntries(workflowId).associate { it.field.id to it.definition }
         // The parameters the template carries, without this device's stored values in the way. The model lists the
         // params already carry are used, so a list that has not arrived yet cannot wipe the current choice.
-        val reset = current.withWorkflow(
+        val resetBase = current.withWorkflow(
             workflowId = workflowId,
             workflowName = current.selectedWorkflow,
             placeholders = WorkflowManager.getWorkflowPlaceholders(workflowId),
@@ -280,12 +285,20 @@ abstract class BaseGenerationViewModel<UiState> : ViewModel() {
             defaults = WorkflowManager.getWorkflowDefaultsById(workflowId),
             options = { fieldKey -> WorkflowManager.getNodeSpecificOptionsForField(workflowId, fieldKey) },
             fallback = fallbackParams,
-            customFields = WorkflowManager.getWorkflowById(workflowId)?.customFields.orEmpty(),
-            context = applicationContext
+            customFields = customFields,
+            context = applicationContext,
+            customFieldDefinitions = definitions
         ).copy(
             positivePrompt = current.positivePrompt,
             negativePrompt = current.negativePrompt,
             customValues = current.customValues
+        )
+        // The custom values kept from the screen are re-checked against their fields, not against the defaults
+        val reset = resetBase.copy(
+            customErrors = customFields.mapNotNull { field ->
+                val value = current.customValues[field.id] ?: field.default
+                field.validationError(value, definitions[field.id], applicationContext)?.let { field.id to it }
+            }.toMap()
         )
         updateParams(save = false) { reset }
         saveWorkflowValues(reset)

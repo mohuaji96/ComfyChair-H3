@@ -32,8 +32,8 @@ import sh.hnet.comfychair.navigation.MainRoute
 import sh.hnet.comfychair.repository.GalleryRepository
 import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.storage.CredentialStorage
-import sh.hnet.comfychair.storage.GalleryMetadataCache
 import sh.hnet.comfychair.storage.MediaStorageMode
+import sh.hnet.comfychair.storage.MediaStoragePolicy
 import sh.hnet.comfychair.ui.components.ConnectionAlertDialog
 import sh.hnet.comfychair.ui.components.WhatsNew
 import sh.hnet.comfychair.ui.components.dialogs.ActionDialog
@@ -142,9 +142,11 @@ class MainContainerActivity : ComponentActivity() {
         val storageMode = AppSettings.getMediaStorageMode(this)
         val isMemoryFirst = storageMode != MediaStorageMode.DEVICE
         DebugLogger.d("MainContainer", "media storage: $storageMode")
-        // The gallery list is kept only for offline mode, i.e. with storage on the device
-        if (isMemoryFirst) GalleryMetadataCache.clearAllCaches(applicationContext)
-        if (storageMode == MediaStorageMode.MEMORY_ONLY) {
+        // Memory-only keeps the media bytes in RAM, never in gallery_cache. The gallery's record
+        // list (GalleryMetadataCache) is not media and stays on disk in every mode, so entries the
+        // server forgot are still listed after a restart.
+        MediaCache.setMemoryOnlyMode(!MediaStoragePolicy.writesOriginalsToDisk(storageMode))
+        if (MediaStoragePolicy.clearsResidualImageCache(storageMode)) {
             MediaCache.setMemoryFirstMode(true)
             MediaCache.deleteDiskCache(applicationContext)
         } else {

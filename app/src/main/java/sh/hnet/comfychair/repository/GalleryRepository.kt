@@ -708,6 +708,7 @@ class GalleryRepository private constructor() {
         val context = applicationContext ?: return
         val key = MediaCacheKey(promptId, filename)
         LocalCachePolicy.tombstone(context, listOf(key.keyString))
+        LocalCachePolicy.removeFavorite(context, key.keyString)
         MediaCache.evict(key)
         _galleryItems.value = _galleryItems.value.filter { it.promptId != promptId }
         listVersion.incrementAndGet()
@@ -729,6 +730,8 @@ class GalleryRepository private constructor() {
         deleteLocalFrameFiles(item)
         if (context != null) {
             LocalCachePolicy.tombstone(context, listOf(item.toCacheKey().keyString))
+            // A favourite that no longer exists would keep inflating the favourites set forever.
+            LocalCachePolicy.removeFavorite(context, item.toCacheKey().keyString)
             val serverId = ConnectionManager.currentServerId
             if (serverId != null) {
                 scope.launch(Dispatchers.IO) {
@@ -814,7 +817,9 @@ class GalleryRepository private constructor() {
 
             if (success) {
                 // Evict from media cache
-                MediaCache.evict(MediaCacheKey(item.promptId, item.filename))
+                val key = MediaCacheKey(item.promptId, item.filename)
+                MediaCache.evict(key)
+                applicationContext?.let { LocalCachePolicy.removeFavorite(it, key.keyString) }
             }
 
             return success
@@ -830,9 +835,15 @@ class GalleryRepository private constructor() {
      * Delete multiple items by prompt IDs
      */
     suspend fun deleteItems(promptIds: Set<String>): Int {
-        val local = _galleryItems.value.filter { it.promptId in promptIds && it.localOnly }
+        if (promptIds.isEmpty()) return 0
+        val requestedItems = _galleryItems.value.filter { it.promptId in promptIds }
+        val local = requestedItems.filter { it.localOnly }
         local.forEach { dropLocalItem(it) }
-        val remoteIds = promptIds - local.map { it.promptId }.toSet()
+        val localIds = local.map { it.promptId }.toSet()
+        // A job that still has a server entry must reach the server even if it also had a local one.
+        val remoteIds = promptIds.filter { id ->
+            id !in localIds || requestedItems.any { it.promptId == id && !it.localOnly }
+        }.toSet()
         if (remoteIds.isEmpty()) return local.size
         val client = comfyUIClient ?: return local.size
 
@@ -864,7 +875,9 @@ class GalleryRepository private constructor() {
                     successCount++
                     // Evict from media cache
                     itemsToDelete.filter { it.promptId == promptId }.forEach { item ->
-                        MediaCache.evict(MediaCacheKey(item.promptId, item.filename))
+                        val key = MediaCacheKey(item.promptId, item.filename)
+                        MediaCache.evict(key)
+                        applicationContext?.let { LocalCachePolicy.removeFavorite(it, key.keyString) }
                     }
                 }
             }
@@ -1077,8 +1090,10 @@ class GalleryRepository private constructor() {
      */
     fun deleteWithUndo(promptIds: Set<String>, windowMs: Long = GalleryUndo.WINDOW_MS): Boolean {
         if (promptIds.isEmpty()) return true
-        if (comfyUIClient == null) return false
-        var replaced: Set<String>? = null
+        // Entries that live only on this phone need no server; anything else does.
+        val matching = _galleryItems.value.filter { it.promptId in promptIds }
+        if (comfyUIClient == null && (matching.isEmpty() || matching.any { !it.localOnly })) return false
+        var replaced: PendingRemoval? = null
         var id = 0L
         synchronized(undoLock) {
             // One Undo at a time: an earlier one still on offer is sent before this one takes its place
@@ -1121,35 +1136,44 @@ class GalleryRepository private constructor() {
 
     /** The Undo time is up: send the deletion to the server now. */
     private fun commitPendingRemoval(ifId: Long?) {
-        val promptIds: Set<String>
+        val pending: PendingRemoval
         synchronized(undoLock) {
-            promptIds = detachPendingLocked(ifId) ?: return
+            pending = detachPendingLocked(ifId) ?: return
         }
-        sendToServer(promptIds)
+        sendToServer(pending)
     }
 
-    /** Take the deletion on offer (or the one with [ifId]) off the offer; its job ids come back. Hold [undoLock]. */
-    private fun detachPendingLocked(ifId: Long?): Set<String>? {
+    /** Take the deletion on offer (or the one with [ifId]) off the offer. Hold [undoLock]. */
+    private fun detachPendingLocked(ifId: Long?): PendingRemoval? {
         val pending = pendingRemoval ?: return null
         if (ifId != null && pending.id != ifId) return null
         pendingRemoval = null
         pending.timer.cancel()
         _pendingUndo.value = null
-        return pending.promptIds
+        return pending
     }
 
-    /** Delete on the server. The entries are already off the list; the ids stay hidden until this is done. */
-    private fun sendToServer(promptIds: Set<String>) {
-        if (comfyUIClient == null) {
-            // Connection gone: nothing was deleted, so the entries come back on the next refresh
-            synchronized(pendingDeletions) { pendingDeletions.removeAll(promptIds) }
-            return
-        }
+    /**
+     * Delete what the offer took off the list. The phone's own entries are dropped locally (file,
+     * tombstone, eviction, metadata) and never reach the server; only the rest is deleted there.
+     * The entries are already off the list; their ids stay hidden until this is done.
+     */
+    private fun sendToServer(pending: PendingRemoval) {
         scope.launch {
-            val deleted = deleteItems(promptIds)
-            if (deleted < promptIds.size) {
+            val (localItems, remoteIds) = GalleryUndo.planDeletion(pending.removed, pending.promptIds)
+            localItems.forEach { dropLocalItem(it) }
+            if (remoteIds.isEmpty() || comfyUIClient == null) {
+                // Nothing for the server (or the connection is gone, so nothing was deleted there):
+                // the entries come back on the next refresh unless they were dropped locally.
+                synchronized(pendingDeletions) { pendingDeletions.removeAll(pending.promptIds) }
+                return@launch
+            }
+            val remoteDeleted = deleteItems(remoteIds)
+            val deleted = GalleryUndo.succeededCount(localItems.size, remoteDeleted)
+            if (deleted < localItems.size + remoteIds.size) {
                 applicationContext?.let { AppErrors.report(it, R.string.msg_some_items_failed_to_delete) }
             }
+            synchronized(pendingDeletions) { pendingDeletions.removeAll(pending.promptIds) }
         }
     }
 }

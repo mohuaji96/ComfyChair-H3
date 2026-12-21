@@ -1,8 +1,12 @@
 package sh.hnet.comfychair.model
 
+import android.content.Context
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
+import sh.hnet.comfychair.R
+import sh.hnet.comfychair.util.ValidationUtils
+import sh.hnet.comfychair.workflow.InputDefinition
 
 /** A custom field's value type: the ComfyUI widget it fills. */
 enum class FieldValueType {
@@ -44,6 +48,39 @@ data class CustomField(
     /** What stands in each target's value in the stored workflow: a placeholder like the built-in fields'. */
     val placeholder: String get() = "{{${CustomFields.PLACEHOLDER_PREFIX}$id}}"
 }
+
+/**
+ * Why [value] is not a legal value for this field, or null when it is.
+ *
+ * [definition] is the node input's definition behind the field's first target (its min/max or options); without it
+ * (server node definitions not loaded yet) only the type itself is checked: a number must parse, a boolean must be
+ * true/false. [context] localizes the message when given.
+ */
+fun CustomField.validationError(value: String, definition: InputDefinition? = null, context: Context? = null): String? {
+    val text = value.trim()
+    return when (type) {
+        FieldValueType.INT -> if (text.isEmpty()) requiredError(context) else ValidationUtils.validateWholeNumber(
+            text, context, definition?.min?.toLong(), definition?.max?.toLong()
+        )
+        FieldValueType.FLOAT -> if (text.isEmpty()) requiredError(context) else ValidationUtils.validateFloat(
+            text, context, definition?.min?.toFloat(), definition?.max?.toFloat()
+        )
+        FieldValueType.BOOLEAN -> if (CustomFields.typedValue(FieldValueType.BOOLEAN, text) == null) {
+            if (text.isEmpty()) requiredError(context) else optionError(context)
+        } else null
+        FieldValueType.LIST -> {
+            val options = definition?.options
+            if (options != null && text !in options) optionError(context) else null
+        }
+        FieldValueType.STRING -> ValidationUtils.validateString(value, context = context)
+    }
+}
+
+private fun requiredError(context: Context?): String =
+    context?.getString(R.string.error_required) ?: "Required"
+
+private fun optionError(context: Context?): String =
+    context?.getString(R.string.error_invalid_option) ?: "Invalid option"
 
 /**
  * Custom fields and labels of built-in fields as stored in a workflow's app wrapper (next to `defaults`, `groups`,

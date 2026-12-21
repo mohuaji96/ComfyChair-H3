@@ -194,6 +194,7 @@ class BurstProjectStore(private val rootDir: File) {
     }
 
     fun deleteProject(id: String): Boolean = synchronized(lock) {
+        val project = loadProject(id)
         val file = File(projectsDir, "$id.json")
         val deleted = if (file.exists()) file.delete() else false
         val list = listSummaries().toMutableList()
@@ -202,7 +203,31 @@ class BurstProjectStore(private val rootDir: File) {
             cachedSummaries = list
             writeIndex(list)
         }
+        // 项目文件已经删掉，再清理它独占的素材文件：还被别的项目引用的、或者不在
+        // burst_assets 目录里的文件一律不碰。
+        if (deleted && project != null) {
+            project.assets.forEach { cleanupIfUnreferenced(it.localUri, id) }
+            project.audios.forEach { cleanupIfUnreferenced(it.localUri, id) }
+        }
         deleted || removed
+    }
+
+    /**
+     * 只在文件确实位于 `burst_assets/` 内、且已经没有任何其他项目引用时才删除。
+     *
+     * 删项目或删素材后调这里收尾；判断引用必须用删除前的路径原文，因为项目文件里存的
+     * 就是当初写进去的那个字符串。
+     */
+    private fun cleanupIfUnreferenced(path: String?, exceptProjectId: String) {
+        if (path.isNullOrBlank()) return
+        runCatching {
+            val f = File(path)
+            if (!f.isFile || !f.exists()) return@runCatching
+            val canonical = f.canonicalFile
+            if (canonical.parentFile?.name != "burst_assets") return@runCatching
+            if (isFileUsedByOtherProject(path, exceptProjectId)) return@runCatching
+            canonical.delete()
+        }
     }
 
     fun renameProject(id: String, newName: String): BurstProject? = synchronized(lock) {
@@ -366,6 +391,7 @@ class BurstProjectStore(private val rootDir: File) {
             .map { BurstSlot(slotIndex = it.index + 1, assetId = assetId) }
         val refSegments = project.segments.filter {
             it.ownAssetIds.contains(assetId) ||
+                it.manualVideoUri == assetId ||
                 (it.usePublicAssets && project.publicAssetIds.contains(assetId))
         }
         return AssetReferences(
@@ -383,19 +409,26 @@ class BurstProjectStore(private val rootDir: File) {
      * 4. 不删除分段本身。
      */
     fun removeAsset(project: BurstProject, assetId: String): BurstProject {
+        val target = project.assets.firstOrNull { it.id == assetId }
         val updated = project.copy(
             assets = project.assets.filter { it.id != assetId },
             publicAssetIds = project.publicAssetIds - assetId,
             segments = project.segments.map { seg ->
-                if (seg.ownAssetIds.contains(assetId) || seg.referencedAssetIds.contains(assetId)) {
+                if (seg.ownAssetIds.contains(assetId) ||
+                    seg.referencedAssetIds.contains(assetId) ||
+                    seg.manualVideoUri == assetId
+                ) {
                     seg.copy(
                         ownAssetIds = seg.ownAssetIds - assetId,
-                        referencedAssetIds = seg.referencedAssetIds - assetId
+                        referencedAssetIds = seg.referencedAssetIds - assetId,
+                        // 手动尾帧存的也是素材 id：不清掉，提交前检查会把这张已经不存在的图当成孤儿。
+                        manualVideoUri = if (seg.manualVideoUri == assetId) null else seg.manualVideoUri
                     )
                 } else seg
             }
         )
         saveProject(updated)
+        cleanupIfUnreferenced(target?.localUri, project.id)
         return updated
     }
 
@@ -483,14 +516,6 @@ class BurstProjectStore(private val rootDir: File) {
     /** 彻底删除一条音频：素材库、公共名单、各段自己的名单里一并去掉，并删除本地临时文件。 */
     fun removeAudio(project: BurstProject, audioId: String): BurstProject {
         val target = project.audios.firstOrNull { it.id == audioId }
-        target?.localUri?.let { path ->
-            runCatching {
-                val f = File(path)
-                if (f.exists() && f.parentFile?.name == "burst_assets") {
-                    f.delete()
-                }
-            }
-        }
         val updated = project.copy(
             audios = project.audios.filter { it.id != audioId },
             publicAudioIds = project.publicAudioIds - audioId,
@@ -500,6 +525,8 @@ class BurstProjectStore(private val rootDir: File) {
             }
         )
         saveProject(updated)
+        // 同一段音频可能被别的项目（或副本）引用：还有人用就只从本项目移除，不删磁盘文件。
+        cleanupIfUnreferenced(target?.localUri, project.id)
         return updated
     }
 
@@ -588,9 +615,12 @@ class BurstProjectStore(private val rootDir: File) {
     ): BurstProject {
         val updatedSegs = project.segments.map { seg ->
             if (seg.id in targetSegmentIds) {
-                // 批量塞图等于自己动手改了这一格，跟随关系随之断开，当前名单就地留下。
+                // 批量塞图等于自己动手改了这一格，跟随关系随之断开，当前名单就地留下：
+                // 原来跟着公共素材时，先把当前看得见的公共图全收进自己的名单，再合并新勾的，
+                // 否则关掉开关的瞬间这些图就悄悄从这一段消失了。
+                val carried = if (seg.usePublicAssets) project.publicAssetIds else emptyList()
                 seg.copy(
-                    ownAssetIds = (seg.ownAssetIds + assetIds).distinct(),
+                    ownAssetIds = (carried + seg.ownAssetIds + assetIds).distinct(),
                     usePublicAssets = false
                 )
             } else seg

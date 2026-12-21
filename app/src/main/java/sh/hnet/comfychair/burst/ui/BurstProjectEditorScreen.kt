@@ -67,6 +67,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -312,13 +313,15 @@ fun BurstProjectEditorScreen(
     var seedAuto by remember(project.workflowId) { mutableStateOf(H3Seed.autoRandom(context)) }
 
     /** 把最新一次改动写盘；成功就确认它记下的编号。 */
-    suspend fun saveLatest(): Boolean {
-        val edit = latestEdit.get()
-        val ok = withContext(Dispatchers.IO) {
-            saveMutex.withLock { runCatching { store.saveProject(edit.project) }.isSuccess }
+    suspend fun saveLatest(): Boolean = withContext(Dispatchers.IO) {
+        saveMutex.withLock {
+            // 取最新版本必须在锁里：锁外先读再排队，旧的一份可能后拿到锁、把新的一份盖掉。
+            val edit = latestEdit.get()
+            val ok = runCatching { store.saveProject(edit.project) }.isSuccess
+            // 确认的编号与刚写下的那一份严格对应，且都在同一次持锁里完成。
+            if (ok) saveGate.onSaved(edit.revision)
+            ok
         }
-        if (ok) saveGate.onSaved(edit.revision)
-        return ok
     }
 
     fun markTouched(updated: BurstProject) {
@@ -434,6 +437,20 @@ fun BurstProjectEditorScreen(
 
     fun updateSegment(segment: BurstSegment) {
         markTouched(project.copy(segments = project.segments.map { if (it.id == segment.id) segment else it }))
+    }
+
+    /**
+     * 异步回调（例如抽帧）回来时只按 id 找最新状态里的那一段，且只改 [BurstSegment.manualVideoUri]：
+     * 拿注册回调时捕获的整段覆盖，会把期间用户改过的预览词、时长等一起写回旧值。
+     */
+    fun setSegmentManualVideo(segmentId: String, assetId: String?) {
+        markTouched(
+            project.copy(
+                segments = project.segments.map {
+                    if (it.id == segmentId) it.copy(manualVideoUri = assetId) else it
+                }
+            )
+        )
     }
 
     /** 换公共素材里的某一张：文件换掉，id 不变，脱离的分段跟着换。 */
@@ -1219,78 +1236,83 @@ fun BurstProjectEditorScreen(
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             project.segments.forEachIndexed { index, segment ->
-                                val isOpen = openSegmentIds.contains(segment.id)
-                                SegmentCard(
-                                    segment = segment,
-                                    index = index,
-                                    total = project.segments.size,
-                                    isOpen = isOpen,
-                                    selectedCell = segmentSelected[segment.id] ?: -1,
-                                    publicAssets = project.publicAssetIds.mapNotNull { assetOf(it) },
-                                    assetOf = ::assetOf,
-                                    publicAudios = project.publicAudioIds.mapNotNull { id ->
-                                        project.audios.firstOrNull { it.id == id }
-                                    },
-                                    audioOf = { id -> project.audios.firstOrNull { it.id == id } },
-                                    audioLimit = audioLimit,
-                                    onAddAudio = {
-                                        pendingAudioSegmentId = segment.id
-                                        audioPickLauncher.launch("audio/*")
-                                    },
-                                    onRemoveAudio = { audioId ->
-                                        markTouched(
-                                            project.copy(
-                                                segments = project.segments.map {
-                                                    if (it.id == segment.id) it.copy(ownAudioIds = it.ownAudioIds - audioId)
-                                                    else it
+                                // 按分段 id 建 key：删段、上下移之后，卡片内部的 remember 跟着自己的段走，
+                                // 不会串到相邻分段上。
+                                key(segment.id) {
+                                    val isOpen = openSegmentIds.contains(segment.id)
+                                    SegmentCard(
+                                        segment = segment,
+                                        index = index,
+                                        total = project.segments.size,
+                                        isOpen = isOpen,
+                                        selectedCell = segmentSelected[segment.id] ?: -1,
+                                        publicAssets = project.publicAssetIds.mapNotNull { assetOf(it) },
+                                        assetOf = ::assetOf,
+                                        publicAudios = project.publicAudioIds.mapNotNull { id ->
+                                            project.audios.firstOrNull { it.id == id }
+                                        },
+                                        audioOf = { id -> project.audios.firstOrNull { it.id == id } },
+                                        audioLimit = audioLimit,
+                                        onAddAudio = {
+                                            pendingAudioSegmentId = segment.id
+                                            audioPickLauncher.launch("audio/*")
+                                        },
+                                        onRemoveAudio = { audioId ->
+                                            markTouched(
+                                                project.copy(
+                                                    segments = project.segments.map {
+                                                        if (it.id == segment.id) it.copy(ownAudioIds = it.ownAudioIds - audioId)
+                                                        else it
+                                                    }
+                                                )
+                                            )
+                                        },
+                                        loraOptions = models.loras,
+                                        canMoveUp = index > 0,
+                                        canMoveDown = index < project.segments.size - 1,
+                                        onToggleOpen = {
+                                            openSegmentIds = if (isOpen) openSegmentIds - segment.id
+                                            else openSegmentIds + segment.id
+                                        },
+                                        onSelectCell = { cell ->
+                                            segmentSelected = segmentSelected + (segment.id to cell)
+                                        },
+                                        onRename = { segmentToRename = segment },
+                                        onUpdate = { updateSegment(it) },
+                                        onSetManualVideo = { assetId -> setSegmentManualVideo(segment.id, assetId) },
+                                        onAddAsset = { newAsset ->
+                                            markTouched(project.copy(assets = project.assets + newAsset))
+                                        },
+                                        onDelete = { segmentToDelete = segment },
+                                        onMoveUp = {
+                                            val list = project.segments.toMutableList()
+                                            java.util.Collections.swap(list, index, index - 1)
+                                            markTouched(project.copy(segments = renumber(list)))
+                                        },
+                                        onMoveDown = {
+                                            val list = project.segments.toMutableList()
+                                            java.util.Collections.swap(list, index, index + 1)
+                                            markTouched(project.copy(segments = renumber(list)))
+                                        },
+                                         onAddRef = { addOwnAsset(segment) },
+                                         onPickReplace = { position ->
+                                             pickerTarget = PickTarget.SegmentReplace(segment.id, position)
+                                         },
+                                        onMutateCells = { transform -> mutateCells(index, segment, transform) },
+                                        onToggleFollow = { follow ->
+                                            val visible = visibleRefIds(segment)
+                                            val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
+                                            updateSegment(
+                                                if (follow) {
+                                                    val own = visible.filter { it !in project.publicAssetIds }
+                                                    segment.copy(usePublicAssets = true, ownAssetIds = own.distinct().take(cap))
+                                                } else {
+                                                    segment.copy(usePublicAssets = false, ownAssetIds = visible.distinct().take(cap))
                                                 }
                                             )
-                                        )
-                                    },
-                                    loraOptions = models.loras,
-                                    canMoveUp = index > 0,
-                                    canMoveDown = index < project.segments.size - 1,
-                                    onToggleOpen = {
-                                        openSegmentIds = if (isOpen) openSegmentIds - segment.id
-                                        else openSegmentIds + segment.id
-                                    },
-                                    onSelectCell = { cell ->
-                                        segmentSelected = segmentSelected + (segment.id to cell)
-                                    },
-                                    onRename = { segmentToRename = segment },
-                                    onUpdate = { updateSegment(it) },
-                                    onAddAsset = { newAsset ->
-                                        markTouched(project.copy(assets = project.assets + newAsset))
-                                    },
-                                    onDelete = { segmentToDelete = segment },
-                                    onMoveUp = {
-                                        val list = project.segments.toMutableList()
-                                        java.util.Collections.swap(list, index, index - 1)
-                                        markTouched(project.copy(segments = renumber(list)))
-                                    },
-                                    onMoveDown = {
-                                        val list = project.segments.toMutableList()
-                                        java.util.Collections.swap(list, index, index + 1)
-                                        markTouched(project.copy(segments = renumber(list)))
-                                    },
-                                     onAddRef = { addOwnAsset(segment) },
-                                     onPickReplace = { position ->
-                                         pickerTarget = PickTarget.SegmentReplace(segment.id, position)
-                                     },
-                                    onMutateCells = { transform -> mutateCells(index, segment, transform) },
-                                    onToggleFollow = { follow ->
-                                        val visible = visibleRefIds(segment)
-                                        val cap = if (tailPresent(index, segment)) MAX_REFS - 1 else MAX_REFS
-                                        updateSegment(
-                                            if (follow) {
-                                                val own = visible.filter { it !in project.publicAssetIds }
-                                                segment.copy(usePublicAssets = true, ownAssetIds = own.distinct().take(cap))
-                                            } else {
-                                                segment.copy(usePublicAssets = false, ownAssetIds = visible.distinct().take(cap))
-                                            }
-                                        )
-                                    }
-                                )
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -2209,9 +2231,9 @@ fun BurstProjectEditorScreen(
 /** 素材引用摘要，只用于删除确认里那句话。 */
 private data class AssetRefs(val positions: List<Int>, val segments: List<String>)
 
-private fun renumber(segments: List<BurstSegment>): List<BurstSegment> =
-    // 名字留空即默认名，序号由界面按当前语言生成。
-    segments.map { it.copy(name = "") }
+internal fun renumber(segments: List<BurstSegment>): List<BurstSegment> =
+    // 序号只是显示位置，名字是用户自己起的：重排或删一段时保留原有自定义名称。
+    segments
 
 private fun isNumericValue(value: Any): Boolean =
     value is Number || (value as? String)?.toDoubleOrNull() != null
@@ -2827,6 +2849,8 @@ private fun SegmentCard(
     onSelectCell: (Int) -> Unit,
     onRename: () -> Unit,
     onUpdate: (BurstSegment) -> Unit,
+    /** 只改最新状态里本段的手动尾帧引用；异步抽帧回来时避免用旧分段整段覆盖。 */
+    onSetManualVideo: (String?) -> Unit,
     onAddAsset: (BurstAsset) -> Unit,
     onDelete: () -> Unit,
     onMoveUp: () -> Unit,
@@ -3176,7 +3200,7 @@ private fun SegmentCard(
                                 if (png != null) {
                                     val asset = withContext(Dispatchers.IO) { saveTailPng(context, png, segment.id) }
                                     onAddAsset(asset)
-                                    onUpdate(segment.copy(manualVideoUri = asset.id))
+                                    onSetManualVideo(asset.id)
                                     Toast.makeText(context, context.getString(R.string.h3_burst_tail_extracted), Toast.LENGTH_SHORT).show()
                                 } else {
                                     Toast.makeText(context, context.getString(R.string.h3_burst_tail_extract_failed), Toast.LENGTH_SHORT).show()
@@ -3211,7 +3235,7 @@ private fun SegmentCard(
                                             Text(stringResource(R.string.h3_burst_reupload_video), fontSize = 12.sp)
                                         }
                                         TextButton(
-                                            onClick = { onUpdate(segment.copy(manualVideoUri = null)) },
+                                            onClick = { onSetManualVideo(null) },
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                             modifier = Modifier.height(28.dp)
                                         ) {
@@ -3243,7 +3267,7 @@ private fun SegmentCard(
                                     }
                                     manualTailAsset != null -> {
                                         val thumbBitmap = remember(manualTailAsset.localUri) {
-                                            runCatching { BitmapFactory.decodeFile(manualTailAsset.localUri)?.asImageBitmap() }.getOrNull()
+                                            decodeBurstThumbnail(manualTailAsset.localUri, 256)?.asImageBitmap()
                                         }
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,

@@ -36,6 +36,26 @@ import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.R
 
 /**
+ * 只解码缩略图需要的大小：先读文件头拿尺寸（inJustDecodeBounds），再按目标边长算
+ * inSampleSize 降采样解码。直接 decodeFile 会把整张原图的像素全铺进内存，几张手机原图
+ * 就能把列表页顶到 OOM。
+ */
+internal fun decodeBurstThumbnail(path: String, targetPx: Int = 256): android.graphics.Bitmap? =
+    runCatching {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= targetPx ||
+            bounds.outHeight / (sample * 2) >= targetPx
+        ) {
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeFile(path, options)
+    }.getOrNull()
+
+/**
  * 一格参考位：要么是一张图，要么是尾帧占位，要么是空着的「选择」格。
  *
  * [locked] 表示这一格来自公共素材，本段不能单独改；要改就先断开引用。
@@ -153,7 +173,7 @@ private fun BurstRefTile(
             }
             cell.localPath.isNotBlank() -> {
                 val bitmap = remember(cell.localPath) {
-                    runCatching { BitmapFactory.decodeFile(cell.localPath)?.asImageBitmap() }.getOrNull()
+                    decodeBurstThumbnail(cell.localPath, 256)?.asImageBitmap()
                 }
                 if (bitmap != null) {
                     Image(

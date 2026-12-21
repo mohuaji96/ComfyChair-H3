@@ -34,6 +34,30 @@ object GalleryUndo {
         return items.filter { it.promptId !in promptIds } to removed
     }
 
+    /**
+     * Split the entries a deletion took off the list into the phone's own entries and the job ids
+     * that still have to be deleted on the server. A requested id with no entry on the list still
+     * goes to the server, as it did before the list was shown.
+     */
+    fun planDeletion(
+        removed: List<IndexedValue<GalleryItem>>,
+        requested: Set<String>
+    ): Pair<List<GalleryItem>, Set<String>> {
+        val entries = removed.map { it.value }
+        val local = entries.filter { it.localOnly }
+        val onList = entries.map { it.promptId }.toSet()
+        val remote = entries.filter { !it.localOnly }.map { it.promptId }.toSet() +
+            (requested - onList)
+        return local to remote
+    }
+
+    /**
+     * Entries a deletion removed, the phone's own among them: a mixed delete that took its local
+     * entries too must not read as "some items failed".
+     */
+    fun succeededCount(localSucceeded: Int, remoteSucceeded: Int): Int =
+        localSucceeded.coerceAtLeast(0) + remoteSucceeded.coerceAtLeast(0)
+
     /** Put [removed] back where they were; entries that sat next to each other keep their order. */
     fun restore(items: List<GalleryItem>, removed: List<IndexedValue<GalleryItem>>): List<GalleryItem> {
         val out = items.toMutableList()

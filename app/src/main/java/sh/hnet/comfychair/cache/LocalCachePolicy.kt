@@ -49,6 +49,30 @@ object LocalCachePolicy {
         p.edit().putStringSet(KEY_FAVORITES, next).apply()
     }
 
+    /** Drop these keys from the favourites once their entries are deleted or evicted. */
+    fun removeFavorites(context: Context, keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        val p = prefs(context)
+        val current = favorites(context)
+        val next = current - keys.toSet()
+        if (next.size == current.size) return
+        p.edit().putStringSet(KEY_FAVORITES, next).apply()
+    }
+
+    fun removeFavorite(context: Context, key: String) = removeFavorites(context, listOf(key))
+
+    /**
+     * How many of [keys] the user actually favourited. Favourites outlive deletions in older
+     * versions, so counting the whole set could exceed the entries on screen and make a count
+     * of what clearing the cache removes negative.
+     */
+    fun favoriteCount(keys: Collection<String>, favorites: Set<String>): Int =
+        keys.count { it in favorites }
+
+    /** Entries emptying the cache removes: never negative, whatever the favourite set holds. */
+    fun removableCount(total: Int, retainedFavorites: Int): Int =
+        (total - retainedFavorites).coerceAtLeast(0)
+
     /**
      * Items the user removed on purpose. Background prefetching skips them, so emptying the cache
      * cannot silently refill itself on the next refresh; opening the item again clears the mark.

@@ -420,8 +420,8 @@ private fun SizePanel(state: CommonGenerationState, viewModel: BaseGenerationVie
                 SectionLabel(stringResource(R.string.label_aspect_ratio), modifier = Modifier.weight(1f))
                 SizeBaseToggle(keepWidth) { selected ->
                     viewModel.editSize(id) { params ->
-                        if (params.sizeLocked && params.validSize() == null) params
-                        else params.finishSize().copy(sizeKeepWidth = selected)
+                        val next = params.finishSize().copy(sizeKeepWidth = selected)
+                        if (next.sizeLocked && next.validSize() == null) next.copy(editingWidth = null) else next
                     }
                 }
             }
@@ -883,6 +883,8 @@ private fun ParameterChip(
                 Column(
                     modifier = Modifier
                         .width(PopupWidth)
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {

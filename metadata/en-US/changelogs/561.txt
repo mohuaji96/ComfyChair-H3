@@ -1,0 +1,27 @@
+v0.9.8.8382.682-h3
+Updates:
+- Made the size picker scrollable so common sizes stay reachable on compact screens or with the keyboard open
+- Counted decimal numbers (such as 1.5 or 0.8) as a single word in prompt counts
+- Kept original images out of disk cache in Memory-only gallery mode while preserving the gallery metadata list
+- Cleaned up unreferenced local image and audio files when deleting burst projects or assets
+Fixes:
+- Fixed aspect-ratio drift at larger alignment steps when the fixed side snapped without recalculating the other side
+- Fixed lingering boundary warning after swapping dimensions and unresponsive fixed-side toggle on invalid locked input
+- Fixed dangling arrow in prompt optimization history when an entry has zero words
+- Fixed local-only gallery items (such as extracted frames) reappearing after undo timeout instead of being deleted locally
+- Fixed media viewer showing a previous video when swiping quickly across uncached videos on slow networks
+- Fixed negative deletion count in the gallery cache-clear dialog when saved favorites exceeded visible items
+- Fixed rebuilt cache-fallback entries not showing the missing placeholder when no local file exists
+- Fixed deleting a burst reference audio removing files still shared by copied projects
+- Fixed batch-applying burst assets dropping other inherited public reference images
+- Fixed rapid burst edits allowing an older autosave to overwrite newer changes
+- Fixed burst segment reordering or deletion clearing all custom segment names and shifting per-segment UI state
+- Fixed deleting a burst asset leaving dangling manual tail-frame references and tail-frame extraction overwriting concurrent edits
+- Fixed burst reference and tail-frame thumbnails decoding full-resolution bitmaps into memory
+- Fixed H3 Studio overwriting another server's draft after switching servers
+- Fixed Story Composer carrying picks from the previous content profile into the newly selected profile
+- Fixed Tag Composer profile switches not applying new defaults immediately, section rerolls modifying locked sections, and excluded tags remaining in composed prompts
+- Fixed shared-server jobs being claimed as local jobs and concurrent queue refreshes dropping newly registered jobs
+- Fixed initial WebSocket handshake failures staying stuck in Connecting and re-login skipping automatic reconnect
+- Fixed redundant queue polling during active runs and missing failure details in the last-failure card
+- Fixed empty numeric parameter fields bypassing validation and restored out-of-range custom fields not showing errors

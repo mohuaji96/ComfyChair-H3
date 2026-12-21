@@ -334,9 +334,10 @@ class MediaViewerViewModel : ViewModel() {
                 currentVideoUri = null,
                 isLoading = true
             )
+            val requestedIndex = index
             viewModelScope.launch {
                 MediaCache.awaitPrefetchCompletion(key)
-                showFromCache(item, key)
+                showFromCache(requestedIndex, item, key)
             }
         } else {
             // Content not cached - load from server
@@ -351,9 +352,11 @@ class MediaViewerViewModel : ViewModel() {
     }
 
     /**
-     * Show item from cache after prefetch completes.
+     * Show item from cache after prefetch completes. The answer only lands if the page that asked
+     * for it ([requestedIndex], [key]) is still the one on screen; a fast swipe drops it instead.
      */
-    private fun showFromCache(item: MediaViewerItem, key: MediaCacheKey) {
+    private fun showFromCache(requestedIndex: Int, item: MediaViewerItem, key: MediaCacheKey) {
+        if (!isStillShowing(requestedIndex, key.keyString)) return
         if (item.isVideo) {
             val uri = MediaCache.getCachedVideoUri(key)
             _uiState.value = _uiState.value.copy(
@@ -367,6 +370,17 @@ class MediaViewerViewModel : ViewModel() {
                 isLoading = false
             )
         }
+    }
+
+    /** True while the page asked for ([requestedIndex], [requestedKey]) is still the one shown. */
+    private fun isStillShowing(requestedIndex: Int, requestedKey: String): Boolean {
+        val state = _uiState.value
+        return MediaViewerLoadGuard.isCurrent(
+            requestedIndex = requestedIndex,
+            requestedKey = requestedKey,
+            currentIndex = state.currentIndex,
+            currentKey = MediaViewerLoadGuard.keyAt(state.items, state.currentIndex)
+        )
     }
 
     /**
@@ -419,10 +433,12 @@ class MediaViewerViewModel : ViewModel() {
 
     private fun loadCurrentItem() {
         val state = _uiState.value
+        val requestedIndex = state.currentIndex
         val item = state.currentItem ?: return
         val context = applicationContext ?: return
 
         val key = item.toCacheKey()
+        val requestedKey = MediaViewerLoadGuard.keyOf(item)
 
         // Check if already cached
         if (item.isVideo) {
@@ -443,6 +459,8 @@ class MediaViewerViewModel : ViewModel() {
             if (item.isVideo) {
                 // Fetch video and create URI in one step
                 val uri = MediaCache.fetchVideoUri(key, item.subfolder, item.type, context)
+                // The user may have swiped on while the video was loading: never overwrite that page.
+                if (!isStillShowing(requestedIndex, requestedKey)) return@launch
                 _uiState.value = _uiState.value.copy(
                     currentVideoUri = uri,
                     isLoading = false
@@ -453,6 +471,7 @@ class MediaViewerViewModel : ViewModel() {
                 } else {
                     MediaCache.fetchImage(key, item.subfolder, item.type)
                 }
+                if (!isStillShowing(requestedIndex, requestedKey)) return@launch
                 _uiState.value = _uiState.value.copy(
                     currentBitmap = bitmap,
                     isLoading = false

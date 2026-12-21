@@ -71,6 +71,13 @@ object SubmitPreflight {
     }
 
     /**
+     * Placeholder-only preflight for screens whose workflow is prepared without the server's node definitions:
+     * refuses invalid JSON and any unresolved `{{...}}` template variable, and leaves COMBO values untouched.
+     * Used at the common submit entry so TTI/TTV/ITI/ITV can never post a raw placeholder either.
+     */
+    fun checkResolved(promptJson: String): List<Issue> = prepare(promptJson) { _, _ -> null }.issues
+
+    /**
      * @param lookup returns the legal COMBO options for (classType, input) or null when the
      * server definition is unknown. Unknown definitions are left untouched rather than guessed.
      */

@@ -114,7 +114,8 @@ fun StoryComposerScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
 
-    var picks by remember { mutableStateOf<Map<String, StoryPick>>(emptyMap()) }
+    // 键上档位：切 SFW/NSFW 后必须立刻丢掉上一档的已选词并读目标档存档，不能混写。
+    var picks by remember(profile) { mutableStateOf<Map<String, StoryPick>>(emptyMap()) }
     var detail by rememberSaveable { mutableStateOf(true) }
     var dialogue by rememberSaveable { mutableStateOf(false) }
     var pov by rememberSaveable { mutableStateOf(false) }

@@ -52,21 +52,39 @@ internal fun GenerationParams.typeSide(text: String, isWidth: Boolean): Generati
 internal fun GenerationParams.finishSize(): GenerationParams {
     val side = editingWidth ?: return this
     val typed = (if (side) width else height).toIntOrNull()?.takeIf { it in 1..4096 } ?: return this
-    val snapped = alignedSide(typed.toDouble(), sizeStep).toString()
-    return copy(width = if (side) snapped else width, height = if (side) height else snapped, editingWidth = null)
+    val snapped = alignedSide(typed.toDouble(), sizeStep)
+    val snappedText = snapped.toString()
+    if (!sizeLocked) {
+        return copy(width = if (side) snappedText else width, height = if (side) height else snappedText, editingWidth = null)
+    }
+    val reference = sizeReference ?: return copy(
+        width = if (side) snappedText else width, height = if (side) height else snappedText, editingWidth = null
+    )
+    val exact = partnerExact(snapped, side, reference)
+    val other = alignedSide(exact, sizeStep).toString()
+    return copy(
+        width = if (side) snappedText else other,
+        height = if (side) other else snappedText,
+        editingWidth = null,
+        sizeClipped = exact > 4096 || exact < maxOf(16, sizeStep)
+    )
 }
 
 /** Picking a shape only changes the side it fills; the lock switch is left as the user set it. */
 internal fun GenerationParams.withRatio(reference: Pair<Int, Int>): GenerationParams {
     val anchor = if (sizeKeepWidth) width else height
     val typed = anchor.toIntOrNull()?.takeIf { it in 1..4096 } ?: return this
-    val exact = partnerExact(typed, sizeKeepWidth, reference)
+    val snapped = alignedSide(typed.toDouble(), sizeStep)
+    val exact = partnerExact(snapped, sizeKeepWidth, reference)
     val other = alignedSide(exact, sizeStep).toString()
-    val next = copy(
-        width = if (sizeKeepWidth) anchor else other, height = if (sizeKeepWidth) other else anchor,
-        sizeReference = reference, editingWidth = sizeKeepWidth, sizeClipped = false
-    ).finishSize()
-    return next.copy(sizeClipped = exact > 4096 || exact < maxOf(16, sizeStep))
+    val snappedText = snapped.toString()
+    return copy(
+        width = if (sizeKeepWidth) snappedText else other,
+        height = if (sizeKeepWidth) other else snappedText,
+        sizeReference = reference,
+        editingWidth = null,
+        sizeClipped = exact > 4096 || exact < maxOf(16, sizeStep)
+    )
 }
 
 internal fun GenerationParams.withPreset(w: Int, h: Int): GenerationParams = copy(
@@ -94,6 +112,7 @@ internal fun GenerationParams.swapSize(): GenerationParams {
     if (done.validSize() == null) return this
     return done.copy(
         width = done.height, height = done.width,
-        sizeReference = done.sizeReference?.let { it.second to it.first }
+        sizeReference = done.sizeReference?.let { it.second to it.first },
+        sizeClipped = false
     )
 }

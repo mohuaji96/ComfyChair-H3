@@ -139,7 +139,7 @@ class TagComposerViewModel(application: Application) : AndroidViewModel(applicat
         // Only seed untouched slots — unless the catalogue itself changed, in which case the
         // defaults were re-decided and a stale saved selection would keep outranking them.
         val applied = stateStore.loadDefaultsVersion(mode)
-        val reseed = lib.version.isNotBlank() && applied != lib.version
+        val reseed = TagDefaults.needsReseed(lib, applied)
         val out = TagDefaults.ignored(lib, picks)
 
         // "Untouched" is judged against the saved selection, never against `out`: the
@@ -261,6 +261,9 @@ class TagComposerViewModel(application: Application) : AndroidViewModel(applicat
         } else null
         // 两档的「近期抽过」互不相干，带过去只会让 SFW 头几抽莫名其妙地空。
         recent.clear()
+        // 新档有自己的一套 defaultIgnored / defaultLocked：切过来立刻套用（并记录该档的
+        // defaults 版本），否则新档的默认关闭项与默认锁定段要等到下次重启才生效。
+        applyDefaults()
         pruneOrRoll()
     }
 
@@ -354,7 +357,8 @@ class TagComposerViewModel(application: Application) : AndroidViewModel(applicat
         draw("整段重抽") { engine, mutable ->
             library.value.categories
                 .filter { it.group == group }
-                .forEach { engine.randomize(mutable, it.id) }
+                // 其他被锁住的段不能在这一步的冲突修复里被改动。
+                .forEach { engine.randomize(mutable, it.id, holdGroups = lockedGroups) }
         }
     }
 

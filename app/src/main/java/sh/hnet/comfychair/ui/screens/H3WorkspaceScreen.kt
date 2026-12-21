@@ -73,8 +73,15 @@ fun H3WorkspaceScreen(
     useAsSource: UseAsSource? = null
 ) {
     val version by WorkflowManager.workflowsVersion.collectAsState()
-    // 折叠状态按「工作流 + 页签」各存一份：切页签回来还是刚才的样子，换模板不继承别人的。
+    // 折叠状态按「服务器 + 工作流 + 页签」各存一份：切页签回来还是刚才的样子，换模板或
+    // 换服务器都不继承别人的。
     val sectionState = rememberSaveableStateHolder()
+    val connectionState by sh.hnet.comfychair.connection.ConnectionManager.connectionState.collectAsState()
+    val currentServerId = when (val state = connectionState) {
+        is sh.hnet.comfychair.connection.ConnectionState.Connected -> state.serverId
+        is sh.hnet.comfychair.connection.ConnectionState.OfflineConnected -> state.serverId
+        else -> null
+    }
     var pickerFor by remember { mutableStateOf<H3Plan.Area?>(null) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -329,7 +336,7 @@ fun H3WorkspaceScreen(
                     onSwitch = { pickerFor = tab },
                     onOpenSettings = onOpenWorkflowSettings
                 )
-                sectionState.SaveableStateProvider("${selected.id}|${tab.name}") {
+                sectionState.SaveableStateProvider("${currentServerId.orEmpty()}|${selected.id}|${tab.name}") {
                     H3StudioContent(
                         workflowId = selected.id,
                         area = tab,

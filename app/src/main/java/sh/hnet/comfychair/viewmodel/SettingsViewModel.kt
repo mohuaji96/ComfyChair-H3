@@ -35,9 +35,9 @@ import sh.hnet.comfychair.storage.BackupManager
 import sh.hnet.comfychair.burst.BurstWatchService
 import sh.hnet.comfychair.storage.BackupRestore
 import sh.hnet.comfychair.storage.CredentialStorage
-import sh.hnet.comfychair.storage.GalleryMetadataCache
 import sh.hnet.comfychair.storage.LoraTriggerStore
 import sh.hnet.comfychair.storage.MediaStorageMode
+import sh.hnet.comfychair.storage.MediaStoragePolicy
 import sh.hnet.comfychair.storage.PromptPresetStorage
 import sh.hnet.comfychair.storage.RestoreResult
 import sh.hnet.comfychair.storage.ServerStorage
@@ -564,11 +564,12 @@ class SettingsViewModel : ViewModel() {
         AppSettings.setMediaStorageMode(context, mode)
         _mediaStorageMode.value = mode
 
-        // The gallery list is kept only for offline mode, i.e. with storage on the device
-        if (mode != MediaStorageMode.DEVICE) GalleryMetadataCache.clearAllCaches(context)
+        // The gallery's record list stays on disk in every mode (it is not media); only the media
+        // bytes follow the mode below, so memory-only keeps the list while dropping the files.
 
         // As at startup (MainContainerActivity), so the switch needs no restart: the screens' media stay where they are
         // shown, only where they're kept changes
+        MediaCache.setMemoryOnlyMode(!MediaStoragePolicy.writesOriginalsToDisk(mode))
         if (mode == MediaStorageMode.MEMORY_ONLY) {
             MediaStateHolder.enforceMemoryOnly(context)
             MediaCache.setMemoryFirstMode(true)

@@ -9,6 +9,10 @@ import sh.hnet.comfychair.R
  */
 object ValidationUtils {
 
+    /** Error for a required numeric field the user cleared (a workflow that doesn't use the field hides it and never validates it). */
+    private fun required(context: Context?): String =
+        context?.getString(R.string.error_required) ?: "Required"
+
     /**
      * Validate dimension value (width/height) for image generation.
      * @param value The dimension value as string
@@ -43,7 +47,7 @@ object ValidationUtils {
         min: Int = 1,
         max: Int = 255
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val intValue = value.toIntOrNull()
         return if (intValue == null || intValue !in min..max) {
             context?.getString(R.string.error_steps_range) ?: "Must be $min-$max"
@@ -64,7 +68,7 @@ object ValidationUtils {
         min: Float = 0.0f,
         max: Float = 100.0f
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val floatValue = value.toFloatOrNull()
         return if (floatValue == null || floatValue !in min..max) {
             context?.getString(R.string.error_cfg_range) ?: "Must be $min-$max"
@@ -97,7 +101,7 @@ object ValidationUtils {
      * theirs, which the server checks).
      */
     fun validateLength(value: String, context: Context? = null): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val intValue = value.toIntOrNull()
         return if (intValue == null || intValue < 1) {
             context?.getString(R.string.error_length_range) ?: "Must be at least 1"
@@ -137,7 +141,7 @@ object ValidationUtils {
         min: Int = 1,
         max: Int = 120
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val intValue = value.toIntOrNull()
         return if (intValue == null || intValue !in min..max) {
             context?.getString(R.string.error_fps_range) ?: "Must be $min-$max"
@@ -167,7 +171,7 @@ object ValidationUtils {
         context: Context? = null,
         min: Long = 0
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val longValue = value.toLongOrNull()
         return if (longValue == null || longValue < min) {
             context?.getString(R.string.error_seed_range) ?: "Must be $min or greater"
@@ -188,7 +192,7 @@ object ValidationUtils {
         min: Float = 0.0f,
         max: Float = 1.0f
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val floatValue = value.toFloatOrNull()
         return if (floatValue == null || floatValue !in min..max) {
             context?.getString(R.string.error_denoise_range) ?: "Must be $min-$max"
@@ -209,7 +213,7 @@ object ValidationUtils {
         min: Int = 1,
         max: Int = 64
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val intValue = value.toIntOrNull()
         return if (intValue == null || intValue !in min..max) {
             context?.getString(R.string.error_batch_size_range) ?: "Must be $min-$max"
@@ -230,7 +234,7 @@ object ValidationUtils {
         min: Float = 0.01f,
         max: Float = 8.0f
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val floatValue = value.toFloatOrNull()
         return if (floatValue == null || floatValue !in min..max) {
             context?.getString(R.string.error_scale_by_range) ?: "Must be $min-$max"
@@ -251,7 +255,7 @@ object ValidationUtils {
         min: Int = -24,
         max: Int = -1
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val intValue = value.toIntOrNull()
         return if (intValue == null || intValue !in min..max) {
             context?.getString(R.string.error_clip_layer_range) ?: "Must be $min to $max"
@@ -275,7 +279,7 @@ object ValidationUtils {
      * ±9223372036854775807, which [validateInt] can't hold).
      */
     fun validateWholeNumber(value: String, context: Context? = null, min: Long? = null, max: Long? = null): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val number = value.toLongOrNull()
             ?: return context?.getString(R.string.error_invalid_integer) ?: "Must be a whole number"
         if (min != null && number < min) return context?.getString(R.string.error_value_min, min) ?: "Minimum: $min"
@@ -289,7 +293,7 @@ object ValidationUtils {
         min: Int? = null,
         max: Int? = null
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val intValue = value.toIntOrNull()
             ?: return context?.getString(R.string.error_invalid_integer) ?: "Must be a whole number"
 
@@ -316,7 +320,7 @@ object ValidationUtils {
         min: Float? = null,
         max: Float? = null
     ): String? {
-        if (value.isEmpty()) return null
+        if (value.isBlank()) return required(context)
         val floatValue = value.toFloatOrNull()
             ?: return context?.getString(R.string.error_invalid_number) ?: "Must be a number"
 
