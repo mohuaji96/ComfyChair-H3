@@ -89,6 +89,17 @@ class BuiltInWorkflowIntegrityTest {
     }
 
     @Test
+    fun everyWorkflowResource_isListedForLoading() {
+        // The shrunk release build loads built-ins from the written-out list (reflection over R misses them there):
+        // a workflow file without its entry would silently not exist in the app
+        // WorkflowManager holds no context here; the list itself is what has to cover every file
+        val raw = rawFiles().map { it.nameWithoutExtension }.toSet()
+        val listed = WorkflowManager.BUILT_IN_WORKFLOWS.map { it.first }.toSet()
+        assertEquals("workflow files not listed: " + (raw - listed), emptySet<String>(), raw - listed)
+        assertEquals("listed without a file: " + (listed - raw), emptySet<String>(), listed - raw)
+    }
+
+    @Test
     fun newQwenAndMossWorkflows_areBuiltInWithTheirPromises() {
         val expected = mapOf(
             "tti_qwen_image_2_1.json" to Triple("Qwen Image 2.1", WorkflowType.TTI, emptyList<Int>()),
