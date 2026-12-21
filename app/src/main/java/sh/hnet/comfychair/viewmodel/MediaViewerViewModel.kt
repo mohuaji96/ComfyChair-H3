@@ -23,6 +23,7 @@ import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.cache.MediaCacheKey
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.repository.GalleryRepository
+import sh.hnet.comfychair.repository.GalleryUndo
 import sh.hnet.comfychair.ui.components.SourceMedia
 import sh.hnet.comfychair.ui.components.mediaOriginKey
 import sh.hnet.comfychair.ui.components.readShownVideo
@@ -174,7 +175,9 @@ class MediaViewerViewModel : ViewModel() {
         val id: Long,
         val promptId: String,
         val removed: List<IndexedValue<MediaViewerItem>>,
-        val previousIndex: Int
+        val previousIndex: Int,
+        /** When the Undo bar went up: what is left of its time moves on to the gallery. */
+        val shownAt: Long = android.os.SystemClock.elapsedRealtime()
     )
     private var pendingDeletion: PendingDeletion? = null
     private var nextDeletionId = 0L
@@ -596,7 +599,9 @@ class MediaViewerViewModel : ViewModel() {
     private fun handOverPendingDeletion() {
         val deletion = pendingDeletion ?: return
         pendingDeletion = null
-        if (!GalleryRepository.getInstance().deleteWithUndo(setOf(deletion.promptId))) reportNoConnection()
+        // The viewer's bar has been up for a moment: the rest of its time goes to the gallery's bar
+        val left = GalleryUndo.carryOverMs(android.os.SystemClock.elapsedRealtime() - deletion.shownAt)
+        if (!GalleryRepository.getInstance().deleteWithUndo(setOf(deletion.promptId), left)) reportNoConnection()
     }
 
     /** No connection: nothing reaches the server, so say so rather than let the items come back unannounced. */

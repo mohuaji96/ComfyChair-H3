@@ -58,6 +58,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
@@ -97,6 +99,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
 import sh.hnet.comfychair.ui.components.LocalMediaViewer
 import sh.hnet.comfychair.ui.components.ServerStatusLamp
 import sh.hnet.comfychair.ui.components.mediaOrigin
@@ -135,7 +138,7 @@ fun GalleryScreen(
     // Emptying the cache also drops the dates and prompts recorded for those files; that is not
     // something to do on a stray tap.
     var showClearConfirm by remember { mutableStateOf(false) }
-    // Deleting a batch is irreversible and takes every output of the task with it.
+    // Deleting a batch takes every output of the task with it; the bar that follows offers Undo.
     var showDeleteConfirm by remember { mutableStateOf(false) }
     // The filter survives configuration changes and page switches; a gallery that silently jumps
     // back to "all" is worse than no filter at all.
@@ -229,6 +232,21 @@ fun GalleryScreen(
                 }
             }
         }
+    }
+
+    // Entries leave the list first and come back on Undo until the bar is over (the viewer hands over
+    // what is left of its own bar when it closes). The repository ends the offer; the bar follows it.
+    val undoOffer by galleryViewModel.pendingUndo.collectAsState()
+    val appSnackbar = LocalAppSnackbarHostState.current
+    LaunchedEffect(undoOffer?.id) {
+        val offer = undoOffer ?: return@LaunchedEffect
+        val host = appSnackbar ?: return@LaunchedEffect
+        val result = host.showSnackbar(
+            message = context.resources.getQuantityString(R.plurals.msg_deleted_from_history, offer.count, offer.count),
+            actionLabel = context.getString(R.string.button_undo),
+            duration = SnackbarDuration.Indefinite
+        )
+        if (result == SnackbarResult.ActionPerformed) galleryViewModel.undoPendingDeletion()
     }
 
     // Helper function to convert GalleryItems to MediaViewerItems

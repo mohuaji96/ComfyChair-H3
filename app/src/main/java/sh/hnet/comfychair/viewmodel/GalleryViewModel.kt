@@ -24,6 +24,7 @@ import sh.hnet.comfychair.cache.LocalCachePolicy
 import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.cache.MediaCacheKey
 import sh.hnet.comfychair.repository.GalleryRepository
+import sh.hnet.comfychair.repository.GalleryUndo
 import sh.hnet.comfychair.storage.SequenceStore
 import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.util.ShareFiles
@@ -128,6 +129,14 @@ class GalleryViewModel : ViewModel() {
     private val _events = MutableSharedFlow<GalleryEvent>()
     val events: SharedFlow<GalleryEvent> = _events.asSharedFlow()
 
+    /** The deletion the gallery is offering Undo for; null once it is put back or sent. */
+    val pendingUndo: StateFlow<GalleryUndo.Offer?> = repository.pendingUndo
+
+    /** Put back the entries of the deletion still on offer. */
+    fun undoPendingDeletion() {
+        repository.undoPendingDeletion()
+    }
+
     init {
         // Observe repository state and combine with local selection state
         viewModelScope.launch {
@@ -217,16 +226,10 @@ class GalleryViewModel : ViewModel() {
 
     fun deleteItem(item: GalleryItem) {
         DebugLogger.i(TAG, "Deleting item: ${item.promptId}")
-        viewModelScope.launch {
-            val success = repository.deleteItem(item)
-            if (success) {
-                DebugLogger.d(TAG, "Delete successful")
-                _events.emit(GalleryEvent.ShowToast(R.string.msg_history_item_deleted_success))
-            } else {
-                DebugLogger.w(TAG, "Delete failed")
-                _events.emit(GalleryEvent.ShowToast(R.string.error_history_item_delete))
-            }
-        }
+        // Off the list now, gone from the server when the Undo bar is over; nothing deleted without a connection
+        if (repository.deleteWithUndo(setOf(item.promptId))) return
+        DebugLogger.w(TAG, "Delete failed")
+        viewModelScope.launch { _events.emit(GalleryEvent.ShowToast(R.string.error_history_item_delete)) }
     }
 
     // Selection mode functions
@@ -273,22 +276,16 @@ class GalleryViewModel : ViewModel() {
         val selectedItems = getSelectedItems()
         if (selectedItems.isEmpty()) return
 
-        viewModelScope.launch {
-            // Get unique prompt IDs (multiple items can share the same promptId)
-            val promptIds = selectedItems.map { it.promptId }.distinct().toSet()
-            val successCount = repository.deleteItems(promptIds)
-            val failCount = promptIds.size - successCount
-
-            // Show result toast
-            if (failCount == 0) {
-                _events.emit(GalleryEvent.ShowToast(R.string.msg_items_deleted_success))
-            } else {
-                _events.emit(GalleryEvent.ShowToast(R.string.msg_some_items_failed_to_delete))
-            }
-
-            // Clear selection after delete
-            clearSelection()
+        // Get unique prompt IDs (multiple items can share the same promptId)
+        val promptIds = selectedItems.map { it.promptId }.distinct().toSet()
+        if (!repository.deleteWithUndo(promptIds)) {
+            // No connection: nothing was deleted, so the selection stays for another try
+            viewModelScope.launch { _events.emit(GalleryEvent.ShowToast(R.string.error_history_item_delete)) }
+            return
         }
+
+        // Clear selection after delete
+        clearSelection()
     }
 
     fun getSelectedItems(): List<GalleryItem> {

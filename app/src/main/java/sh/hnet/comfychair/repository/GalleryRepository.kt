@@ -16,12 +16,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import sh.hnet.comfychair.ComfyUIClient
+import sh.hnet.comfychair.R
 import sh.hnet.comfychair.cache.LocalCachePolicy
 import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.cache.MediaCacheKey
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.storage.GalleryMetadataCache
+import sh.hnet.comfychair.util.AppErrors
 import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.viewmodel.GalleryItem
 
@@ -116,6 +118,25 @@ class GalleryRepository private constructor() {
 
     // Track items being deleted to filter them from refresh results
     private val pendingDeletions = mutableSetOf<String>()
+
+    // ---- A deletion leaves the list first and reaches the server only when its Undo time is up ----
+    /** Guard for everything below: the list, the offer and the timer change together. */
+    private val undoLock = Any()
+
+    /** The deletion on offer: off the list, not yet sent. */
+    private class PendingRemoval(
+        val id: Long,
+        val promptIds: Set<String>,
+        val removed: List<IndexedValue<GalleryItem>>,
+        val timer: Job
+    )
+
+    private var pendingRemoval: PendingRemoval? = null
+    private var nextRemovalId = 0L
+    private val _pendingUndo = MutableStateFlow<GalleryUndo.Offer?>(null)
+
+    /** The deletion the gallery is offering Undo for, if any; null once it is put back or sent. */
+    val pendingUndo: StateFlow<GalleryUndo.Offer?> = _pendingUndo.asStateFlow()
 
     // ---- One refresh at a time; a request that arrives meanwhile is replayed ----
     private val refreshGate = Any()
@@ -524,7 +545,8 @@ class GalleryRepository private constructor() {
 
             // Also append locally extracted frames so they show up under "提取帧" tab
             if (context != null) {
-                val frames = scanExtractedFrames(context)
+                // A frame on offer for Undo is off the list like any other entry: the scan would put it back.
+                val frames = scanExtractedFrames(context).filter { it.promptId !in deletionsSnapshot }
                 if (frames.isNotEmpty()) {
                     val frameNames = frames.map { it.filename }.toSet()
                     items = frames + items.filter { it.filename !in frameNames }
@@ -881,6 +903,8 @@ class GalleryRepository private constructor() {
      */
     fun clearCache() {
         DebugLogger.i(TAG, "Clearing cache")
+        // A deletion still on offer goes with the list it was taken from
+        synchronized(undoLock) { detachPendingLocked(null) }
         _galleryItems.value = emptyList()
         listVersion.incrementAndGet()
         _lastRefreshTime.value = 0L
@@ -1045,9 +1069,85 @@ class GalleryRepository private constructor() {
         }
     }
 
-    fun deleteWithUndo(promptIds: Set<String>): Boolean {
+    /**
+     * Take these jobs off the list and offer Undo for [windowMs]; the server is told when the time is
+     * up. False when there is no connection, so the caller can say nothing was deleted.
+     */
+    fun deleteWithUndo(promptIds: Set<String>, windowMs: Long = GalleryUndo.WINDOW_MS): Boolean {
+        if (promptIds.isEmpty()) return true
         if (comfyUIClient == null) return false
-        deleteNow(promptIds)
+        var replaced: Set<String>? = null
+        var id = 0L
+        synchronized(undoLock) {
+            // One Undo at a time: an earlier one still on offer is sent before this one takes its place
+            replaced = detachPendingLocked(null)
+            val (left, removed) = GalleryUndo.hide(_galleryItems.value, promptIds)
+            if (removed.isNotEmpty()) {
+                id = ++nextRemovalId
+                _galleryItems.value = left
+                listVersion.incrementAndGet()
+                synchronized(pendingDeletions) { pendingDeletions.addAll(promptIds) }
+                val timer = scope.launch {
+                    delay(windowMs.coerceAtLeast(0L))
+                    commitPendingRemoval(id)
+                }
+                pendingRemoval = PendingRemoval(id, promptIds, removed, timer)
+                _pendingUndo.value = GalleryUndo.Offer(id, removed.size)
+            }
+        }
+        replaced?.let { sendToServer(it) }
+        if (id == 0L) {
+            // None of these were on the list: nothing to offer Undo for, send them straight away
+            deleteNow(promptIds)
+        }
         return true
+    }
+
+    /** Put back the entries of the deletion still on offer. False when nothing is on offer. */
+    fun undoPendingDeletion(): Boolean {
+        synchronized(undoLock) {
+            val pending = pendingRemoval ?: return false
+            pendingRemoval = null
+            pending.timer.cancel()
+            _pendingUndo.value = null
+            _galleryItems.value = GalleryUndo.restore(_galleryItems.value, pending.removed)
+            listVersion.incrementAndGet()
+            synchronized(pendingDeletions) { pendingDeletions.removeAll(pending.promptIds) }
+        }
+        return true
+    }
+
+    /** The Undo time is up: send the deletion to the server now. */
+    private fun commitPendingRemoval(ifId: Long?) {
+        val promptIds: Set<String>
+        synchronized(undoLock) {
+            promptIds = detachPendingLocked(ifId) ?: return
+        }
+        sendToServer(promptIds)
+    }
+
+    /** Take the deletion on offer (or the one with [ifId]) off the offer; its job ids come back. Hold [undoLock]. */
+    private fun detachPendingLocked(ifId: Long?): Set<String>? {
+        val pending = pendingRemoval ?: return null
+        if (ifId != null && pending.id != ifId) return null
+        pendingRemoval = null
+        pending.timer.cancel()
+        _pendingUndo.value = null
+        return pending.promptIds
+    }
+
+    /** Delete on the server. The entries are already off the list; the ids stay hidden until this is done. */
+    private fun sendToServer(promptIds: Set<String>) {
+        if (comfyUIClient == null) {
+            // Connection gone: nothing was deleted, so the entries come back on the next refresh
+            synchronized(pendingDeletions) { pendingDeletions.removeAll(promptIds) }
+            return
+        }
+        scope.launch {
+            val deleted = deleteItems(promptIds)
+            if (deleted < promptIds.size) {
+                applicationContext?.let { AppErrors.report(it, R.string.msg_some_items_failed_to_delete) }
+            }
+        }
     }
 }

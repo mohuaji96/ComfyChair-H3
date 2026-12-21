@@ -12,3 +12,4 @@ Fixes:
 - Outfits and random outfit no longer touch locked sections; merging a library keeps the outfits shipped in the imported file; excluded words stay visible and restorable in the management panel
 - Removing a middle pose or act removes the matching item in the other column; changing cast, outfit, place or world clears downstream options that no longer fit
 - Drafts are stored per server; burst background watching stops after repeated failures; recovery retries once connected; H3 waiting status counts only H3 jobs; the burst project count refreshes on return
+- Deletions in the gallery can be undone: Undo in the message bar puts the items back, and the Undo time left when the viewer closes carries over
