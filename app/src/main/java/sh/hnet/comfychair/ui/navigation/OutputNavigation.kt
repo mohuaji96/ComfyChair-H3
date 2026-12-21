@@ -71,6 +71,12 @@ fun isSettingsRoute(route: String?): Boolean =
     route == MainRoute.Settings.route || SettingsRoute.all.any { it.route == route }
 
 /**
+ * Whether back at [route] is the last one there is: the screen the main screen was opened at ([startRoute]), with
+ * nothing on top of it. That back sends the whole app to the background instead of closing it.
+ */
+fun isLastBack(route: String?, startRoute: String): Boolean = route != null && route == startRoute
+
+/**
  * 切到某个页签的页面：点底栏换页签、页内换来源、结果提示条的「查看」、用作素材，都走这里。
  *
  * 这类切换不算历史的一步。栈底永远是打开主界面时停的那一页（[startRoute]），当前页签的页面压在它上面；

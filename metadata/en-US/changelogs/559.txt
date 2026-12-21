@@ -1,5 +1,6 @@
 v0.9.8.8382.680-h3
 Updates:
+- The last back on the main screen sends the app to the background instead of closing it; opening it again returns to the same page
 - The app package is much smaller; features and data are unchanged
 - Built-in Qwen Image 2.1, Qwen Image 2.1 Turbo and MOSS Image text-to-image workflows, plus four edit workflows: Qwen Image 2.1 Edit, Qwen Image 2.1 Turbo Edit, Qwen Image 2.1 Background Removal and MOSS Image Edit
 - Edit workflows take as many reference images as they support, up to 15 (MOSS Image Edit up to 9); references are numbered in order and can be paged through, moved, replaced or removed

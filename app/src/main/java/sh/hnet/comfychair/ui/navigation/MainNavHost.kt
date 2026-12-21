@@ -5,6 +5,8 @@ import sh.hnet.comfychair.ui.components.generation.SourceSwitchOverlay
 import sh.hnet.comfychair.ui.components.generation.SourceSwitchAnchors
 import sh.hnet.comfychair.ui.components.generation.LocalSourceSwitchAnchors
 import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -283,6 +285,17 @@ fun MainNavHost(
     val currentScreen = mainRouteOf(currentRoute)
     val currentTab = currentScreen?.outputTab
     val sourceSwitchAnchors = remember { SourceSwitchAnchors() }
+
+    // The last back (the tab the main screen was opened at, nothing on top of it) sends the whole app to the
+    // background instead of closing it: screens and data stay as they are for the next time it is opened. Registered
+    // before the pages, so their own back handlers (menus, selections, the viewer, the settings pages, and another
+    // tab's way back to this one) run first.
+    val activity = remember(context) {
+        generateSequence(context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
+    }
+    BackHandler(enabled = isLastBack(currentRoute, startDestination) && activity != null) {
+        activity?.moveTaskToBack(true)
+    }
 
     // A change in Settings may need the generation screens reloaded: tell the activity when the user leaves the tab
     var wasInSettings by remember { mutableStateOf(false) }
