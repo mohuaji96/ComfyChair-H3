@@ -526,6 +526,7 @@
     <string name="h3_burst_saved">Saved</string>
     <string name="h3_burst_saving">Saving…</string>
     <string name="h3_burst_save_failed">Save failed</string>
+    <string name="h3_burst_exit_save_failed">Save failed, so the editor stays open. Your changes are still here.</string>
     <string name="h3_burst_audio_ignored_hint">Current workflow does not support audio, %1$d audio tracks ignored</string>
     <string name="h3_burst_clear_audios">Clear all audio</string>
     <string name="h3_burst_auto_saved">Auto-saved</string>

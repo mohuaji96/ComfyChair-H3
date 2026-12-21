@@ -2,6 +2,7 @@ package sh.hnet.comfychair.ui.screens
 
 import android.app.Activity
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -114,6 +115,8 @@ import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.storage.GalleryMetadataCache
 import sh.hnet.comfychair.storage.SequenceStore
 import sh.hnet.comfychair.ui.components.rememberLazyBitmap
+import sh.hnet.comfychair.ui.navigation.GalleryBackStep
+import sh.hnet.comfychair.ui.navigation.galleryBackStep
 import sh.hnet.comfychair.viewmodel.ConnectionStatus
 import sh.hnet.comfychair.viewmodel.GalleryEvent
 import sh.hnet.comfychair.viewmodel.GalleryItem
@@ -161,8 +164,8 @@ fun GalleryScreen(
     LaunchedEffect(Unit) { galleryViewModel.reloadSequences(context) }
 
     // 连拍页先进「项目文件夹」，点开某一个才看它的分段。空串代表还在文件夹层。
+    // 换分类时收起（见分类按钮）；页面重建后回来还停在原来打开的文件夹
     var openChainId by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(categoryName) { openChainId = "" }
 
     // 同一份索引读两遍没意义：promptId -> 所属链，供筛选；链 -> 摘要，供文件夹列表。
     val sequenceIndex = remember(sequenceIds, context) {
@@ -203,6 +206,20 @@ fun GalleryScreen(
 
     // 文件夹层：连拍页还没点进某一个项目。
     val showingFolders = category == GalleryCategory.SEQUENCE && openChainId.isEmpty()
+    val inFolder = category == GalleryCategory.SEQUENCE && openChainId.isNotEmpty()
+
+    // 返回一步步收：先退出多选，再退出连拍文件夹；都没有才交给外层（回起始页签或退出主界面）。
+    // 左上角的叉、文件夹的返回按钮和系统返回走的是同一条
+    val backAStep: () -> Unit = {
+        when (galleryBackStep(uiState.isSelectionMode, inFolder)) {
+            GalleryBackStep.CLEAR_SELECTION -> galleryViewModel.clearSelection()
+            GalleryBackStep.LEAVE_FOLDER -> openChainId = ""
+            GalleryBackStep.PASS_TO_HOST -> Unit
+        }
+    }
+    BackHandler(enabled = galleryBackStep(uiState.isSelectionMode, inFolder) != GalleryBackStep.PASS_TO_HOST) {
+        backAStep()
+    }
 
     // Check offline mode
     val isOfflineMode = remember { AppSettings.isOfflineMode(context) }
@@ -495,7 +512,7 @@ fun GalleryScreen(
             windowInsets = WindowInsets(0, 0, 0, 0),
             navigationIcon = {
                 if (uiState.isSelectionMode) {
-                    IconButton(onClick = { galleryViewModel.clearSelection() }) {
+                    IconButton(onClick = backAStep) {
                         Icon(Icons.Default.Close, contentDescription = stringResource(R.string.button_cancel_selection))
                     }
                 }
@@ -567,7 +584,11 @@ fun GalleryScreen(
                 FilterChip(
                     selected = category == option,
                     onClick = {
-                        categoryName = option.name
+                        if (categoryName != option.name) {
+                            categoryName = option.name
+                            // 真的换了分类才收起连拍文件夹
+                            openChainId = ""
+                        }
                         // Selection is invisible once it is filtered out, and deleting what the
                         // user cannot see is not a surprise worth keeping.
                         if (uiState.isSelectionMode) galleryViewModel.clearSelection()
@@ -634,7 +655,7 @@ fun GalleryScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             TextButton(
-                                onClick = { openChainId = "" },
+                                onClick = backAStep,
                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                             ) {
                                 Text(

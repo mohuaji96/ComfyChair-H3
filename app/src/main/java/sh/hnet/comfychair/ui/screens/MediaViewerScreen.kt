@@ -5,6 +5,7 @@ package sh.hnet.comfychair.ui.screens
 import android.content.Context
 import android.graphics.Bitmap
 import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -100,6 +101,8 @@ import sh.hnet.comfychair.ui.components.rememberViewerDismissState
 import sh.hnet.comfychair.ui.components.shared.CircleArrowButton
 import sh.hnet.comfychair.ui.components.shared.TooltipIconButton
 import sh.hnet.comfychair.ui.components.viewerSwipeToDismiss
+import sh.hnet.comfychair.ui.navigation.ViewerBackStep
+import sh.hnet.comfychair.ui.navigation.viewerBackStep
 import sh.hnet.comfychair.util.AppErrors
 import sh.hnet.comfychair.viewmodel.MediaViewerEvent
 import sh.hnet.comfychair.viewmodel.MediaViewerViewModel
@@ -132,9 +135,10 @@ fun MediaViewerScreen(
     // Back into the origin when the host can fly it there, else a fade
     fun animateClose() {
         if (dismiss.closing) return
-        if (onRequestClose(dismiss.closeFrom(with(density) { 28.dp.toPx() }))) {
-            dismiss.markClosing()
-        } else {
+        val flying = onRequestClose(dismiss.closeFrom(with(density) { 28.dp.toPx() }))
+        // 关上从这一刻算起：淡出也要马上把返回让给下面那个处理器，不然这两百毫秒里再按一下会落到下一层
+        dismiss.markClosing()
+        if (!flying) {
             scope.launch {
                 dismiss.fadeOut()
                 onClose()
@@ -166,7 +170,8 @@ fun MediaViewerScreen(
     }
 
     // System back: the same shrink as the swipe, driven by the back progress; cancelling brings the media back
-    PredictiveBackHandler(enabled = !dismiss.closing) { progress ->
+    val backStep = viewerBackStep(dismiss.closing)
+    PredictiveBackHandler(enabled = backStep == ViewerBackStep.PREDICTIVE_CLOSE) { progress ->
         val wasPlaying = pauseVideo(context, currentIsVideo)
         try {
             dismiss.start()
@@ -180,6 +185,9 @@ fun MediaViewerScreen(
             throw e
         }
     }
+    // 查看器正在关闭（画面飞回缩略图或淡出）时，返回由这里吃掉：第一次返回已经把它关上了，
+    // 紧接着再按一下以前会穿到下面那一页，多退一层
+    BackHandler(enabled = backStep == ViewerBackStep.SWALLOW) { }
 
     // Handle events
     LaunchedEffect(Unit) {

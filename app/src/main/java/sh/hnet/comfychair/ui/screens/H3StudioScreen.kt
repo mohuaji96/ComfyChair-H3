@@ -1496,6 +1496,7 @@ fun H3StudioContent(
                         onTextChange = { update(draft.copy(prompt = it)) },
                         placeholder = stringResource(R.string.h3_prompt_hint),
                         fullscreenTitle = stringResource(R.string.h3_prompt_title),
+                        undoKey = "h3",
                         fullscreenPrimaryText = stringResource(R.string.h3_generate),
                         fullscreenPrimaryEnabled = !busy && client != null && !draft.mpOutOfRange,
                         onFullscreenPrimary = { submit(front = false) }

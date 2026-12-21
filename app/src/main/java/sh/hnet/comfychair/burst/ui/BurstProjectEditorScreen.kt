@@ -3,6 +3,7 @@ package sh.hnet.comfychair.burst.ui
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
@@ -53,6 +54,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -60,12 +63,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +87,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.R
@@ -107,6 +114,7 @@ import sh.hnet.comfychair.ui.components.H3PickedSource
 import sh.hnet.comfychair.ui.components.H3AssetViewHintRow
 import sh.hnet.comfychair.ui.components.H3SourcePickerSheet
 import sh.hnet.comfychair.ui.components.LocalMediaViewer
+import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
 import sh.hnet.comfychair.ui.components.h3LocalAssetItem
 import sh.hnet.comfychair.ui.components.h3MarkViewHintSeen
 import sh.hnet.comfychair.ui.components.h3ViewHintSeen
@@ -131,6 +139,7 @@ import sh.hnet.comfychair.ui.components.H3PanelChips
 import sh.hnet.comfychair.ui.components.H3ParamChip
 import sh.hnet.comfychair.ui.components.H3ParamHelpDialog
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
 import sh.hnet.comfychair.ui.components.H3SeedField
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -191,6 +200,9 @@ private data class H3TurboKeys(
 /** 二采卡片里会弹数值框的三项：与主屏同一套标题、单位与范围。 */
 private enum class BurstNumberParam { SECOND_PASS_MP, SECOND_PASS_STEPS, RTX_SCALE }
 
+/** 连拍编辑器最新一次改动：编号与那一份项目，给存盘协程读。 */
+private data class EditorEdit(val revision: Int, val project: BurstProject)
+
 /**
  * 连拍项目编辑器。
  *
@@ -201,12 +213,19 @@ private enum class BurstNumberParam { SECOND_PASS_MP, SECOND_PASS_STEPS, RTX_SCA
 fun BurstProjectEditorScreen(
     initialProject: BurstProject,
     store: BurstProjectStore,
+    /** 改动都存好了（或者没有改动）才调用，由上一层真正退一层。 */
     onBack: () -> Unit,
-    onSaveAndExit: (BurstProject) -> Unit,
+    /** 登记「请退出」：系统返回、关窗这些路进来时，由编辑器自己先存再退。 */
+    onRegisterExitRequest: ((() -> Unit)?) -> Unit,
     onSubmitProject: (BurstProject) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val snackbar = LocalAppSnackbarHostState.current
+    // 退出前要确认改动都落了盘：每次改动编一个号，存盘成功确认它写下的那个号
+    val saveGate = remember { BurstEditorSaveGate() }
+    val saveMutex = remember { Mutex() }
+    val latestEdit = remember { AtomicReference(EditorEdit(0, initialProject)) }
 
     var project by remember { mutableStateOf(initialProject) }
     var saveStateText by remember { mutableStateOf(context.getString(R.string.h3_burst_saved)) }
@@ -291,19 +310,72 @@ fun BurstProjectEditorScreen(
     val isTurbo = turboKeys?.complete == true
     var seedAuto by remember(project.workflowId) { mutableStateOf(H3Seed.autoRandom(context)) }
 
+    /** 把最新一次改动写盘；成功就确认它记下的编号。 */
+    suspend fun saveLatest(): Boolean {
+        val edit = latestEdit.get()
+        val ok = withContext(Dispatchers.IO) {
+            saveMutex.withLock { runCatching { store.saveProject(edit.project) }.isSuccess }
+        }
+        if (ok) saveGate.onSaved(edit.revision)
+        return ok
+    }
+
     fun markTouched(updated: BurstProject) {
-        project = updated.copy(updatedAt = System.currentTimeMillis())
+        val next = updated.copy(updatedAt = System.currentTimeMillis())
+        val revision = saveGate.onEdited()
+        project = next
+        latestEdit.set(EditorEdit(revision, next))
         saveStateText = context.getString(R.string.h3_burst_saving)
         scope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching { store.saveProject(project) }.isSuccess
-            }
-            saveStateText = if (ok) {
-                context.getString(R.string.h3_burst_auto_saved)
-            } else {
-                context.getString(R.string.h3_burst_save_failed)
+            val ok = saveLatest()
+            // 期间又改过的话，让那一次自己的保存去报状态
+            if (saveGate.latestRevision == revision) {
+                saveStateText = context.getString(
+                    if (ok) R.string.h3_burst_auto_saved else R.string.h3_burst_save_failed
+                )
             }
         }
+    }
+
+    /**
+     * 编辑器唯一的退出路（左上角箭头、系统返回、下滑关窗都走这里）：
+     * 改动都存好了就走，还有没存的先存再走；存失败留在原地，并给一个「重试」。
+     * 存到一半再按一次直接不理，不会连退两层。
+     */
+    fun requestExit() {
+        when (saveGate.onExitRequest()) {
+            EditorExitDecision.IGNORE -> Unit
+            EditorExitDecision.LEAVE -> onBack()
+            EditorExitDecision.SAVE_THEN_LEAVE -> {
+                saveStateText = context.getString(R.string.h3_burst_saving)
+                scope.launch {
+                    var ok = saveLatest()
+                    // 存盘期间又改了几笔：接着存，直到最新的一份也落了盘才走
+                    while (ok && saveGate.dirty) ok = saveLatest()
+                    if (ok) {
+                        onBack()
+                    } else {
+                        saveGate.onExitSaveFailed()
+                        saveStateText = context.getString(R.string.h3_burst_save_failed)
+                        val host = snackbar ?: return@launch
+                        val result = host.showSnackbar(
+                            message = context.getString(R.string.h3_burst_exit_save_failed),
+                            actionLabel = context.getString(R.string.button_retry),
+                            duration = SnackbarDuration.Indefinite
+                        )
+                        if (result == SnackbarResult.ActionPerformed) requestExit()
+                    }
+                }
+            }
+        }
+    }
+
+    // 返回键 / 返回手势：和左上角箭头、关窗走同一条退出路
+    val latestRequestExit = rememberUpdatedState { requestExit() }
+    BackHandler { latestRequestExit.value() }
+    DisposableEffect(Unit) {
+        onRegisterExitRequest { latestRequestExit.value() }
+        onDispose { onRegisterExitRequest(null) }
     }
 
     fun assetOf(id: String?): BurstAsset? = project.assets.firstOrNull { it.id == id }
@@ -857,7 +929,7 @@ fun BurstProjectEditorScreen(
                     navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
                     actionIconContentColor = MaterialTheme.colorScheme.onBackground
                 ),                navigationIcon = {
-                    IconButton(onClick = { onSaveAndExit(project) }) {
+                    IconButton(onClick = { requestExit() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = stringResource(R.string.h3_burst_back)
@@ -2884,7 +2956,8 @@ private fun SegmentCard(
                         text = segment.prompt,
                         onTextChange = { onUpdate(segment.copy(prompt = it)) },
                         placeholder = stringResource(R.string.h3_burst_segment_prompt_hint),
-                        fullscreenTitle = stringResource(R.string.h3_burst_segment_prompt_label)
+                        fullscreenTitle = stringResource(R.string.h3_burst_segment_prompt_label),
+                        undoKey = "burst:${segment.id}"
                     )
 
                     Spacer(Modifier.height(8.dp))

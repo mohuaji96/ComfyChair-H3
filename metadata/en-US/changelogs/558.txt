@@ -1,4 +1,6 @@
 v0.9.8.8382.679-h3
+Updates:
+- Reworked Back: switching tabs or sources no longer piles up history; Back from any tab returns to the page the app opened on, and a second Back leaves the main screen; switching away and back keeps that tab's scroll position, gallery filter and open burst folder
 Fixes:
 - Clearing the queue now removes only your own waiting jobs and never wipes other people's jobs on the server
 - Replacing a shared asset in a burst copy no longer deletes the image the original project still uses
@@ -13,3 +15,9 @@ Fixes:
 - Removing a middle pose or act removes the matching item in the other column; changing cast, outfit, place or world clears downstream options that no longer fit
 - Drafts are stored per server; burst background watching stops after repeated failures; recovery retries once connected; H3 waiting status counts only H3 jobs; the burst project count refreshes on return
 - Deletions in the gallery can be undone: Undo in the message bar puts the items back, and the Undo time left when the viewer closes carries over
+- In the gallery, Back leaves the selection first and then the burst folder instead of jumping straight out; a rebuilt page keeps the burst folder that was open
+- The story composer's Back is the same everywhere: its arrow, system Back and the bottom tab all return to the prompt composer first
+- Leaving the burst editor is one path: the arrow, system Back and closing the window all save pending changes first; a failed save stays in the editor and offers Retry; a quick double press leaves only one level
+- Pressing Back while the viewer is closing no longer takes the screen underneath with it
+- Undoing a cleared prompt no longer disappears with the page: come back to that field within two minutes and the text can still be restored
+- On the import-from-server page, the back arrow during a download cancels the download first, the same as system Back

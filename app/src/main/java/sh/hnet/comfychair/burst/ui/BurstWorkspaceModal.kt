@@ -71,6 +71,8 @@ fun BurstWorkspaceModal(
     var currentScreen by remember { mutableStateOf(initialScreen) }
     var screenStack by remember { mutableStateOf(listOf(initialScreen)) }
     var currentProject by remember { mutableStateOf<BurstProject?>(null) }
+    // 编辑器登记的「请退出」：改动存好了它自己会退，存不好就留在原地
+    var editorExitRequest by remember { mutableStateOf<(() -> Unit)?>(null) }
     var projects by remember { mutableStateOf<List<BurstProject>>(emptyList()) }
     var tasks by remember { mutableStateOf<List<BurstTaskSnapshot>>(emptyList()) }
     // 读不出来的文件：列表里看不到它们，但也不能装作没有。
@@ -181,8 +183,8 @@ fun BurstWorkspaceModal(
             false
         }
 
-    fun navigateBack() {
-        if (back()) return
+    /** 退一层：弹一层页，或者在工作区根上关掉整个窗口。 */
+    fun popScreen() {
         if (screenStack.size > 1) {
             val newStack = screenStack.dropLast(1)
             screenStack = newStack
@@ -190,6 +192,19 @@ fun BurstWorkspaceModal(
         } else {
             onDismissRequest()
         }
+    }
+
+    fun navigateBack() {
+        if (back()) return
+        // 编辑器那一页先问它自己：有改动要先存，存好了才退；没登记就按普通页退
+        if (currentScreen == BurstScreen.Editor) {
+            val requestExit = editorExitRequest
+            if (requestExit != null) {
+                requestExit()
+                return
+            }
+        }
+        popScreen()
     }
 
     /**
@@ -325,17 +340,9 @@ fun BurstWorkspaceModal(
                                     store = projectStore,
                                     onBack = {
                                         refreshProjects()
-                                        navigateBack()
+                                        popScreen()
                                     },
-                                    onSaveAndExit = { updated ->
-                                        scope.launch(Dispatchers.IO) {
-                                            projectStore.saveProject(updated)
-                                            refreshProjects()
-                                            withContext(Dispatchers.Main) {
-                                                navigateBack()
-                                            }
-                                        }
-                                    },
+                                    onRegisterExitRequest = { editorExitRequest = it },
                                     onSubmitProject = { toSubmit ->
                                         val client = ConnectionManager.clientOrNull
                                         if (client == null) {
@@ -365,7 +372,7 @@ fun BurstWorkspaceModal(
                                     }
                                 )
                             } else {
-                                navigateBack()
+                                popScreen()
                             }
                         }
                         BurstScreen.TaskManager -> {

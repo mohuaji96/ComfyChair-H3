@@ -82,6 +82,7 @@ import sh.hnet.comfychair.R
 import sh.hnet.comfychair.task.OptimizeRunner
 import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
 import sh.hnet.comfychair.ui.components.DialogStatusBarIcons
+import sh.hnet.comfychair.ui.components.PromptClearUndo
 import sh.hnet.comfychair.ui.components.PromptOptimizeSheet
 import sh.hnet.comfychair.ui.components.config.CommonGenerationState
 import sh.hnet.comfychair.ui.components.shared.PromptPresetDropdown
@@ -111,6 +112,8 @@ fun PromptDock(
     spellCheckEnabled: Boolean,
     generateEnabled: Boolean,
     onGenerate: () -> Unit,
+    /** 记住「清空的是哪一格」：离开这一页再回来，只要还在时限里且那一格还空着，原文还能撤销回来 */
+    undoKey: String,
     // The optimizer's template is written for still images, so only the image-from-text screen offers it.
     optimizeEnabled: Boolean = false
 ) {
@@ -122,24 +125,30 @@ fun PromptDock(
     var showOptimizeSheet by rememberSaveable { mutableStateOf(false) }
     val optimizeAction: (() -> Unit)? = if (optimizeEnabled) ({ showOptimizeSheet = true }) else null
 
+    val snackbar = LocalAppSnackbarHostState.current
+    val scope = rememberCoroutineScope()
+    val positiveKey = "$undoKey:positive"
+    val negativeKey = "$undoKey:negative"
+    fun keyOf(tab: PromptTab) = if (tab == PromptTab.POSITIVE) positiveKey else negativeKey
+
     val positiveChange: (String) -> Unit = {
+        PromptClearUndo.onTyped(positiveKey, it)
         onPositiveChange(it)
         presetViewModel.clearActivePreset()
     }
 
-    val snackbar = LocalAppSnackbarHostState.current
-    val scope = rememberCoroutineScope()
+    val negativeChange: (String) -> Unit = {
+        PromptClearUndo.onTyped(negativeKey, it)
+        onNegativeChange(it)
+    }
 
     /**
      * Clearing takes the whole prompt away in one tap, and undoing happened to live nowhere, so
      * one wrong thumb press cost the text. Every clear now offers it back for a few seconds; the
      * preset marker comes back too, otherwise the next save would store a second copy of it.
+     * 记录留在 PromptClearUndo 里，不跟这一页走：切去别的页签再回来，提示条会再摆一次。
      */
-    fun clearWithUndo(tab: PromptTab) {
-        val cleared = if (tab == PromptTab.POSITIVE) state.positivePrompt else state.negativePrompt
-        if (cleared.isEmpty()) return
-        val preset = presetUiState.activePresetId
-        if (tab == PromptTab.POSITIVE) positiveChange("") else onNegativeChange("")
+    fun offerUndo(tab: PromptTab, cleared: String, preset: String?) {
         val host = snackbar ?: return
         scope.launch {
             val result = host.showSnackbar(
@@ -148,6 +157,7 @@ fun PromptDock(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
+                PromptClearUndo.clear()
                 if (tab == PromptTab.POSITIVE) {
                     onPositiveChange(cleared)
                     presetViewModel.restoreActivePreset(preset)
@@ -155,6 +165,25 @@ fun PromptDock(
                     onNegativeChange(cleared)
                 }
             }
+        }
+    }
+
+    fun clearWithUndo(tab: PromptTab) {
+        val cleared = if (tab == PromptTab.POSITIVE) state.positivePrompt else state.negativePrompt
+        if (cleared.isEmpty()) return
+        val preset = presetUiState.activePresetId
+        if (tab == PromptTab.POSITIVE) positiveChange("") else negativeChange("")
+        PromptClearUndo.record(keyOf(tab), cleared, tag = if (tab == PromptTab.POSITIVE) preset else null)
+        offerUndo(tab, cleared, preset)
+    }
+
+    // 回到这一页时（或全屏编辑关掉之后）：记录没过期、那一格还空着，就把「已清空 · 撤销」再摆出来
+    LaunchedEffect(editorTab) {
+        if (editorTab != null) return@LaunchedEffect
+        for (tab in listOf(PromptTab.POSITIVE, PromptTab.NEGATIVE)) {
+            val text = if (tab == PromptTab.POSITIVE) state.positivePrompt else state.negativePrompt
+            val offer = PromptClearUndo.pending(keyOf(tab), text) ?: continue
+            offerUndo(tab, offer.text, offer.tag)
         }
     }
 
@@ -178,7 +207,7 @@ fun PromptDock(
     } else {
         PromptComposer(
             text = state.negativePrompt,
-            onTextChange = onNegativeChange,
+            onTextChange = negativeChange,
             placeholderRes = R.string.hint_negative_prompt,
             spellCheckEnabled = spellCheckEnabled,
             onOpenFullscreen = { editorTab = PromptTab.NEGATIVE },
@@ -194,7 +223,9 @@ fun PromptDock(
             positive = state.positivePrompt,
             onPositiveChange = positiveChange,
             negative = state.negativePrompt,
-            onNegativeChange = onNegativeChange,
+            onNegativeChange = negativeChange,
+            positiveKey = positiveKey,
+            negativeKey = negativeKey,
             preview = preview,
             presetViewModel = presetViewModel,
             presetUiState = presetUiState,
@@ -361,6 +392,8 @@ private fun PromptEditor(
     onPositiveChange: (String) -> Unit,
     negative: String,
     onNegativeChange: (String) -> Unit,
+    positiveKey: String,
+    negativeKey: String,
     preview: Bitmap?,
     presetViewModel: PromptPresetViewModel,
     presetUiState: PromptPresetUiState,
@@ -405,6 +438,12 @@ private fun PromptEditor(
             undoText = text
             undoPreset = presetUiState.activePresetId
             undoTab = tab
+            // 这里也记一份：关掉全屏编辑之后，页面上的提示条还能把原文放回来
+            PromptClearUndo.record(
+                if (tab == PromptTab.POSITIVE) positiveKey else negativeKey,
+                text,
+                tag = if (tab == PromptTab.POSITIVE) undoPreset else null
+            )
             onTextChange("")
         }
     }
@@ -530,6 +569,7 @@ private fun PromptEditor(
                             modifier = Modifier.weight(1f)
                         )
                         TextButton(onClick = {
+                            PromptClearUndo.clear()
                             if (undoTab == PromptTab.POSITIVE) onPositiveChange(saved) else onNegativeChange(saved)
                             presetViewModel.restoreActivePreset(undoPreset)
                             undoText = null

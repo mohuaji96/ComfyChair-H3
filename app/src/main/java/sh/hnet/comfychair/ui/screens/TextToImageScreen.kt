@@ -182,6 +182,7 @@ fun TextToImageScreen(
             state = uiState,
             onPositiveChange = textToImageViewModel::onPositivePromptChange,
             onNegativeChange = textToImageViewModel::onNegativePromptChange,
+            undoKey = "t2i",
             preview = uiState.previewBitmap,
             presetViewModel = presetViewModel,
             presetUiState = presetUiState,

@@ -211,6 +211,7 @@ fun TextToVideoScreen(
             state = uiState,
             onPositiveChange = textToVideoViewModel::onPositivePromptChange,
             onNegativeChange = textToVideoViewModel::onNegativePromptChange,
+            undoKey = "t2v",
             preview = uiState.previewBitmap,
             presetViewModel = presetViewModel,
             presetUiState = presetUiState,

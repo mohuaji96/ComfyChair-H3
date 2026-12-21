@@ -305,6 +305,7 @@ fun ImageToVideoScreen(
             state = uiState,
             onPositiveChange = imageToVideoViewModel::onPositivePromptChange,
             onNegativeChange = imageToVideoViewModel::onNegativePromptChange,
+            undoKey = "i2v",
             preview = uiState.previewBitmap ?: sourceImage,
             presetViewModel = presetViewModel,
             presetUiState = presetUiState,

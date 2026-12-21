@@ -41,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -265,7 +266,7 @@ fun MainNavHost(
                     MainRoute.H3Workspace
                 }
             }
-            navController.navigateToScreen(route)
+            navController.switchToScreen(route, startDestination)
         }
     }
 
@@ -333,6 +334,17 @@ fun MainNavHost(
     val promptViewModel: PromptOptimizerViewModel = viewModel()
     val transitions = rememberScreenTransitions()
     val tabReselects = remember { MutableSharedFlow<MainRoute>(extraBufferCapacity = 1) }
+    // 已在某个页签上又点了一次：剧情页上先回词库，就在这一页则回到顶部，否则把这一页重新打开
+    fun reselectTab(route: MainRoute) {
+        when (reselectStep(currentScreen, route)) {
+            ReselectStep.STORY_BACK -> navController.backFromStory()
+            ReselectStep.SCROLL_TO_TOP -> tabReselects.tryEmit(route)
+            ReselectStep.REOPEN -> {
+                transitions.reopening = true
+                navController.reopenScreen(route)
+            }
+        }
+    }
     // A screen shown anew has started its transition by the time its entry is current
     LaunchedEffect(currentEntry?.id) { transitions.reopening = false }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -355,7 +367,7 @@ fun MainNavHost(
                     actionLabel = resources.getString(R.string.button_view),
                     duration = SnackbarDuration.Short
                 )
-                if (result == SnackbarResult.ActionPerformed) navController.navigateToScreen(route)
+                if (result == SnackbarResult.ActionPerformed) navController.switchToScreen(route, startDestination)
             }
         }
     }
@@ -369,7 +381,7 @@ fun MainNavHost(
             duration = SnackbarDuration.Long
         )
         if (result == SnackbarResult.ActionPerformed) {
-            navController.navigateToScreen(MainRoute.Settings)
+            navController.openSettings()
             navController.navigate(SettingsRoute.About.route)
             navController.navigate(SettingsRoute.WhatsNew.route)
         }
@@ -417,7 +429,7 @@ fun MainNavHost(
                                 bottomBarTopPx = coordinates.boundsInWindow().top.roundToInt()
                             }) {
                             MainNavigationBar(
-                                navController = navController,
+                                currentRoute = currentScreen,
                                 lastImageRoute = mainRouteOf(lastImageRoute) ?: MainRoute.TextToImage,
                                 lastVideoRoute = mainRouteOf(lastVideoRoute) ?: MainRoute.TextToVideo,
                                 lastPromptRoute = mainRouteOf(lastPromptRoute) ?: MainRoute.TagComposer,
@@ -426,15 +438,8 @@ fun MainNavHost(
                                 // the badge is the only sign of it while the user is elsewhere.
                                 h3JobCount = if (chainNow.active) maxOf(h3JobCount, 1) else h3JobCount,
                                 unseenResults = unseenResults.toSet(),
-                                onReopen = { route ->
-                                    if (currentEntry?.destination?.route == route.route) {
-                                        // On the screen itself: it scrolls back to its top
-                                        tabReselects.tryEmit(route)
-                                    } else {
-                                        transitions.reopening = true
-                                        navController.reopenScreen(route)
-                                    }
-                                }
+                                onShow = { route -> navController.switchToScreen(route, startDestination) },
+                                onReopen = { route -> reselectTab(route) }
                             )
                             }
                         }
@@ -459,7 +464,12 @@ fun MainNavHost(
                     // The source switch shows the other screens of its tab
                     CompositionLocalProvider(
                         LocalTabReselects provides tabReselects,
-                        LocalScreenNavigator provides { route: MainRoute -> navController.navigateToScreen(route) },
+                        LocalScreenNavigator provides { route: MainRoute ->
+                            // 齿轮打开的是设置列表，压在当前的页签上面（返回回到这一页）；
+                            // 其余的（页内换来源）都是换页签页面，不算历史的一步
+                            if (route == MainRoute.Settings) navController.openSettings()
+                            else navController.switchToScreen(route, startDestination)
+                        },
                         LocalSourceSwitchAnchors provides sourceSwitchAnchors
                     ) {
                         Box(Modifier.fillMaxSize()) {
@@ -507,13 +517,17 @@ fun MainNavHost(
                                 // Prompt composer tabs: TagComposer <-> StoryComposer
                                 composable(MainRoute.TagComposer.route) {
                                     TagComposerScreen(
-                                        onOpenStory = { navController.navigateToScreen(MainRoute.StoryComposer) }
+                                        // 打开剧情页算一步：剧情页的返回能退回到词库
+                                        onOpenStory = { navController.navigate(MainRoute.StoryComposer.route) { launchSingleTop = true } }
                                     )
                                 }
 
                                 composable(MainRoute.StoryComposer.route) {
+                                    // 左上角箭头、系统返回、底栏重选三条路都走 backFromStory：
+                                    // 上一页是词库就退一层，不是就换成词库
+                                    BackHandler { navController.backFromStory() }
                                     StoryComposerScreen(
-                                        onBack = { navController.navigateToScreen(MainRoute.TagComposer) }
+                                        onBack = { navController.backFromStory() }
                                     )
                                 }
 
@@ -522,7 +536,7 @@ fun MainNavHost(
                                     GalleryScreen(
                                         generationViewModel = generationViewModel,
                                         galleryViewModel = galleryViewModel,
-                                        onNavigateToSettings = { navController.navigateToScreen(MainRoute.Settings) },
+                                        onNavigateToSettings = { navController.openSettings() },
                                         onLogout = onLogout
                                     )
                                 }

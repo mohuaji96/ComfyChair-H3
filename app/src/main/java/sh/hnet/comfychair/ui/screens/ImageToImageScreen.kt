@@ -398,6 +398,7 @@ fun ImageToImageScreen(
             state = uiState,
             onPositiveChange = imageToImageViewModel::onPositivePromptChange,
             onNegativeChange = imageToImageViewModel::onNegativePromptChange,
+            undoKey = "i2i",
             preview = uiState.previewImage ?: sourceImage,
             presetViewModel = presetViewModel,
             presetUiState = presetUiState,

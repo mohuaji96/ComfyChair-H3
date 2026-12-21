@@ -37,35 +37,34 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.navigation.NavController
-import androidx.navigation.compose.currentBackStackEntryAsState
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.navigation.MainRoute
 import sh.hnet.comfychair.ui.navigation.OutputTab
-import sh.hnet.comfychair.ui.navigation.mainRouteOf
-import sh.hnet.comfychair.ui.navigation.navigateToScreen
 import sh.hnet.comfychair.ui.navigation.outputTab
 import sh.hnet.comfychair.ui.theme.LocalAppElevations
 
 /**
  * Five-tab bottom navigation: 生图 | 视频 | H3 | 提示词 | 图库.
  * Settings is placed in the top app bar gear icon of each main screen.
+ *
+ * Choosing a tab only switches the screen shown (no history step), so Back always goes to the screen the
+ * host opened with; the host keeps each tab's state for when it is chosen again.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MainNavigationBar(
-    navController: NavController,
+    currentRoute: MainRoute?,
     lastImageRoute: MainRoute,
     lastVideoRoute: MainRoute,
     lastPromptRoute: MainRoute = MainRoute.TagComposer,
     ownJobs: Map<OutputTab, Int>,
     h3JobCount: Int = 0,
     unseenResults: Set<OutputTab>,
-    /** Show a screen anew, as when first opened (its tab tapped again) */
+    /** Show a tab's screen */
+    onShow: (MainRoute) -> Unit,
+    /** The selected tab tapped again; the route is the tab's root screen */
     onReopen: (MainRoute) -> Unit
 ) {
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = mainRouteOf(navBackStackEntry?.destination?.route)
     val currentTab = currentRoute?.outputTab
     val promptSelected = currentRoute == MainRoute.TagComposer || currentRoute == MainRoute.StoryComposer
     val elevations = LocalAppElevations.current
@@ -91,8 +90,8 @@ fun MainNavigationBar(
             icon = Icons.Outlined.Image,
             badgeCount = ownJobs[OutputTab.IMAGE] ?: 0,
             badgeDot = OutputTab.IMAGE in unseenResults,
-            onClick = { navController.navigateToScreen(lastImageRoute) },
-            onReselect = { showFirstSource(navController, OutputTab.IMAGE, currentRoute) }
+            onClick = { onShow(lastImageRoute) },
+            onReselect = { showFirstSource(OutputTab.IMAGE, currentRoute, onShow) }
         )
         TabItem(
             selected = currentTab == OutputTab.VIDEO,
@@ -101,8 +100,8 @@ fun MainNavigationBar(
             icon = Icons.Outlined.Movie,
             badgeCount = ownJobs[OutputTab.VIDEO] ?: 0,
             badgeDot = OutputTab.VIDEO in unseenResults,
-            onClick = { navController.navigateToScreen(lastVideoRoute) },
-            onReselect = { showFirstSource(navController, OutputTab.VIDEO, currentRoute) }
+            onClick = { onShow(lastVideoRoute) },
+            onReselect = { showFirstSource(OutputTab.VIDEO, currentRoute, onShow) }
         )
         TabItem(
             selected = currentRoute == MainRoute.H3Workspace,
@@ -110,7 +109,7 @@ fun MainNavigationBar(
             selectedIcon = H3TabIcons.Filled,
             icon = H3TabIcons.Outlined,
             badgeCount = h3JobCount,
-            onClick = { navController.navigateToScreen(MainRoute.H3Workspace) },
+            onClick = { onShow(MainRoute.H3Workspace) },
             onReselect = { onReopen(MainRoute.H3Workspace) }
         )
         TabItem(
@@ -118,21 +117,16 @@ fun MainNavigationBar(
             label = stringResource(R.string.nav_tab_prompt),
             selectedIcon = Icons.Filled.EditNote,
             icon = Icons.Outlined.EditNote,
-            onClick = { navController.navigateToScreen(lastPromptRoute) },
-            onReselect = {
-                if (currentRoute != MainRoute.TagComposer) {
-                    navController.navigateToScreen(MainRoute.TagComposer)
-                } else {
-                    onReopen(MainRoute.TagComposer)
-                }
-            }
+            onClick = { onShow(lastPromptRoute) },
+            // On the story composer this is the same as its own Back: step back to the prompt composer
+            onReselect = { onReopen(MainRoute.TagComposer) }
         )
         TabItem(
             selected = currentRoute == MainRoute.Gallery,
             label = stringResource(R.string.nav_gallery),
             selectedIcon = Icons.Filled.PhotoLibrary,
             icon = Icons.Outlined.PhotoLibrary,
-            onClick = { navController.navigateToScreen(MainRoute.Gallery) },
+            onClick = { onShow(MainRoute.Gallery) },
             onReselect = { onReopen(MainRoute.Gallery) }
         )
     }
@@ -140,9 +134,9 @@ fun MainNavigationBar(
 }
 
 /** A tab tapped again: its first source (Text), as the source switch shows it; nothing when that's already shown. */
-private fun showFirstSource(navController: NavController, tab: OutputTab, current: MainRoute?) {
+private fun showFirstSource(tab: OutputTab, current: MainRoute?, onShow: (MainRoute) -> Unit) {
     val first = tab.sources.first().route
-    if (current != first) navController.navigateToScreen(first)
+    if (current != first) onShow(first)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

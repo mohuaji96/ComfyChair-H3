@@ -71,12 +71,38 @@ fun isSettingsRoute(route: String?): Boolean =
     route == MainRoute.Settings.route || SettingsRoute.all.any { it.route == route }
 
 /**
- * Show a screen. Every switch (tab, source, Gallery, Settings) is a step in the history, and Back retraces them; from
- * the first one it leaves the main activity for the login screen, which then leaves the app. A screen visited twice
- * shares its state, since the screens' view models belong to the activity, not to the history entry.
+ * 切到某个页签的页面：点底栏换页签、页内换来源、结果提示条的「查看」、用作素材，都走这里。
+ *
+ * 这类切换不算历史的一步。栈底永远是打开主界面时停的那一页（[startRoute]），当前页签的页面压在它上面；
+ * 所以任何页签的根页按返回，都回起始页签；起始页签的根页再按返回，才离开主界面回登录页。
+ * 被换下的页面连同它的状态（滚动位置、图库分类、打开的文件夹）一起记着，切回来时原样放回。
  */
-fun NavController.navigateToScreen(route: MainRoute) {
-    navigate(route.route) { launchSingleTop = true }
+fun NavController.switchToScreen(route: MainRoute, startRoute: String) {
+    navigate(route.route) {
+        popUpTo(startRoute) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+/** 打开设置列表：压在当前的页签上面，返回回到原来那一页。 */
+fun NavController.openSettings() {
+    navigate(MainRoute.Settings.route) { launchSingleTop = true }
+}
+
+/**
+ * 剧情页的返回（左上角箭头、系统返回、底栏重选都走它）：上一页是词库就退一层；
+ * 不是（比如切页签直接切过来的）就把剧情页换成词库。词库之前若留着状态，一并放回。
+ */
+fun NavController.backFromStory() {
+    when (storyBackStep(previousBackStackEntry?.destination?.route)) {
+        StoryBackStep.POP_BACK -> popBackStack()
+        StoryBackStep.SHOW_TAG_COMPOSER -> navigate(MainRoute.TagComposer.route) {
+            popUpTo(MainRoute.StoryComposer.route) { inclusive = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 }
 
 /**

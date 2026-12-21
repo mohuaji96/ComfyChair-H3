@@ -92,6 +92,8 @@ import sh.hnet.comfychair.ui.components.workflow.WorkflowImportHost
 import sh.hnet.comfychair.util.AppError
 import sh.hnet.comfychair.viewmodel.ServerImportViewModel
 import sh.hnet.comfychair.viewmodel.ServerListing
+import sh.hnet.comfychair.ui.navigation.ImportBackStep
+import sh.hnet.comfychair.ui.navigation.importBackStep
 import sh.hnet.comfychair.viewmodel.WorkflowManagementViewModel
 
 /**
@@ -119,7 +121,14 @@ fun ServerImportScreen(
     }
     var shownError by remember { mutableStateOf<AppError?>(null) }
 
-    BackHandler(enabled = state.downloadingPath != null) { listViewModel.cancelDownload() }
+    // 系统返回和左上角箭头走同一条：下载中先取消下载并留在原地，否则离开这一页
+    val leaveOrCancelDownload: () -> Unit = {
+        when (importBackStep(state.downloadingPath != null)) {
+            ImportBackStep.CANCEL_DOWNLOAD -> listViewModel.cancelDownload()
+            ImportBackStep.LEAVE -> onNavigateBack()
+        }
+    }
+    BackHandler(enabled = state.downloadingPath != null) { leaveOrCancelDownload() }
     WorkflowImportHost(viewModel) { id -> onOpenDetails(id) }
     // Multi-user servers: the file import instead
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -132,7 +141,7 @@ fun ServerImportScreen(
             title = { Text(stringResource(R.string.title_server_import)) },
             subtitle = serverName.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
             navigationIcon = {
-                TooltipIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.content_description_back), onNavigateBack)
+                TooltipIconButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.content_description_back), leaveOrCancelDownload)
             },
             windowInsets = WindowInsets(0, 0, 0, 0),
             scrollBehavior = scrollBehavior

@@ -70,6 +70,8 @@ fun PromptBox(
     onTextChange: (String) -> Unit,
     placeholder: String,
     fullscreenTitle: String,
+    /** 记住「清空的是哪一格」：离开这一页再回来，只要还在时限里且这一格还空着，原文还能撤销回来 */
+    undoKey: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     fullscreenPrimaryText: String = stringResource(R.string.h3_prompt_done),
@@ -83,10 +85,7 @@ fun PromptBox(
     val scope = rememberCoroutineScope()
     val latest = rememberUpdatedState(text)
 
-    fun clearWithUndo() {
-        if (text.isEmpty()) return
-        val backup = text
-        onTextChange("")
+    fun offerUndo(backup: String) {
         val host = snackbar ?: return
         scope.launch {
             val result = host.showSnackbar(
@@ -96,9 +95,26 @@ fun PromptBox(
             )
             // Only put it back when nothing new was typed in the meantime.
             if (result == SnackbarResult.ActionPerformed && latest.value.isEmpty()) {
+                PromptClearUndo.clear()
                 onTextChange(backup)
             }
         }
+    }
+
+    fun clearWithUndo() {
+        if (text.isEmpty()) return
+        val backup = text
+        onTextChange("")
+        // 原文记在这里，不跟着提示条走：切走这一页提示条会断，回来还照样能撤销
+        PromptClearUndo.record(undoKey, backup)
+        offerUndo(backup)
+    }
+
+    // 从别的页面回来、或者全屏编辑关掉之后：记录没过期、这一格还空着，就把「已清空 · 撤销」再摆出来
+    LaunchedEffect(showFullscreen) {
+        if (showFullscreen) return@LaunchedEffect
+        val offer = PromptClearUndo.pending(undoKey, latest.value) ?: return@LaunchedEffect
+        offerUndo(offer.text)
     }
 
     // The editor is its own window, so the page-level snackbar above would sit behind it and
@@ -115,7 +131,10 @@ fun PromptBox(
     Box(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = text,
-            onValueChange = onTextChange,
+            onValueChange = {
+                PromptClearUndo.onTyped(undoKey, it)
+                onTextChange(it)
+            },
             enabled = enabled,
             placeholder = {
                 Text(
@@ -199,7 +218,10 @@ fun PromptBox(
                     }
                     TextField(
                         value = text,
-                        onValueChange = onTextChange,
+                        onValueChange = {
+                            PromptClearUndo.onTyped(undoKey, it)
+                            onTextChange(it)
+                        },
                         enabled = enabled,
                         placeholder = { Text(placeholder) },
                         shape = RoundedCornerShape(24.dp),
@@ -230,6 +252,7 @@ fun PromptBox(
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = {
+                                PromptClearUndo.clear()
                                 onTextChange(saved)
                                 undoText = null
                             }) {
@@ -256,6 +279,7 @@ fun PromptBox(
                                 onClick = {
                                     if (text.isNotEmpty()) {
                                         undoText = text
+                                        PromptClearUndo.record(undoKey, text)
                                         onTextChange("")
                                     }
                                 },
