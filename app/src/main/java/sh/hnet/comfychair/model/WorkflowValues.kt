@@ -15,6 +15,9 @@ data class WorkflowValues(
     // 尺寸弹窗的偏好：对齐倍数（8/16/32/64）与点比例时保住的边。null = 用默认
     val sizeStep: Int? = null,
     val sizeKeepWidth: Boolean? = null,
+    val sizeLocked: Boolean = false,
+    val sizeReference: Pair<Int, Int>? = null,
+    val sizeClipped: Boolean = false,
     val steps: Int? = null,
     val cfg: Float? = null,
     val samplerName: String? = null,
@@ -76,6 +79,10 @@ data class WorkflowValues(
                 height = json.optInt("height").takeIf { it > 0 },
                 sizeStep = json.optInt("sizeStep", 0).takeIf { it > 0 },
                 sizeKeepWidth = if (json.has("sizeKeepWidth")) json.optBoolean("sizeKeepWidth") else null,
+                sizeLocked = json.optBoolean("sizeLocked"),
+                sizeReference = (json.optInt("sizeRefWidth") to json.optInt("sizeRefHeight"))
+                    .takeIf { (w, h) -> w in 1..4096 && h in 1..4096 },
+                sizeClipped = json.optBoolean("sizeClipped"),
                 steps = json.optInt("steps").takeIf { it > 0 },
                 cfg = json.optDouble("cfg").takeIf { !it.isNaN() }?.toFloat(),
                 samplerName = json.optString("samplerName").takeIf { it.isNotEmpty() },
@@ -123,6 +130,12 @@ data class WorkflowValues(
                 values.height?.let { put("height", it) }
                 values.sizeStep?.let { put("sizeStep", it) }
                 values.sizeKeepWidth?.let { put("sizeKeepWidth", it) }
+                if (values.sizeLocked) put("sizeLocked", true)
+                values.sizeReference?.let { (w, h) ->
+                    put("sizeRefWidth", w)
+                    put("sizeRefHeight", h)
+                }
+                if (values.sizeClipped) put("sizeClipped", true)
                 values.steps?.let { put("steps", it) }
                 values.cfg?.let { put("cfg", it.toDouble()) }
                 values.samplerName?.let { put("samplerName", it) }

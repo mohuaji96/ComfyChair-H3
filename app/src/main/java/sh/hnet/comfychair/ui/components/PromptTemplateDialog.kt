@@ -65,11 +65,11 @@ fun TemplateEditorDialog(
                     label = { Text(stringResource(R.string.tpl_name), fontSize = 11.sp) },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Text(
-                    stringResource(R.string.tpl_body_stats, body.lineSequence().count(), body.length),
-                    fontSize = 10.5.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 2.dp, top = 6.dp, bottom = 8.dp)
+                // 原来的「几行 · 多少字」位置不变，改走统一的计数口径
+                PromptCount(
+                    body,
+                    modifier = Modifier.padding(start = 2.dp, top = 6.dp, bottom = 8.dp),
+                    showLines = true
                 )
                 OutlinedTextField(
                     value = body,

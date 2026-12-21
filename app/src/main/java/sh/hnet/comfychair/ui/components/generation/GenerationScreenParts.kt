@@ -679,6 +679,7 @@ fun GenerationOptionsSheet(
             workflowId = state.selectedWorkflowId,
             modifier = Modifier.navigationBarsPadding(),
             onOpenNodeValues = openNodeValues,
+            sizeControl = { SizeControl(state, viewModel) },
             onResetDefaults = { confirmReset = true },
             customFields = customFields,
             customValues = state.customValues,

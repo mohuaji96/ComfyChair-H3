@@ -147,6 +147,7 @@ fun ConfigBottomSheetContent(
     modifier: Modifier = Modifier,
     // Opens the workflow's node values in the editor: the last row, for values the sheet doesn't show
     onOpenNodeValues: (() -> Unit)? = null,
+    sizeControl: (@Composable () -> Unit)? = null,
     // Sends this workflow's parameters back to the workflow's own defaults: the row after the node values, as a
     // closing action rather than another setting
     onResetDefaults: (() -> Unit)? = null,
@@ -247,7 +248,11 @@ fun ConfigBottomSheetContent(
                     }
                 }
                 is SheetItem.Fields -> item(key = item.key) {
-                    FieldRow(item.row, config, workflowName)
+                    if (sizeControl != null && item.row == listOf(OptionField.WIDTH, OptionField.HEIGHT)) {
+                        sizeControl()
+                    } else {
+                        FieldRow(item.row, config, workflowName)
+                    }
                 }
                 SheetItem.CustomHeader -> item(key = item.key) {
                     SectionHeader(

@@ -239,7 +239,8 @@ abstract class BaseGenerationViewModel<UiState> : ViewModel() {
             defaults = WorkflowManager.getWorkflowDefaultsById(workflowId),
             options = { fieldKey -> WorkflowManager.getNodeSpecificOptionsForField(workflowId, fieldKey) },
             fallback = fallback,
-            customFields = WorkflowManager.getWorkflowById(workflowId)?.customFields.orEmpty()
+            customFields = WorkflowManager.getWorkflowById(workflowId)?.customFields.orEmpty(),
+            context = applicationContext
         )
     }
 
@@ -279,7 +280,8 @@ abstract class BaseGenerationViewModel<UiState> : ViewModel() {
             defaults = WorkflowManager.getWorkflowDefaultsById(workflowId),
             options = { fieldKey -> WorkflowManager.getNodeSpecificOptionsForField(workflowId, fieldKey) },
             fallback = fallbackParams,
-            customFields = WorkflowManager.getWorkflowById(workflowId)?.customFields.orEmpty()
+            customFields = WorkflowManager.getWorkflowById(workflowId)?.customFields.orEmpty(),
+            context = applicationContext
         ).copy(
             positivePrompt = current.positivePrompt,
             negativePrompt = current.negativePrompt,
@@ -346,12 +348,28 @@ abstract class BaseGenerationViewModel<UiState> : ViewModel() {
         updateParams(save = error == null) { it.copy(height = height, heightError = error) }
     }
 
-    /** 尺寸弹窗的对齐倍数：只管软件算出来的边与手输打完后的对齐，不是要发给服务器的值。 */
-    fun onSizeStepChange(step: Int) =
-        updateParams { it.copy(sizeStep = if (step >= 1) step else it.sizeStep) }
+    internal fun editSize(workflowId: String, save: Boolean = true, change: (GenerationParams) -> GenerationParams) {
+        if (currentParams.selectedWorkflowId != workflowId) return
+        updateParams(save) { params ->
+            val next = change(params)
+            next.copy(
+                widthError = ValidationUtils.validateDimension(next.width, applicationContext),
+                heightError = ValidationUtils.validateDimension(next.height, applicationContext)
+            )
+        }
+    }
 
-    /** 点比例时保住哪一边：宽为准还是高为准。 */
-    fun onSizeKeepWidthChange(keepWidth: Boolean) = updateParams { it.copy(sizeKeepWidth = keepWidth) }
+    internal fun commitSize(id: String, side: Boolean? = null) {
+        val editing = currentParams.editingWidth ?: return
+        if (side != null && side != editing) return
+        editSize(id) { it.finishSize() }
+    }
+
+    internal fun resetSize() {
+        val id = currentParams.selectedWorkflowId
+        val defaults = WorkflowManager.getWorkflowDefaultsById(id)
+        editSize(id) { it.withDefaultSize(defaults, fallbackParams) }
+    }
 
     fun onMegapixelsChange(megapixels: String) {
         val error = ValidationUtils.validateMegapixels(megapixels, applicationContext)

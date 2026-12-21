@@ -97,6 +97,7 @@ import sh.hnet.comfychair.ui.components.H3ChoiceField
 import sh.hnet.comfychair.ui.components.H3NumberDialog
 import sh.hnet.comfychair.ui.components.H3ParamHelpDialog
 import sh.hnet.comfychair.ui.components.PromptBox
+import sh.hnet.comfychair.ui.components.PromptCount
 import sh.hnet.comfychair.ui.components.H3CommonParam
 import sh.hnet.comfychair.ui.components.H3CommonParamsGrid
 import sh.hnet.comfychair.ui.components.H3CommonParamsSheet
@@ -1431,7 +1432,10 @@ fun H3StudioContent(
         ) {
             // 1. 提示词
             item {
-                H3Card(title = stringResource(R.string.h3_prompt_title)) {
+                H3Card(
+                    title = stringResource(R.string.h3_prompt_title),
+                    trailing = { PromptCount(draft.prompt) }
+                ) {
                     // Only where a tail frame can live: this switch writes the declaration for
                     // that slot, and the other tabs have no such slot at all.
                     if (area == H3Plan.Area.R2V && draft.continuation.isNotBlank()) {

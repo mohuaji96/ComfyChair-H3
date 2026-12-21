@@ -23,7 +23,6 @@ object ValidationUtils {
         min: Int = 1,
         max: Int = 4096
     ): String? {
-        if (value.isEmpty()) return null
         val intValue = value.toIntOrNull()
         return if (intValue == null || intValue !in min..max) {
             context?.getString(R.string.error_dimension_range) ?: "Must be $min-$max"

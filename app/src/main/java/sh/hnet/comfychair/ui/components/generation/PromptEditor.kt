@@ -9,8 +9,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -98,6 +98,7 @@ import sh.hnet.comfychair.task.OptimizeRunner
 import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
 import sh.hnet.comfychair.ui.components.DialogStatusBarIcons
 import sh.hnet.comfychair.ui.components.PromptClearUndo
+import sh.hnet.comfychair.ui.components.PromptCount
 import sh.hnet.comfychair.ui.components.PromptOptimizeSheet
 import sh.hnet.comfychair.ui.components.config.CommonGenerationState
 import sh.hnet.comfychair.ui.components.shared.PromptPresetDropdown
@@ -306,36 +307,47 @@ private fun PromptComposer(
             verticalAlignment = Alignment.CenterVertically
         ) {
             leading?.invoke()
-            Box(
+            // 三行正文保持原样；字数另起一行放在正文下方、参数条上方，靠右，不占正文也不挡右侧按钮。
+            Column(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 76.dp)
-                    .padding(vertical = 6.dp),
-                contentAlignment = Alignment.TopStart
+                    .padding(vertical = 6.dp)
             ) {
-                if (text.isEmpty()) {
-                    Text(
-                        text = stringResource(placeholderRes),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.TopStart
+                ) {
+                    if (text.isEmpty()) {
+                        Text(
+                            text = stringResource(placeholderRes),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    BasicTextField(
+                        value = text,
+                        onValueChange = onTextChange,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = spellCheckEnabled
+                        ),
+                        visualTransformation = visualTransformation,
+                        minLines = 3,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-                BasicTextField(
-                    value = text,
-                    onValueChange = onTextChange,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Sentences,
-                        autoCorrectEnabled = spellCheckEnabled
-                    ),
-                    visualTransformation = visualTransformation,
-                    minLines = 3,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    PromptCount(text)
+                }
             }
             Column(
                 modifier = Modifier.height(84.dp),
@@ -542,6 +554,8 @@ private fun PromptEditor(
                     TemplateRow(
                         composition = composition,
                         templates = presetUiState.templates,
+                        // 套了模板按合成后的完整正文统计
+                        countText = positive,
                         onApply = { presetViewModel.onTemplateApplied(it.id, positive) },
                         onRemove = { index -> presetViewModel.onTemplateRemoved(positive, index) },
                         onMerge = { presetViewModel.onTemplateMerged(positive) },
@@ -555,6 +569,18 @@ private fun PromptEditor(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp)
                     )
+                }
+
+                // 负向没有模板行，字数放在输入框上方靠右
+                if (tab == PromptTab.NEGATIVE) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        PromptCount(text)
+                    }
                 }
 
                 // Writing area
@@ -738,11 +764,12 @@ private fun PromptTabGroup(tab: PromptTab, onTabChange: (PromptTab) -> Unit) {
 }
 
 /** The templates around the words written: a chip each (tap its cross to take it off), adding one, and merging. */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TemplateRow(
     composition: PromptComposition?,
     templates: List<PromptPreset>,
+    countText: String,
     onApply: (PromptPreset) -> Unit,
     onRemove: (index: Int) -> Unit,
     onMerge: () -> Unit,
@@ -753,29 +780,40 @@ private fun TemplateRow(
         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        // 模板胶囊可横向滚动，字数固定在这一行右端，不跟着滚走
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            bricks.forEachIndexed { index, brick ->
-                InputChip(
-                    selected = true,
-                    onClick = { onRemove(index) },
-                    label = { Text(brick.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    trailingIcon = {
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = stringResource(R.string.prompt_template_remove),
-                            modifier = Modifier.size(InputChipDefaults.IconSize)
-                        )
-                    }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                bricks.forEachIndexed { index, brick ->
+                    InputChip(
+                        selected = true,
+                        onClick = { onRemove(index) },
+                        label = { Text(brick.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        trailingIcon = {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.prompt_template_remove),
+                                modifier = Modifier.size(InputChipDefaults.IconSize)
+                            )
+                        }
+                    )
+                }
+                AddTemplateChip(
+                    templates = templates,
+                    onApply = onApply,
+                    onNewTemplate = onNewTemplate
                 )
             }
-            AddTemplateChip(
-                templates = templates,
-                onApply = onApply,
-                onNewTemplate = onNewTemplate
-            )
+            Spacer(Modifier.width(8.dp))
+            PromptCount(countText)
         }
         if (bricks.isNotEmpty()) {
             TextButton(

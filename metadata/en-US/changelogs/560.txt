@@ -1,0 +1,13 @@
+v0.9.8.8382.681-h3
+Updates:
+- Added 4:5, 5:4, 1:2 and 2:1 to the size picker, with twelve ratios in three rows
+- Lock the aspect ratio and edit either fixed width or fixed height. Each workflow remembers the lock, fixed side and alignment step
+- The options panel and the quick size control now share the same size editor
+- Live prompt counts for images, videos, burst segments and full-screen editing. Positive and negative prompts are counted separately, including applied templates
+- Saved prompts, templates and prompt optimization count each Chinese character, English word and group of digits as one unit
+Fixes:
+- Entering a dimension digit by digit with the ratio locked could push the other side to 4096
+- Resetting the size could ignore the workflow defaults
+- Opening the size picker could change dimensions, and common sizes ignored the alignment step
+- Empty dimensions showed no error and invalid dimensions could be saved when switching workflows
+- Hitting a size limit could highlight the wrong aspect ratio

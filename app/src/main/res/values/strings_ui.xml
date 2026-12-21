@@ -85,7 +85,7 @@
     <string name="opt_title">Optimize prompt</string>
     <string name="opt_history">History %1$d/%2$d</string>
     <string name="opt_input">Input</string>
-    <string name="opt_chars">%1$d chars</string>
+    <string name="opt_chars">%1$d words</string>
     <string name="opt_use_library">Use library result</string>
     <string name="opt_input_hint">The tag composer result is filled in here; you can also write a description instead.</string>
     <string name="opt_running">Optimizing</string>
@@ -121,11 +121,11 @@
     <string name="hist_clear_body">All %1$d records go, favorites included. This cannot be undone.</string>
     <string name="hist_input_tag">In  </string>
     <string name="hist_output_tag">Out  </string>
-    <string name="hist_chars">%1$d → %2$d chars</string>
+    <string name="hist_chars">%1$d → %2$d words</string>
     <string name="tpl_edit_title">Edit template</string>
     <string name="common_save">Save</string>
     <string name="tpl_name">Name</string>
-    <string name="tpl_body_stats">%1$d lines · %2$d chars</string>
+    <string name="tpl_body_stats">%1$d lines · %2$d words</string>
     <string name="app_notif_permission_denied">Notification permission not granted: keep-alive still works, but relay progress stays hidden</string>
     <string name="settings_h3_preview_title">H3 sampling preview</string>
     <string name="settings_h3_preview_sub">Watch the denoising frames as a run proceeds; switching it off saves no GPU time. Inactive while the master switch above is off.</string>
@@ -180,7 +180,7 @@
     <string name="pf_unresolved">Template variable %1$s was not resolved, submission refused</string>
     <string name="pf_not_in_options">%1$s is not one of the %2$d legal options on the server</string>
     <string name="err_unexpected">Unexpected error</string>
-    <string name="opt_progress">Elapsed %1$s s · received %2$d chars</string>
+    <string name="opt_progress">Elapsed %1$s s · received %2$d words</string>
     <string name="opt_stop">Stop</string>
     <string name="opt_summary_plain">%1$s s</string>
     <string name="opt_summary_usage">%1$s s · in %2$d · out %3$d</string>

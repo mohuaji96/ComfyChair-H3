@@ -123,6 +123,7 @@ import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.util.ServerInputs
 import sh.hnet.comfychair.viewmodel.GalleryItem
 import sh.hnet.comfychair.ui.components.PromptBox
+import sh.hnet.comfychair.ui.components.PromptCount
 import sh.hnet.comfychair.ui.components.H3SettingGroup
 import sh.hnet.comfychair.ui.components.H3SwitchRow
 import sh.hnet.comfychair.ui.components.H3TextBox
@@ -2926,13 +2927,6 @@ private fun SegmentCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = "${segment.durationSeconds}s · " +
-                            stringResource(R.string.h3_burst_seg_refs_n, visible.size) +
-                            " · ${segment.loras.size} LoRA",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
                 IconButton(onClick = onRename, modifier = Modifier.size(28.dp)) {
                     Icon(
@@ -2946,6 +2940,21 @@ private fun SegmentCard(
                     contentDescription = null,
                     modifier = Modifier.size(24.dp)
                 )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 34.dp).clickable { onToggleOpen() },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${segment.durationSeconds}s · " +
+                        stringResource(R.string.h3_burst_seg_refs_n, visible.size) +
+                        " · ${segment.loras.size} LoRA",
+                    modifier = Modifier.weight(1f),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                PromptCount(segment.prompt, Modifier.padding(start = 4.dp))
             }
 
             AnimatedVisibility(visible = isOpen) {

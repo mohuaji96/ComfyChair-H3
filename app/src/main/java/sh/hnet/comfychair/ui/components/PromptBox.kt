@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -207,10 +208,17 @@ fun PromptBox(
                             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        // 小屏上标题先让位：单行省略，字数贴着完成勾左侧不换行
                         Text(
                             text = fullscreenTitle,
                             style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
+                        )
+                        PromptCount(
+                            text = text,
+                            modifier = Modifier.padding(start = 6.dp, end = 2.dp)
                         )
                         IconButton(onClick = { showFullscreen = false }) {
                             Icon(Icons.Default.Check, contentDescription = stringResource(R.string.h3_prompt_done))

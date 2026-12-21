@@ -81,11 +81,11 @@ class SizeRatioTest {
     }
 
     @Test
-    fun `the shapes are eight, four to a row`() {
-        assertEquals(2, SizeRatioRows.size)
+    fun `the twelve shapes are four to a row`() {
+        assertEquals(3, SizeRatioRows.size)
         SizeRatioRows.forEach { assertEquals(4, it.size) }
-        assertEquals(8, SizeRatios.size)
-        assertEquals(8, SizeRatios.map { it.label }.distinct().size)
+        assertEquals(listOf("1:1", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9", "21:9",
+            "4:5", "5:4", "1:2", "2:1"), SizeRatios.map { it.label })
     }
 
     @Test

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
@@ -172,12 +173,23 @@ fun PromptPresetDialog(
             modifier = Modifier.focusRequester(nameFocusRequester)
         )
 
-        DialogTextField(
-            value = prompt,
-            onValueChange = { prompt = it },
-            label = stringResource(R.string.hint_prompt),
-            multiLine = true
-        )
+        // 正文输入框上方靠右：这一份提示词当前多少字
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (prompt.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    PromptCount(prompt)
+                }
+            }
+            DialogTextField(
+                value = prompt,
+                onValueChange = { prompt = it },
+                label = stringResource(R.string.hint_prompt),
+                multiLine = true
+            )
+        }
 
         // Tags: typed, a comma or Enter turns them into chips; existing tags suggested below
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

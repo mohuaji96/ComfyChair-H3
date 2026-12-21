@@ -43,7 +43,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import sh.hnet.comfychair.viewmodel.base.changeStep
+import sh.hnet.comfychair.viewmodel.base.toggleSizeLock
+import sh.hnet.comfychair.viewmodel.base.dimensionSteps
+import sh.hnet.comfychair.viewmodel.base.finishSize
+import sh.hnet.comfychair.viewmodel.base.typeSide
+import sh.hnet.comfychair.viewmodel.base.validSize
+import sh.hnet.comfychair.viewmodel.base.withPreset
+import sh.hnet.comfychair.viewmodel.base.withRatio
+import sh.hnet.comfychair.viewmodel.base.swapSize
+import sh.hnet.comfychair.viewmodel.base.alignedSide
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,13 +99,12 @@ private val PopupWidth = 280.dp
 internal data class SizeRatio(val label: String, val width: Int, val height: Int)
 
 /**
- * The shapes the popup offers, four to a row, from square outwards.
- *
- * 21:9 是最后一档：手机上看片用得上，挨着 16:9 排，往下试的时候是一路的。
+ * Keep the original positions when appending portrait/landscape pairs.
  */
 internal val SizeRatioRows = listOf(
     listOf(SizeRatio("1:1", 1, 1), SizeRatio("3:4", 3, 4), SizeRatio("4:3", 4, 3), SizeRatio("2:3", 2, 3)),
-    listOf(SizeRatio("3:2", 3, 2), SizeRatio("9:16", 9, 16), SizeRatio("16:9", 16, 9), SizeRatio("21:9", 21, 9))
+    listOf(SizeRatio("3:2", 3, 2), SizeRatio("9:16", 9, 16), SizeRatio("16:9", 16, 9), SizeRatio("21:9", 21, 9)),
+    listOf(SizeRatio("4:5", 4, 5), SizeRatio("5:4", 5, 4), SizeRatio("1:2", 1, 2), SizeRatio("2:1", 2, 1))
 )
 
 /** Flat view of the same shapes, for the popup's readout of which one the numbers already make. */
@@ -130,7 +142,8 @@ private const val SIZE_DEFAULT_SIDE = 1024
 /** 这条边对齐到 [step] 的格子并夹进允许范围；算出来的边都要过这一道。 */
 internal fun snapSide(value: Int, step: Int = SIZE_ALIGN): Int {
     val unit = if (step >= 1) step else SIZE_ALIGN
-    return ((value.toDouble() / unit).roundToInt() * unit).coerceIn(SIZE_MIN, SIZE_MAX)
+    return ((value.coerceIn(1, SIZE_MAX).toDouble() / unit).roundToInt() * unit)
+        .coerceIn(maxOf(SIZE_MIN, unit), SIZE_MAX)
 }
 
 /** 竖向、横向还是方形。有一边说不出来就返回 null，界面就不写方向。 */
@@ -158,17 +171,15 @@ internal fun orientationOf(width: Int, height: Int): SizeOrientation? = when {
  * 于是这一组不亮——它本来就该被拉进格子里，见 [pulledToStep]。
  */
 internal fun ratioOf(width: Int, height: Int, step: Int = SIZE_ALIGN): SizeRatio? {
-    if (width <= 0 || height <= 0) return null
+    if (width !in 1..SIZE_MAX || height !in 1..SIZE_MAX || step <= 0) return null
     SizeRatios.firstOrNull { it.width * height == it.height * width }?.let { return it }
-    val widthOnGrid = width % step == 0
-    val heightOnGrid = height % step == 0
-    if (!widthOnGrid && !heightOnGrid) return null
-    return SizeRatios.firstOrNull { candidate ->
-        (widthOnGrid &&
-            snapSide((width.toDouble() * candidate.height / candidate.width).roundToInt(), step) == height) ||
-            (heightOnGrid &&
-                snapSide((height.toDouble() * candidate.width / candidate.height).roundToInt(), step) == width)
-    }
+    if (width % step != 0 || height % step != 0) return null
+    return SizeRatios.filter { candidate ->
+        val h = width.toDouble() * candidate.height / candidate.width
+        val w = height.toDouble() * candidate.width / candidate.height
+        (h <= SIZE_MAX && (h / step).roundToInt() * step == height) ||
+            (w <= SIZE_MAX && (w / step).roundToInt() * step == width)
+    }.minByOrNull { kotlin.math.abs(width.toDouble() / height - it.width.toDouble() / it.height) }
 }
 
 /**
@@ -243,28 +254,7 @@ fun ParameterChips(state: CommonGenerationState, viewModel: BaseGenerationViewMo
     // Size leads the row: it is read at a glance far more often than the seed, and the row is cut off
     // on a narrow dock, so the two numbers people reach for should not be the ones pushed out.
     if (caps.hasWidth && caps.hasHeight) {
-        ParameterChip(
-            title = stringResource(R.string.label_size),
-            label = "${state.width}×${state.height}",
-            isError = state.widthError != null || state.heightError != null,
-            onReset = {
-                viewModel.onWidthChange(SIZE_DEFAULT_SIDE.toString())
-                viewModel.onHeightChange(SIZE_DEFAULT_SIDE.toString())
-            }
-        ) {
-            SizePanel(
-                widthText = state.width,
-                heightText = state.height,
-                widthError = state.widthError,
-                heightError = state.heightError,
-                sizeStep = state.sizeStep,
-                keepWidth = state.sizeKeepWidth,
-                onWidth = viewModel::onWidthChange,
-                onHeight = viewModel::onHeightChange,
-                onKeepWidth = viewModel::onSizeKeepWidthChange,
-                onStep = viewModel::onSizeStepChange
-            )
-        }
+        SizeControl(state, viewModel)
     } else if (caps.hasMegapixels) {
         ParameterChip(
             title = stringResource(R.string.label_megapixels),
@@ -376,81 +366,48 @@ private fun SeedChip(state: CommonGenerationState, viewModel: BaseGenerationView
  * - 锁定宽高比例管手输：勾上以后改一边，另一边跟着算；
  * - 倍数管「对齐到几」：算出来的边按它落格，手输的数字打完才对齐（不边打边改）。
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SizePanel(
-    widthText: String,
-    heightText: String,
-    widthError: String?,
-    heightError: String?,
-    sizeStep: Int,
-    keepWidth: Boolean,
-    onWidth: (String) -> Unit,
-    onHeight: (String) -> Unit,
-    onKeepWidth: (Boolean) -> Unit,
-    onStep: (Int) -> Unit
-) {
+internal fun SizeControl(state: CommonGenerationState, viewModel: BaseGenerationViewModel<*>) {
+    val id = state.selectedWorkflowId
+    val invalid = state.widthError != null || state.heightError != null
+    ParameterChip(
+        title = stringResource(R.string.label_size),
+        label = if (invalid) stringResource(R.string.label_size) else "${state.width}×${state.height}",
+        isError = invalid,
+        onReset = viewModel::resetSize
+    ) {
+        DisposableEffect(viewModel, id) { onDispose { viewModel.commitSize(id) } }
+        SizePanel(state, viewModel)
+    }
+}
+
+@Composable
+private fun SizePanel(state: CommonGenerationState, viewModel: BaseGenerationViewModel<*>) {
+    val id = state.selectedWorkflowId
+    val widthText = state.width
+    val heightText = state.height
     val width = widthText.toIntOrNull() ?: 0
     val height = heightText.toIntOrNull() ?: 0
-    val step = if (sizeStep in SizeSteps) sizeStep else SIZE_STEP_DEFAULT
-    val ratio = ratioOf(width, height, step)
-    var lockAspect by remember { mutableStateOf(false) }
-    // 手输对齐过之后给一句说明：数字被改过，就得说清改成什么了。
-    var alignedNote by remember { mutableStateOf<String?>(null) }
-     val alignedText = stringResource(R.string.size_step_aligned, step)
-     val lockLabel = stringResource(R.string.size_lock_aspect)
-
-     // 倍数换档以后，原来合法的数字可能整条腿悬在新格子外面：1080 不是 16 的整数倍，落在两个
-     // 格子中间，这时无论另一边怎么算这一组都读不出比例。打开弹窗时也走一次，把老版本存下来的
-     // 悬空数字一并拉齐；本来就齐就什么都不动。
-     LaunchedEffect(step) {
-         val pulled = pulledToStep(width, height, step, keepWidth) ?: return@LaunchedEffect
-         onWidth(pulled.first.toString())
-         onHeight(pulled.second.toString())
-         alignedNote = alignedText
-     }
-
-
-    // 锁比例时，改这一边，另一边跟着走。基准优先用选中的比例；这组数字不在名单上（1080×1921）
-    // 就退回它自己的宽高比，仍然不猜。打字打到一半（"1"、"19"）不去动另一边：那不是尺寸，是过程。
-    fun followPartner(typed: Int, typedIsWidth: Boolean) {
-        if (!lockAspect || typed < SIZE_MIN) return
-        val refWidth = ratio?.width ?: width
-        val refHeight = ratio?.height ?: height
-        partnerSide(typed, refWidth, refHeight, typedIsWidth, step)?.let {
-            if (typedIsWidth) onHeight(it.toString()) else onWidth(it.toString())
-        }
+    val step = state.sizeStep
+    val keepWidth = state.sizeKeepWidth
+    val lockAspect = state.sizeLocked
+    val ref = state.sizeReference
+    val ratio = when {
+        state.sizeClipped || width !in 1..SIZE_MAX || height !in 1..SIZE_MAX -> null
+        ref != null -> SizeRatios.firstOrNull { it.width * ref.second == it.height * ref.first }
+        else -> ratioOf(width, height, step)
     }
-
-    fun appliedWidth(text: String) {
-        onWidth(text)
+    var alignedNote by remember(id, step) { mutableStateOf<String?>(null) }
+    val alignedText = stringResource(R.string.size_step_aligned, step)
+    val lockLabel = stringResource(R.string.size_lock_aspect)
+    fun type(text: String, isWidth: Boolean) {
         alignedNote = null
-        text.toIntOrNull()?.let { followPartner(it, typedIsWidth = true) }
+        viewModel.editSize(id, save = false) { it.typeSide(text, isWidth) }
     }
-
-    fun appliedHeight(text: String) {
-        onHeight(text)
-        alignedNote = null
-        text.toIntOrNull()?.let { followPartner(it, typedIsWidth = false) }
-    }
-
-    /** 离开输入框才对齐：边打边改会把 1024 打成 1056，看着像软件自己乱跳。 */
-    fun committedWidth(text: String) {
-        val typed = text.toIntOrNull() ?: return
-        val snapped = snapSide(typed, step)
-        if (snapped == typed) return
-        onWidth(snapped.toString())
-        followPartner(snapped, typedIsWidth = true)
-        alignedNote = alignedText
-    }
-
-    fun committedHeight(text: String) {
-        val typed = text.toIntOrNull() ?: return
-        val snapped = snapSide(typed, step)
-        if (snapped == typed) return
-        onHeight(snapped.toString())
-        followPartner(snapped, typedIsWidth = false)
-        alignedNote = alignedText
+    fun commit(text: String, isWidth: Boolean) {
+        val value = text.toIntOrNull()
+        if (value != null && value in 1..SIZE_MAX && snapSide(value, step) != value) alignedNote = alignedText
+        viewModel.commitSize(id, isWidth)
     }
 
     // 弹窗浮在生成栏上面，纵向每省一行都是给画面留的：基准并进「画面比例」那一行，段间距收到 8，
@@ -461,10 +418,13 @@ private fun SizePanel(
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionLabel(stringResource(R.string.label_aspect_ratio), modifier = Modifier.weight(1f))
-                // 这个开关只管点比例时保住哪一边，本来就不必单独占一行。
-                SizeBaseToggle(keepWidth = keepWidth, onChange = onKeepWidth)
+                SizeBaseToggle(keepWidth) { selected ->
+                    viewModel.editSize(id) { params ->
+                        if (params.sizeLocked && params.validSize() == null) params
+                        else params.finishSize().copy(sizeKeepWidth = selected)
+                    }
+                }
             }
-            // 两行四个，不滚动：七个以上的比例挤进一行，滑出去的那几个看着像按钮被切掉了。
             SizeRatioRows.forEach { ratios ->
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     ratios.forEach { shape ->
@@ -473,15 +433,8 @@ private fun SizePanel(
                             selected = shape == ratio,
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                val raw = if (keepWidth) width else height
-                                // 保住的那一边也要先落格：不落格的话，1080 配 16 的倍数点 16:9
-                                // 还是算出 1080×608，这一组永远读不出比例。手输的数字已经在离框时
-                                // 对齐过，这里再落一次是幂等的。
-                                val anchor = if (raw >= SIZE_MIN) snapSide(raw, step) else raw
-                                val (nextWidth, nextHeight) = sizeFromAnchor(anchor, shape, keepWidth, step)
-                                onWidth(nextWidth.toString())
-                                onHeight(nextHeight.toString())
-                                alignedNote = if (anchor != raw) alignedText else null
+                                viewModel.editSize(id) { it.withRatio(shape.width to shape.height) }
+                                alignedNote = null
                             }
                         )
                     }
@@ -493,26 +446,30 @@ private fun SizePanel(
             SizeSideField(
                 label = stringResource(R.string.label_width),
                 value = widthText,
-                error = widthError,
-                onValueChange = ::appliedWidth,
-                onCommit = ::committedWidth,
+                error = state.widthError,
+                readOnly = lockAspect && !keepWidth,
+                onValueChange = { type(it, true) },
+                onCommit = { commit(it, true) },
                 modifier = Modifier.weight(1f)
             )
             SizeSwapButton {
-                onWidth(heightText)
-                onHeight(widthText)
+                viewModel.editSize(id) { it.swapSize() }
                 alignedNote = null
             }
             SizeSideField(
                 label = stringResource(R.string.label_height),
                 value = heightText,
-                error = heightError,
-                onValueChange = ::appliedHeight,
-                onCommit = ::committedHeight,
+                error = state.heightError,
+                readOnly = lockAspect && keepWidth,
+                onValueChange = { type(it, false) },
+                onCommit = { commit(it, false) },
                 modifier = Modifier.weight(1f)
             )
         }
-        alignedNote?.let {
+        if (state.sizeClipped) {
+            Text(stringResource(R.string.size_clipped), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error)
+        } else alignedNote?.let {
             Text(
                 text = it,
                 style = MaterialTheme.typography.labelSmall,
@@ -531,7 +488,9 @@ private fun SizePanel(
                     .weight(1f)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(6.dp))
-                    .clickable { lockAspect = !lockAspect }
+                    .clickable {
+                        viewModel.editSize(id) { it.toggleSizeLock() }
+                    }
                     .semantics { contentDescription = lockLabel }
             ) {
                 Box(
@@ -571,7 +530,7 @@ private fun SizePanel(
                         step = candidate,
                         selected = candidate == step,
                         onClick = {
-                            onStep(candidate)
+                            viewModel.editSize(id) { it.changeStep(candidate) }
                             alignedNote = null
                         }
                     )
@@ -586,14 +545,16 @@ private fun SizePanel(
             // 六个常见尺寸，两行三个。点它就是直接把两个数字写进去，和打字等价。
             CommonSizes.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    row.forEach { (presetWidth, presetHeight) ->
+                    row.forEach { (w, h) ->
+                        val presetWidth = snapSide(w, step)
+                        val presetHeight = snapSide(h, step)
                         SizePresetChip(
                             label = "$presetWidth×$presetHeight",
                             selected = presetWidth == width && presetHeight == height,
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                onWidth(presetWidth.toString())
-                                onHeight(presetHeight.toString())
+                                viewModel.editSize(id) { it.withPreset(w, h) }
+                                alignedNote = null
                             }
                         )
                     }
@@ -702,6 +663,7 @@ private fun SizeSideField(
     label: String,
     value: String,
     error: String?,
+    readOnly: Boolean,
     onValueChange: (String) -> Unit,
     onCommit: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -722,19 +684,26 @@ private fun SizeSideField(
                 onValueChange(it)
             },
             singleLine = true,
+            readOnly = readOnly,
+            enabled = !readOnly,
             textStyle = MaterialTheme.typography.bodyLarge.copy(
                 textAlign = TextAlign.Center,
                 fontFeatureSettings = "tnum",
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (readOnly) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
             ),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             decorationBox = { inner ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { inner() }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(Modifier.padding(horizontal = if (readOnly) 13.dp else 0.dp)) { inner() }
+                    if (readOnly) Icon(Icons.Rounded.Lock, null, Modifier.align(Alignment.CenterEnd).size(12.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(34.dp)
+                .background(if (readOnly) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent, RoundedCornerShape(10.dp))
                 .border(1.dp, borderColor, RoundedCornerShape(10.dp))
                 .padding(horizontal = 6.dp)
                 .onFocusChanged { state ->

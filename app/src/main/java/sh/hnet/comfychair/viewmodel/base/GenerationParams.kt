@@ -76,6 +76,10 @@ data class GenerationParams(
     // 对齐倍数与点比例时保住的边：都是按工作流记的偏好，不是这个工作流要送出去的值
     override val sizeStep: Int = 8,
     override val sizeKeepWidth: Boolean = true,
+    override val sizeLocked: Boolean = false,
+    override val sizeReference: Pair<Int, Int>? = null,
+    override val sizeClipped: Boolean = false,
+    val editingWidth: Boolean? = null,
     override val megapixels: String = "1.0",
     override val length: String = "33",
     override val fps: String = "16",
@@ -213,9 +217,18 @@ data class GenerationParams(
         defaults: WorkflowDefaults?,
         options: (fieldKey: String) -> List<String>?,
         fallback: GenerationParams,
-        customFields: List<CustomField> = emptyList()
+        customFields: List<CustomField> = emptyList(),
+        context: android.content.Context? = null
     ): GenerationParams {
         val cache = models
+        val caps = WorkflowCapabilities.fromPlaceholders(placeholders)
+        val w = saved?.width?.toString() ?: defaults?.width?.toString() ?: fallback.width
+        val h = saved?.height?.toString() ?: defaults?.height?.toString() ?: fallback.height
+        val wError = if (caps.hasWidth) ValidationUtils.validateDimension(w, context) else null
+        val hError = if (caps.hasHeight) ValidationUtils.validateDimension(h, context) else null
+        val reference = saved?.sizeReference?.takeIf { (rw, rh) ->
+            caps.hasWidth && caps.hasHeight && wError == null && hError == null && rw in 1..4096 && rh in 1..4096
+        }
         val savedSelections = saved?.let { values ->
             ModelSlot.entries.mapNotNull { slot -> slot.saved(values)?.let { slot to it } }.toMap()
         }.orEmpty()
@@ -223,7 +236,7 @@ data class GenerationParams(
             selectedWorkflow = workflowName,
             selectedWorkflowId = workflowId,
             workflowPlaceholders = placeholders,
-            capabilities = WorkflowCapabilities.fromPlaceholders(placeholders),
+            capabilities = caps,
             negativePrompt = saved?.negativePrompt ?: defaults?.negativePrompt ?: fallback.negativePrompt,
             selections = ModelSlot.entries.associateWith { slot ->
                 savedSelections[slot]?.takeIf { it in slot.available(cache) }
@@ -241,11 +254,14 @@ data class GenerationParams(
                 own?.let { slot to it }
             }.toMap(),
             filteredUpscaleMethods = options("upscale_method"),
-            width = saved?.width?.toString() ?: defaults?.width?.toString() ?: fallback.width,
-            height = saved?.height?.toString() ?: defaults?.height?.toString() ?: fallback.height,
-            // 这个工作流上次挑的倍数与基准边；没存过就用默认（8、宽度为准）
-            sizeStep = saved?.sizeStep?.takeIf { it > 0 } ?: fallback.sizeStep,
+            width = w,
+            height = h,
+            sizeStep = saved?.sizeStep?.takeIf { it in dimensionSteps } ?: fallback.sizeStep,
             sizeKeepWidth = saved?.sizeKeepWidth ?: fallback.sizeKeepWidth,
+            sizeLocked = saved?.sizeLocked == true && reference != null,
+            sizeReference = reference,
+            sizeClipped = saved?.sizeClipped == true && reference != null,
+            editingWidth = null,
             megapixels = saved?.megapixels?.toString() ?: defaults?.megapixels?.toString() ?: fallback.megapixels,
             length = saved?.length?.toString() ?: defaults?.length?.toString() ?: fallback.length,
             fps = saved?.frameRate?.toString() ?: defaults?.frameRate?.toString() ?: fallback.fps,
@@ -266,8 +282,7 @@ data class GenerationParams(
             // Custom fields: the saved value, else the value the field was made with
             customValues = customFields.associate { field -> field.id to (saved?.customValues?.get(field.id) ?: field.default) },
             customErrors = emptyMap(),
-            // Values come from storage or the template, so no field starts with an error
-            widthError = null, heightError = null, megapixelsError = null, lengthError = null, fpsError = null,
+            widthError = wError, heightError = hError, megapixelsError = null, lengthError = null, fpsError = null,
             stepsError = null, cfgError = null, seedError = null, denoiseError = null, batchSizeError = null,
             scaleByError = null, stopAtClipLayerError = null
         )
@@ -280,11 +295,19 @@ data class GenerationParams(
     /**
      * The per-workflow values to store. Node edits made in the Workflow Editor are kept from [existing].
      */
+    private val canStoreSize: Boolean
+        get() = editingWidth == null && widthError == null && heightError == null &&
+            (!capabilities.hasWidth || width.toIntOrNull()?.let { it in 1..4096 } == true) &&
+            (!capabilities.hasHeight || height.toIntOrNull()?.let { it in 1..4096 } == true)
+
     fun toWorkflowValues(existing: WorkflowValues?): WorkflowValues = WorkflowValues(
-        width = width.toIntOrNull(),
-        height = height.toIntOrNull(),
-        sizeStep = sizeStep,
-        sizeKeepWidth = sizeKeepWidth,
+        width = if (canStoreSize) width.toIntOrNull() else existing?.width?.takeIf { it in 1..4096 },
+        height = if (canStoreSize) height.toIntOrNull() else existing?.height?.takeIf { it in 1..4096 },
+        sizeStep = if (canStoreSize) sizeStep else existing?.sizeStep,
+        sizeKeepWidth = if (canStoreSize) sizeKeepWidth else existing?.sizeKeepWidth,
+        sizeLocked = if (canStoreSize) sizeLocked else existing?.sizeLocked == true,
+        sizeReference = if (canStoreSize) sizeReference else existing?.sizeReference,
+        sizeClipped = if (canStoreSize) sizeClipped else existing?.sizeClipped == true,
         megapixels = megapixels.toFloatOrNull(),
         length = length.toIntOrNull(),
         frameRate = fps.toIntOrNull(),

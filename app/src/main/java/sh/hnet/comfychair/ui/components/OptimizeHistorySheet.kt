@@ -201,13 +201,23 @@ private fun HistoryRow(
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            stringResource(R.string.hist_chars, record.inChars, record.outChars) +
-                if (record.note.isBlank()) "" else " · ${record.note}",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PromptCount(record.input)
+            Text(
+                text = " → ",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            PromptCount(record.output)
+            if (record.note.isNotBlank()) {
+                Text(
+                    text = " · ${record.note}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

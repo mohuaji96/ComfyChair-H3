@@ -30,6 +30,7 @@ import sh.hnet.comfychair.storage.PromptTemplateStore
 import sh.hnet.comfychair.storage.PromptTemplates
 import sh.hnet.comfychair.ui.components.BottomActionBar
 import sh.hnet.comfychair.ui.components.OnResume
+import sh.hnet.comfychair.ui.components.PromptCount
 import sh.hnet.comfychair.ui.components.SettingsDangerButton
 import sh.hnet.comfychair.ui.components.SettingsDetailScaffold
 import sh.hnet.comfychair.ui.components.SettingsFootnote
@@ -92,7 +93,6 @@ fun TemplateDetailScreen(
         else context.getString(R.string.tpl_notice_export_failed)
     }
 
-    val lines = remember(template.id, template.body) { template.body.lineSequence().count() }
     val preview = remember(template.id, template.body) {
         val all = template.body.lines()
         if (all.size <= PREVIEW_LINES) template.body
@@ -174,17 +174,7 @@ fun TemplateDetailScreen(
             Modifier.padding(top = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                stringResource(R.string.tpl_meta_lines, lines),
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.width(14.dp))
-            Text(
-                stringResource(R.string.tpl_meta_chars, template.body.length),
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            PromptCount(template.body, showLines = true)
             if (template.updatedAt > 0) {
                 Spacer(Modifier.width(14.dp))
                 Text(

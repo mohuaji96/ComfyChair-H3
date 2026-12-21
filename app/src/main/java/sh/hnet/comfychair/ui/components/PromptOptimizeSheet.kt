@@ -265,11 +265,7 @@ fun PromptOptimizeSheet(
                     }
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(
-                    stringResource(R.string.opt_chars, input.length),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                PromptCount(input)
                 if (input != libraryPrompt) {
                     TextButton(onClick = { input = libraryPrompt }) { Text(stringResource(R.string.opt_use_library)) }
                 }
@@ -344,7 +340,7 @@ fun PromptOptimizeSheet(
                         stringResource(
                             R.string.opt_progress,
                             formatSeconds(state.elapsedMs),
-                            state.result.length
+                            promptWordCount(state.result)
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -384,11 +380,7 @@ fun PromptOptimizeSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        stringResource(R.string.opt_chars, resultDraft.length),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    PromptCount(resultDraft)
                 }
                 OutlinedTextField(
                     value = resultDraft,

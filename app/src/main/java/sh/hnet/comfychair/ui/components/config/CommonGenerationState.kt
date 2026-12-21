@@ -102,6 +102,9 @@ interface CommonGenerationState {
     val sizeStep: Int
     /** 点比例时保住哪一边：宽为准还是高为准。也按工作流记住。 */
     val sizeKeepWidth: Boolean
+    val sizeLocked: Boolean
+    val sizeReference: Pair<Int, Int>?
+    val sizeClipped: Boolean
     val megapixels: String
     val length: String
     val fps: String
