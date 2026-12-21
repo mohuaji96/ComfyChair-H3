@@ -715,7 +715,10 @@ private fun SectionHeader(text: String) {
     )
 }
 
-/** The job's prompt excerpt (kept in memory only), or its screen when there is none (e.g. after a restart). */
+/**
+ * The job's prompt excerpt (kept in memory only), its workflow's name for a workflow without a prompt, or its screen
+ * when neither is known (e.g. after a restart).
+ */
 @Composable
 private fun jobTitle(
     owner: OwnerInfo?,
@@ -723,6 +726,7 @@ private fun jobTitle(
     fallbackPrompt: String? = null
 ): String = when {
     description != null && description.prompt.isNotBlank() -> description.prompt.lineSequence().first()
+    description != null && description.workflow.isNotBlank() -> description.workflow
     !fallbackPrompt.isNullOrBlank() -> fallbackPrompt.lineSequence().first()
     owner != null -> stringResource(owner.nameRes)
     else -> stringResource(R.string.title_queue)

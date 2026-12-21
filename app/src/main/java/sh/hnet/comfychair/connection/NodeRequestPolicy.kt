@@ -1,5 +1,6 @@
 package sh.hnet.comfychair.connection
 
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -7,8 +8,11 @@ import java.util.concurrent.TimeUnit
 object NodeRequestPolicy {
     fun client(base: OkHttpClient): OkHttpClient = base.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .callTimeout(120, TimeUnit.SECONDS).build()
+        .readTimeout(3, TimeUnit.MINUTES)
+        .callTimeout(4, TimeUnit.MINUTES)
+        // Its own dispatcher: a hung answer mustn't hold one of the places the other requests queue for
+        .dispatcher(Dispatcher())
+        .build()
 }
 
 /** A late response may update neither a different server nor a newer refresh. */

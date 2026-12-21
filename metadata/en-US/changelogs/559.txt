@@ -1,0 +1,11 @@
+v0.9.8.8382.680-h3
+Updates:
+- The app package is much smaller; features and data are unchanged
+Fixes:
+- Camera photos used as a source or reference image are turned upright by their capture orientation instead of coming in sideways
+- Inverting the inpainting mask keeps the whole area inverted instead of leaving it empty or as an outline
+- Items in the lower part of long menus (models, LoRAs, workflows) can be tapped normally
+- Refreshing the model list waits longer, so servers with many nodes or models no longer fail to refresh as easily; after switching servers, a late answer from the previous one can no longer replace the current list
+- Queue jobs whose workflow has no prompt show the workflow name instead of reusing the previous prompt
+- A reconnect left pending in the background is cleared on return; a connection lost during generation is reported once instead of repeatedly
+- Bottom buttons on the login screen and welcome wizard, and the add button on the workflow list, are no longer covered by snackbars; the workflow deleted or duplicated message no longer vanishes at once

@@ -109,6 +109,11 @@ class ComfyUIClient(
             .writeTimeout(10, TimeUnit.SECONDS)    // Max time to write request
     ).build()
 
+    // The node definitions (/object_info, also per node for the model lists): ComfyUI builds the whole answer before
+    // sending its first byte, and node packs that scan folders can take minutes for it. A separate client keeps the
+    // longer read timeout and its own dispatcher off the short requests.
+    private val objectInfoClient = sh.hnet.comfychair.connection.NodeRequestPolicy.client(httpClient)
+
     // Separate OkHttpClient for WebSocket connections
     // WebSockets need longer timeouts since data may not arrive for extended periods
     // pingInterval keeps the connection alive during long operations
@@ -512,7 +517,7 @@ class ComfyUIClient(
             .get()
             .build()
 
-        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+        objectInfoClient.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 DebugLogger.w(TAG, "Failed to fetch node types: ${Obfuscator.error(e)}")
                 callback(null)
@@ -573,8 +578,7 @@ class ComfyUIClient(
             .get()
             .build()
 
-        val nodeClient = sh.hnet.comfychair.connection.NodeRequestPolicy.client(httpClient)
-        nodeClient.newCall(request).enqueue(object : okhttp3.Callback {
+        objectInfoClient.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 DebugLogger.w(TAG, "Failed to fetch object_info: ${Obfuscator.error(e)}")
                 callback(null)
@@ -616,7 +620,7 @@ class ComfyUIClient(
             .get()
             .build()
 
-        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+        objectInfoClient.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 DebugLogger.w(TAG, "Failed to fetch checkpoints: ${Obfuscator.error(e)}")
                 callback(emptyList())
@@ -676,7 +680,7 @@ class ComfyUIClient(
     fun fetchRefImageCeiling(callback: (Int?) -> Unit) {
         val baseUrl = getBaseUrl() ?: run { callback(null); return }
         val request = Request.Builder().url("$baseUrl/object_info/MiniMaxH3ReferenceToVideo").get().build()
-        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+        objectInfoClient.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 DebugLogger.w(TAG, "Ref ceiling failed: ${e.javaClass.simpleName}")
                 callback(null)
@@ -722,7 +726,7 @@ class ComfyUIClient(
             .get()
             .build()
 
-        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+        objectInfoClient.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 DebugLogger.w(TAG, "Failed to fetch UNETs: ${Obfuscator.error(e)}")
                 callback(emptyList())
@@ -785,7 +789,7 @@ class ComfyUIClient(
             .get()
             .build()
 
-        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+        objectInfoClient.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 DebugLogger.w(TAG, "Failed to fetch VAEs: ${Obfuscator.error(e)}")
                 callback(emptyList())
@@ -849,7 +853,7 @@ class ComfyUIClient(
             .get()
             .build()
 
-        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+        objectInfoClient.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 DebugLogger.w(TAG, "Failed to fetch CLIPs: ${Obfuscator.error(e)}")
                 callback(emptyList())
@@ -913,7 +917,7 @@ class ComfyUIClient(
             .get()
             .build()
 
-        httpClient.newCall(request).enqueue(object : okhttp3.Callback {
+        objectInfoClient.newCall(request).enqueue(object : okhttp3.Callback {
             override fun onFailure(call: okhttp3.Call, e: IOException) {
                 DebugLogger.w(TAG, "Failed to fetch LoRAs: ${Obfuscator.error(e)}")
                 callback(emptyList())
@@ -2296,6 +2300,9 @@ class ComfyUIClient(
     fun shutdown() {
         closeWebSocket()
         clientScope.cancel()
+        // The node definitions still on their way (they can take minutes) belong to a server no longer used; the short
+        // requests are left to end on their own, so their failures aren't reported for a server just left
+        objectInfoClient.dispatcher.cancelAll()
         // Note: We don't shutdown the httpClient here as it might be reused
         // In a real app, you might want to manage the client lifecycle differently
     }

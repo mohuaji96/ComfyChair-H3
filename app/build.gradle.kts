@@ -13,8 +13,8 @@ plugins {
  * hand. Checking it here turns a typo into a build error instead of a version that has to be
  * skipped afterwards.
  */
-val appVersionCode = 558
-val appVersionName = "0.9.8.8382.679-h3"
+val appVersionCode = 559
+val appVersionName = "0.9.8.8382.680-h3"
 
 // Hoisted out of the android block: verifyReleaseSigning needs the same answer, and a val declared
 // inside android {} is not visible to the task registrations below it.
@@ -75,7 +75,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -201,7 +202,7 @@ tasks.whenTaskAdded {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
-    implementation(libs.androidx.appcompat)
+    // The app's XML theme inherits Theme.Material3; keep the Material Components library for it
     implementation(libs.material)
     implementation(libs.androidx.activity)
 
@@ -216,20 +217,19 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.extended)
     implementation(libs.compose.runtime)
-    implementation(libs.compose.ui.text.google.fonts)
     implementation(libs.androidx.activity.compose)
     debugImplementation(libs.compose.ui.tooling)
 
     // Lifecycle and ViewModel for Compose
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.lifecycle.runtime.compose)
+    implementation(libs.lifecycle.process)
 
     // Navigation Compose
     implementation(libs.navigation.compose)
 
     // Media3 for video playback
     implementation(libs.media3.exoplayer)
-    implementation(libs.media3.ui)
     implementation(libs.media3.ui.compose)
 
     // Markdown parsing

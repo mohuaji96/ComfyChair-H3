@@ -56,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +84,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.ui.components.DialogStatusBarIcons
-import sh.hnet.comfychair.ui.components.shared.rememberMenuScrollModifier
+import sh.hnet.comfychair.ui.components.shared.LocalFormPages
+import sh.hnet.comfychair.ui.components.shared.menuScroll
 
 /*
  * One dialog pattern for the whole app (spec §11): the component's own container, 28 dp corners and scrim; a headline
@@ -321,8 +323,8 @@ fun <T> DialogDropdownField(
         )
         // The items carry the width (the group has no side padding of its own); the menu fits around them
         val sized = fieldWidth?.let { Modifier.width(it) } ?: Modifier
-        DropdownMenuPopup(expanded = expanded, onDismissRequest = { expanded = false }, modifier = rememberMenuScrollModifier()) {
-            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1)) {
+        DropdownMenuPopup(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1), modifier = Modifier.menuScroll()) {
                 options.forEachIndexed { index, (value, text) ->
                     val isSelected = value == selected
                     DropdownMenuItem(
@@ -631,6 +633,12 @@ fun FormPage(
     contentSpacing: Dp = 22.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    // Counted while on screen, so the activity's snackbars stand above the button (LocalFormPages)
+    val pages = LocalFormPages.current
+    DisposableEffect(pages) {
+        pages?.let { it.intValue += 1 }
+        onDispose { pages?.let { it.intValue -= 1 } }
+    }
     Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize().semantics { title?.let { paneTitle = it } }) {
         // Safe drawing includes the keyboard, so the button stays above it
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {

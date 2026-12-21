@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Built-in workflows are discovered by scanning R.raw fields at runtime; keep every workflow resource from being
+     removed by the release resource shrinker. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/tti_*,@raw/iti_*,@raw/ttv_*,@raw/itv_*,@raw/v2v_*" />

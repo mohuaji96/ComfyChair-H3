@@ -13,6 +13,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,8 +77,12 @@ fun AppMessageBar(data: SnackbarData, modifier: Modifier = Modifier) {
  * the bar sits from the edge. Callers only decide how high it goes.
  */
 @Composable
-fun AppSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
+fun AppSnackbarHost(
+    state: SnackbarHostState,
+    modifier: Modifier = Modifier,
+    onBarHeight: (Int) -> Unit = {}
+) {
     SnackbarHost(state, modifier.padding(horizontal = 12.dp)) { data ->
-        AppMessageBar(data)
+        AppMessageBar(data, Modifier.onSizeChanged { onBarHeight(it.height) })
     }
 }

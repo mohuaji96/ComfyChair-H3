@@ -36,12 +36,19 @@ import sh.hnet.comfychair.viewmodel.base.GenerationParams
 
 /**
  * Data class representing a path drawn on the mask canvas
+ *
+ * @param filled An area, not a stroke: the whole image an inverted mask starts from (a stroke of it would be a thin
+ *   frame, and the inverted mask came out empty)
  */
 data class MaskPathData(
     val path: Path,
     val isEraser: Boolean,
-    val brushSize: Float
-)
+    val brushSize: Float,
+    val filled: Boolean = false
+) {
+    /** The paint's style for this path. */
+    val style: Paint.Style get() = if (filled) Paint.Style.FILL else Paint.Style.STROKE
+}
 
 /**
  * UI state for the view mode toggle
@@ -483,7 +490,7 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
 
             // Add inverted background
             val invertedPaths = mutableListOf<MaskPathData>()
-            invertedPaths.add(MaskPathData(fullPath, false, 1f))
+            invertedPaths.add(MaskPathData(fullPath, isEraser = false, brushSize = 1f, filled = true))
 
             // Add existing paths as erasers (to remove painted areas)
             _uiState.value.maskPaths.forEach { pathData ->
@@ -533,6 +540,7 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
         _uiState.value.maskPaths.forEach { pathData ->
             val paint = if (pathData.isEraser) erasePaint else paintPaint
             paint.strokeWidth = pathData.brushSize
+            paint.style = pathData.style
             canvas.drawPath(pathData.path, paint)
         }
 

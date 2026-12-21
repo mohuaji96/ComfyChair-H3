@@ -74,6 +74,7 @@ import sh.hnet.comfychair.ui.components.AppSnackbarHost
 import sh.hnet.comfychair.ui.components.DockTopAnchor
 import sh.hnet.comfychair.ui.components.ErrorSnackbars
 import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
+import sh.hnet.comfychair.ui.components.LocalAppSnackbarScope
 import sh.hnet.comfychair.ui.components.LocalDockTopAnchor
 import sh.hnet.comfychair.ui.components.LocalCoveredByMediaViewer
 import sh.hnet.comfychair.ui.components.LocalMediaOrigins
@@ -83,6 +84,7 @@ import sh.hnet.comfychair.ui.components.MediaOrigins
 import sh.hnet.comfychair.ui.components.MediaViewerOpener
 import sh.hnet.comfychair.ui.components.MediaViewerOverlay
 import sh.hnet.comfychair.ui.components.SourceMedia
+import sh.hnet.comfychair.ui.components.shared.LocalSnackbarLift
 import sh.hnet.comfychair.ui.components.SourceTarget
 import sh.hnet.comfychair.ui.components.UseAsSource
 import sh.hnet.comfychair.ui.components.WhatsNew
@@ -348,6 +350,14 @@ fun MainNavHost(
     // A screen shown anew has started its transition by the time its entry is current
     LaunchedEffect(currentEntry?.id) { transitions.reopening = false }
     val snackbarHostState = remember { SnackbarHostState() }
+    // A showing snackbar's height, which a page's floating button rises by (LocalSnackbarLift)
+    val density = LocalDensity.current
+    var snackbarHeightPx by remember { mutableIntStateOf(0) }
+    val snackbarLift = if (snackbarHostState.currentSnackbarData != null) {
+        with(density) { snackbarHeightPx.toDp() }
+    } else {
+        0.dp
+    }
     // Pages publish the top of their input dock through this; the message bar lifts itself clear of it
     val dockTopAnchor = remember { DockTopAnchor() }
     // Top edge of the app's bottom bar, in window pixels: the message bar's resting line
@@ -411,6 +421,7 @@ fun MainNavHost(
         LocalMediaViewer provides mediaViewer,
         LocalMediaOrigins provides mediaOrigins,
         LocalAppSnackbarHostState provides snackbarHostState,
+        LocalAppSnackbarScope provides scope,
         LocalDockTopAnchor provides dockTopAnchor
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -456,13 +467,15 @@ fun MainNavHost(
                             snackbarHostState,
                             modifier = Modifier.padding(
                                 bottom = 12.dp + with(LocalDensity.current) { raisePx.toDp() }
-                            )
+                            ),
+                            onBarHeight = { snackbarHeightPx = it }
                         )
                     },
                     modifier = modifier.imePadding()
                 ) { paddingValues ->
                     // The source switch shows the other screens of its tab
                     CompositionLocalProvider(
+                        LocalSnackbarLift provides snackbarLift,
                         LocalTabReselects provides tabReselects,
                         LocalScreenNavigator provides { route: MainRoute ->
                             // 齿轮打开的是设置列表，压在当前的页签上面（返回回到这一页）；
