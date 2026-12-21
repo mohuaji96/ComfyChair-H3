@@ -9,6 +9,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,23 +24,33 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -79,6 +91,9 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.model.PromptComposition
+import sh.hnet.comfychair.model.PromptPreset
+import sh.hnet.comfychair.model.PromptTemplates
 import sh.hnet.comfychair.task.OptimizeRunner
 import sh.hnet.comfychair.ui.components.LocalAppSnackbarHostState
 import sh.hnet.comfychair.ui.components.DialogStatusBarIcons
@@ -412,9 +427,13 @@ private fun PromptEditor(
         PromptTab.POSITIVE -> onPositiveChange
         PromptTab.NEGATIVE -> onNegativeChange
     }
-    var fieldValue by remember(tab) { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
-    if (fieldValue.text != text) {
-        fieldValue = fieldValue.copy(text = text, selection = TextRange(text.length))
+    // The templates around the words (positive prompt only): the field holds the words written, the template text
+    // stays around them
+    val composition = if (tab == PromptTab.POSITIVE) presetUiState.compositionOf(positive) else null
+    val fieldText = composition?.original ?: text
+    var fieldValue by remember(tab) { mutableStateOf(TextFieldValue(fieldText, TextRange(fieldText.length))) }
+    if (fieldValue.text != fieldText) {
+        fieldValue = fieldValue.copy(text = fieldText, selection = TextRange(fieldText.length))
     }
 
     val focusRequester = remember { FocusRequester() }
@@ -518,12 +537,42 @@ private fun PromptEditor(
                     }
                 }
 
+                // Templates around the words written: chips to add one, take one off or keep the text plain
+                if (tab == PromptTab.POSITIVE) {
+                    TemplateRow(
+                        composition = composition,
+                        templates = presetUiState.templates,
+                        onApply = { presetViewModel.onTemplateApplied(it.id, positive) },
+                        onRemove = { index -> presetViewModel.onTemplateRemoved(positive, index) },
+                        onMerge = { presetViewModel.onTemplateMerged(positive) },
+                        onNewTemplate = { presetViewModel.showSaveDialog(PromptTemplates.PLACEHOLDER) }
+                    )
+                }
+                composition?.before?.takeIf { it.isNotBlank() }?.let { shell ->
+                    Text(
+                        text = shell,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp)
+                    )
+                }
+
                 // Writing area
                 TextField(
                     value = fieldValue,
                     onValueChange = {
                         fieldValue = it
-                        if (it.text != text) onTextChange(it.text)
+                        if (it.text != fieldText) {
+                            val wrap = composition
+                            if (wrap != null) {
+                                // Only the words inside the templates change; the templates stay around them
+                                val edited = wrap.copy(original = it.text)
+                                onPositiveChange(edited.text)
+                                presetViewModel.onCompositionEdited(wrap, edited)
+                            } else {
+                                onTextChange(it.text)
+                            }
+                        }
                     },
                     placeholder = {
                         Text(
@@ -553,6 +602,14 @@ private fun PromptEditor(
                         .padding(horizontal = 16.dp)
                         .focusRequester(focusRequester)
                 )
+                composition?.after?.takeIf { it.isNotBlank() }?.let { shell ->
+                    Text(
+                        text = shell,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp)
+                    )
+                }
 
                 // The way back, right where the text used to be.
                 undoText?.let { saved ->
@@ -675,6 +732,93 @@ private fun PromptTabGroup(tab: PromptTab, onTabChange: (PromptTab) -> Unit) {
                     ),
                     maxLines = 1
                 )
+            }
+        }
+    }
+}
+
+/** The templates around the words written: a chip each (tap its cross to take it off), adding one, and merging. */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TemplateRow(
+    composition: PromptComposition?,
+    templates: List<PromptPreset>,
+    onApply: (PromptPreset) -> Unit,
+    onRemove: (index: Int) -> Unit,
+    onMerge: () -> Unit,
+    onNewTemplate: () -> Unit
+) {
+    val bricks = composition?.bricks ?: emptyList()
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            bricks.forEachIndexed { index, brick ->
+                InputChip(
+                    selected = true,
+                    onClick = { onRemove(index) },
+                    label = { Text(brick.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.prompt_template_remove),
+                            modifier = Modifier.size(InputChipDefaults.IconSize)
+                        )
+                    }
+                )
+            }
+            AddTemplateChip(
+                templates = templates,
+                onApply = onApply,
+                onNewTemplate = onNewTemplate
+            )
+        }
+        if (bricks.isNotEmpty()) {
+            TextButton(
+                onClick = onMerge,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+            ) {
+                Text(stringResource(R.string.prompt_template_merge), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+/** Add a template: the library's templates in a menu; a new one (a prompt with {prompt}) when there are none yet. */
+@Composable
+private fun AddTemplateChip(
+    templates: List<PromptPreset>,
+    onApply: (PromptPreset) -> Unit,
+    onNewTemplate: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(
+            onClick = { if (templates.isEmpty()) onNewTemplate() else expanded = true },
+            label = {
+                Text(stringResource(if (templates.isEmpty()) R.string.prompt_template_new else R.string.prompt_template_add))
+            },
+            leadingIcon = {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize))
+            }
+        )
+        DropdownMenuPopup(expanded = expanded, onDismissRequest = { expanded = false }) {
+            val count = templates.size.coerceAtLeast(1)
+            DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, count)) {
+                templates.forEachIndexed { i, preset ->
+                    DropdownMenuItem(
+                        text = { Text(preset.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        shape = MenuDefaults.itemShape(i, count).shape,
+                        onClick = {
+                            expanded = false
+                            onApply(preset)
+                        }
+                    )
+                }
             }
         }
     }

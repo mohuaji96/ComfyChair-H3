@@ -24,4 +24,4 @@
     <string name="workflow_field_upscale">放大</string>
     <string name="section_suggested_fields">可加为字段的值</string>
     <string name="desc_suggested_fields">这个工作流的节点里有软件还不认识的参数。打开开关就把它加成一个字段，从当前值开始。</string>
-</resources>
+<string name="content_description_reference_image_n">参考图像 %1$d</string><string name="content_description_move_reference_left">参考图像左移</string><string name="content_description_move_reference_right">参考图像右移</string><string name="content_description_replace_reference">替换参考图像</string><string name="content_description_remove_reference">移除参考图像</string><string name="prompt_template_add">套用模板</string><string name="prompt_template_new">新建模板</string><string name="prompt_template_merge">合并为纯文本</string><string name="prompt_template_remove">拆掉外框</string><string name="prompt_new_button">新建提示词</string></resources>

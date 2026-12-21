@@ -190,12 +190,14 @@ class MediaViewerViewModel : ViewModel() {
     private val _isOpen = MutableStateFlow(false)
     val isOpen: StateFlow<Boolean> = _isOpen.asStateFlow()
     private var onClosed: ((String?) -> Unit)? = null
+    private var onPage: ((MediaViewerItem) -> Unit)? = null
     /** Where a single item was opened from (its media origin), for the flight back. */
     private var singleOriginKey: String? = null
 
     /**
      * Open the viewer over the main activity.
      *
+     * @param onPage Called with each item shown after the first, e.g. for the list under the viewer to follow it
      * @param onClosed Called on close with the file name of the item shown last (the list shrinks on deletion)
      */
     fun open(
@@ -208,6 +210,7 @@ class MediaViewerViewModel : ViewModel() {
         originKey: String? = null,
         /** 素材图查看：只保留下载，其余动作（含删除）一律不出现。 */
         readOnly: Boolean = false,
+        onPage: (MediaViewerItem) -> Unit = {},
         onClosed: (String?) -> Unit = {}
     ) {
         // A new session: nothing from the previous one carries over
@@ -217,6 +220,7 @@ class MediaViewerViewModel : ViewModel() {
         _isLoadingMetadata.value = false
         _hasDeletedItems.value = false
         this.onClosed = onClosed
+        this.onPage = onPage
         singleOriginKey = originKey
         initialize(context, mode, items, initialIndex, singleBitmap, singleVideoUri, readOnly)
         _isOpen.value = true
@@ -237,6 +241,7 @@ class MediaViewerViewModel : ViewModel() {
         _currentMetadata.value = null
         onClosed?.invoke(lastShown)
         onClosed = null
+        onPage = null
         // The gallery already dropped the deleted jobs; refresh to match the server
         if (deleted) GalleryRepository.getInstance().refresh()
     }
@@ -290,6 +295,7 @@ class MediaViewerViewModel : ViewModel() {
 
         val item = state.items[index]
         val key = item.toCacheKey()
+        onPage?.invoke(item)
 
         // Update image cache priorities based on new position
         updateCachePrioritiesForIndex(index)
@@ -620,6 +626,8 @@ class MediaViewerViewModel : ViewModel() {
             currentVideoUri = null,
             isLoading = true
         )
+        // Another item shown after a deletion or its Undo: the list under the viewer follows it too
+        items.getOrNull(index)?.let { onPage?.invoke(it) }
         viewModelScope.launch { _events.emit(MediaViewerEvent.ItemDeleted) }
         loadCurrentItem()
     }

@@ -57,6 +57,8 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -74,12 +76,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.cache.MediaCache
@@ -87,7 +95,9 @@ import sh.hnet.comfychair.cache.MediaCacheKey
 import sh.hnet.comfychair.ui.components.ErrorSnackbars
 import sh.hnet.comfychair.ui.components.AppSnackbarHost
 import sh.hnet.comfychair.ui.components.ImageViewer
+import sh.hnet.comfychair.ui.components.LocalPagerHandoff
 import sh.hnet.comfychair.ui.components.MetadataBottomSheet
+import sh.hnet.comfychair.ui.components.PagerHandoff
 import sh.hnet.comfychair.ui.components.SharedVideoPlayer
 import sh.hnet.comfychair.ui.components.SourceMedia
 import sh.hnet.comfychair.ui.components.SourceTarget
@@ -97,6 +107,7 @@ import sh.hnet.comfychair.ui.components.ViewerCloseFrom
 import sh.hnet.comfychair.ui.components.ViewerPlaybackCard
 import sh.hnet.comfychair.ui.components.dialogs.ConfirmDialog
 import sh.hnet.comfychair.ui.components.rememberLazyBitmap
+import sh.hnet.comfychair.ui.components.pagerHandoff
 import sh.hnet.comfychair.ui.components.rememberViewerDismissState
 import sh.hnet.comfychair.ui.components.shared.CircleArrowButton
 import sh.hnet.comfychair.ui.components.shared.TooltipIconButton
@@ -132,6 +143,9 @@ fun MediaViewerScreen(
     val overlaysShown = uiState.isUiVisible && !dismiss.active
     val currentIsVideo = uiState.currentItem?.isVideo == true || uiState.currentVideoUri != null
     val density = LocalDensity.current
+    // A zoomed medium's drag past its edge moves the pages; released, they settle by how far and how fast
+    val handoff = remember { PagerHandoff() }
+    val flingPx = with(density) { 400.dp.toPx() }
     // Back into the origin when the host can fly it there, else a fade
     fun animateClose() {
         if (dismiss.closing) return
@@ -258,9 +272,35 @@ fun MediaViewerScreen(
                             pageCount = { uiState.items.size }
                         )
 
-                        // Sync pager state with ViewModel (user swipes)
+                        // Cancelled with this pager when the list changes; the handoff then ends with it
+                        val pagerScope = rememberCoroutineScope()
+                        DisposableEffect(Unit) { onDispose { handoff.active = false } }
+                        // Right to left, the pages run the other way than the finger's screen movement
+                        val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+                        fun settlePages(screenVx: Float) {
+                            val vx = screenVx * direction
+                            pagerScope.launch {
+                                val position = pagerState.currentPage + pagerState.currentPageOffsetFraction
+                                val target = when {
+                                    vx < -flingPx -> floor(position).toInt() + 1
+                                    vx > flingPx -> ceil(position).toInt() - 1
+                                    else -> position.roundToInt()
+                                }.coerceIn(0, (pagerState.pageCount - 1).coerceAtLeast(0))
+                                try {
+                                    pagerState.animateScrollToPage(target)
+                                } finally {
+                                    // Only now is a page settled: the medium left behind goes back to fitted once off screen
+                                    handoff.active = false
+                                }
+                            }
+                        }
+
+                        // Sync pager state with ViewModel (user swipes). While the viewer itself moves the pages (a zoomed
+                        // medium's drag past its edge, and its settling) the page in the middle of the move isn't the
+                        // current one: the medium left behind would change (a video to its still) half-way
                         LaunchedEffect(pagerState) {
-                            snapshotFlow { pagerState.currentPage }
+                            snapshotFlow { if (handoff.active) null else pagerState.currentPage }
+                                .filterNotNull()
                                 .collect { page ->
                                     if (page != uiState.currentIndex) {
                                         viewModel.setCurrentIndex(page)
@@ -276,11 +316,15 @@ fun MediaViewerScreen(
 
                         HorizontalPager(
                             state = pagerState,
-                            modifier = Modifier.fillMaxSize(),
+                            // Around the pages, so it doesn't move with the pages it moves
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pagerHandoff(handoff, onDrag = { dx -> pagerState.dispatchRawDelta(-dx * direction) }, onRelease = ::settlePages),
                             key = { index -> "${uiState.items[index].promptId}_${uiState.items[index].filename}" }
                         ) { page ->
                             val item = uiState.items[page]
-                            val isCurrentPage = page == pagerState.currentPage
+                            // The ViewModel's item (its video, its loading), which stays put while a handoff moves the pages
+                            val isCurrentPage = page == uiState.currentIndex
                             val cacheKey = MediaCacheKey(item.promptId, item.filename)
 
                             // Lazy load bitmap from cache
@@ -308,14 +352,17 @@ fun MediaViewerScreen(
                                     .fillMaxSize()
                                     .clipToBounds()
                             ) {
-                                MediaContent(
-                                    isVideo = item.isVideo,
-                                    bitmap = bitmap,
-                                    videoUri = videoUri,
-                                    isLoading = showLoading,
-                                    onSingleTap = { viewModel.toggleUiVisibility() },
-                                    cacheKey = cacheKey
-                                )
+                                // A zoomed medium hands the rest of a drag past its edge to the pages
+                                CompositionLocalProvider(LocalPagerHandoff provides handoff) {
+                                    MediaContent(
+                                        isVideo = item.isVideo,
+                                        bitmap = bitmap,
+                                        videoUri = videoUri,
+                                        isLoading = showLoading,
+                                        onSingleTap = { viewModel.toggleUiVisibility() },
+                                        cacheKey = cacheKey
+                                    )
+                                }
                             }
                         }
 

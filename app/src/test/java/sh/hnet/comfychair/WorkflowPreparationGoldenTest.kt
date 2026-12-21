@@ -9,6 +9,7 @@ import org.junit.Test
 import sh.hnet.comfychair.model.LoraSelection
 import sh.hnet.comfychair.viewmodel.base.GenerationParams
 import sh.hnet.comfychair.viewmodel.base.ModelSlot
+import sh.hnet.comfychair.workflow.ReferenceImages
 import java.io.File
 
 /**
@@ -116,12 +117,17 @@ class WorkflowPreparationGoldenTest {
             WorkflowType.V2V -> listOf(
                 null to WorkflowManager.prepareWorkflow(id, p, WorkflowManager.WorkflowImages(video = "source_upload.mp4"))!!
             )
-            WorkflowType.ITI_EDITING -> listOf(
-                "no_refs" to WorkflowManager.prepareWorkflow(id, p, source)!!,
-                "two_refs" to WorkflowManager.prepareWorkflow(
-                    id, p, source.copy(reference1 = "ref1_upload.png", reference2 = "ref2_upload.png")
-                )!!
-            )
+            WorkflowType.ITI_EDITING -> {
+                val slots = ReferenceImages.slots(WorkflowManager.getWorkflowPlaceholders(id))
+                fun refs(count: Int) = source.copy(
+                    references = slots.take(count).withIndex().associate { (i, slot) -> slot to "ref${i + 1}_upload.png" }
+                )
+                buildList {
+                    add("no_refs" to WorkflowManager.prepareWorkflow(id, p, source)!!)
+                    if (slots.isNotEmpty()) add("two_refs" to WorkflowManager.prepareWorkflow(id, p, refs(2))!!)
+                    if (slots.size > 2) add("all_refs" to WorkflowManager.prepareWorkflow(id, p, refs(slots.size))!!)
+                }
+            }
         }
     }
 

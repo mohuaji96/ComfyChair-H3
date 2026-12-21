@@ -190,6 +190,7 @@ fun GenerationScreenEffects(
         presetViewModel.events.collect { event ->
             when (event) {
                 is PromptPresetEvent.PresetApplied -> viewModel.onPositivePromptChange(event.prompt)
+                is PromptPresetEvent.TemplateEdited -> viewModel.onPositivePromptChange(event.prompt)
                 is PromptPresetEvent.ShowToast -> AppErrors.notify(context, event.messageResId)
                 is PromptPresetEvent.MaxFavoritesReached ->
                     AppErrors.report(context, R.string.prompt_preset_max_favorites)
@@ -735,7 +736,8 @@ fun PromptPresetDialogs(
             onClearFilters = { presetViewModel.clearFilters() },
             totalCount = presetUiState.allPresets.size,
             tagCounts = presetUiState.allPresets.flatMap { it.tags }.groupingBy { it }.eachCount(),
-            onSaveCurrent = currentPrompt.takeIf { it.isNotBlank() }?.let { prompt -> { presetViewModel.showSaveDialog(prompt) } }
+            onSaveCurrent = currentPrompt.takeIf { it.isNotBlank() }?.let { prompt -> { presetViewModel.showSaveDialog(prompt) } },
+            onNewPrompt = { presetViewModel.showNewPromptDialog() }
         )
     }
 

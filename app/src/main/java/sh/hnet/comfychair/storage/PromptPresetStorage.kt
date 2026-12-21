@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONObject
+import sh.hnet.comfychair.model.PromptBrick
+import sh.hnet.comfychair.model.PromptComposition
 import sh.hnet.comfychair.model.PromptPreset
 import sh.hnet.comfychair.model.ScreenType
 
@@ -19,6 +22,7 @@ class PromptPresetStorage(context: Context) {
     companion object {
         const val PREFS_NAME = "PromptPresetPrefs"
         private const val KEY_PRESETS_JSON = "presets_json"
+        private const val KEY_COMPOSITIONS_JSON = "compositions_json"
         const val MAX_FAVORITES_PER_SCREEN = 8
 
         private val _changes = MutableStateFlow(0)
@@ -116,7 +120,44 @@ class PromptPresetStorage(context: Context) {
      * Called when user resets all prompts and library from App Settings.
      */
     fun clearAll() {
-        prefs.edit().remove(KEY_PRESETS_JSON).apply()
+        prefs.edit().remove(KEY_PRESETS_JSON).remove(KEY_COMPOSITIONS_JSON).apply()
+        _changes.update { it + 1 }
+    }
+
+    /** The prompts that have templates around their words, as they were left. */
+    fun getCompositions(): List<PromptComposition> {
+        val json = prefs.getString(KEY_COMPOSITIONS_JSON, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(json)
+            (0 until array.length()).mapNotNull { i ->
+                val o = array.getJSONObject(i)
+                val bricksJson = o.optJSONArray("bricks") ?: JSONArray()
+                val bricks = (0 until bricksJson.length()).mapNotNull { b ->
+                    val brick = bricksJson.getJSONObject(b)
+                    val text = brick.optString("text", "")
+                    if (text.isEmpty()) null
+                    else PromptBrick(brick.optString("templateId", ""), brick.optString("name", ""), text)
+                }
+                PromptComposition(o.optString("original", ""), bricks)
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveCompositions(compositions: List<PromptComposition>) {
+        val array = JSONArray()
+        compositions.forEach { c ->
+            val o = JSONObject()
+            o.put("original", c.original)
+            val bricks = JSONArray()
+            c.bricks.forEach { b ->
+                bricks.put(JSONObject().put("templateId", b.templateId).put("name", b.name).put("text", b.text))
+            }
+            o.put("bricks", bricks)
+            array.put(o)
+        }
+        prefs.edit().putString(KEY_COMPOSITIONS_JSON, array.toString()).apply()
         _changes.update { it + 1 }
     }
 

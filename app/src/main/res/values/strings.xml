@@ -24,4 +24,4 @@
     <string name="workflow_field_upscale">Upscale</string>
     <string name="section_suggested_fields">Can be added as fields</string>
     <string name="desc_suggested_fields">This workflow\'s nodes have values the app doesn\'t know. Turn one on to add it as a field, starting from its current value.</string>
-</resources>
+<string name="content_description_reference_image_n">Reference image %1$d</string><string name="content_description_move_reference_left">Move reference left</string><string name="content_description_move_reference_right">Move reference right</string><string name="content_description_replace_reference">Replace reference image</string><string name="content_description_remove_reference">Remove reference image</string><string name="prompt_template_add">Add template</string><string name="prompt_template_new">New template</string><string name="prompt_template_merge">Merge into text</string><string name="prompt_template_remove">Remove template</string><string name="prompt_new_button">New prompt</string></resources>

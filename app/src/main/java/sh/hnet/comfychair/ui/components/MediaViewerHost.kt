@@ -66,6 +66,7 @@ class MediaViewerOpener(private val context: Context, private val viewModel: Med
     /**
      * Several items, swiped through (gallery, a job's results).
      *
+     * @param onPage Called with each item shown after the first, e.g. for the list under the viewer to follow it
      * @param onClosed Gets the file name of the item shown last
      */
     fun openGallery(
@@ -73,11 +74,13 @@ class MediaViewerOpener(private val context: Context, private val viewModel: Med
         index: Int,
         /** 素材图：只给看和下载，分享 / 用作素材 / 详情 / 删除都不出现。 */
         readOnly: Boolean = false,
+        onPage: (MediaViewerItem) -> Unit = {},
         onClosed: (String?) -> Unit = {}
     ) {
         viewModel.open(
             context, ViewerMode.GALLERY, items, index,
             readOnly = readOnly,
+            onPage = onPage,
             onClosed = onClosed
         )
     }

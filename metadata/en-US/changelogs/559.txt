@@ -1,6 +1,13 @@
 v0.9.8.8382.680-h3
 Updates:
 - The app package is much smaller; features and data are unchanged
+- Built-in Qwen Image 2.1, Qwen Image 2.1 Turbo and MOSS Image text-to-image workflows, plus four edit workflows: Qwen Image 2.1 Edit, Qwen Image 2.1 Turbo Edit, Qwen Image 2.1 Background Removal and MOSS Image Edit
+- Edit workflows take as many reference images as they support, up to 15 (MOSS Image Edit up to 9); references are numbered in order and can be paged through, moved, replaced or removed
+- A generated result can be added as a reference image in one tap
+- Prompt templates: save a prompt containing {prompt} to use it as a wrapper around your own words; templates can be stacked, removed or merged into plain text, and editing one updates the prompts using it
+- Pinch the Gallery to switch between two and five columns; the column count is remembered and restored from backups
+- The Gallery grid follows the item shown in the image viewer when it closes
+- A zoomed image dragged past its edge moves to the previous or next image
 Fixes:
 - Camera photos used as a source or reference image are turned upright by their capture orientation instead of coming in sideways
 - Inverting the inpainting mask keeps the whole area inverted instead of leaving it empty or as an outline

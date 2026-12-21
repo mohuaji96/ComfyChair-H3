@@ -16,6 +16,7 @@ import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.burst.storage.BurstProjectJson
 import sh.hnet.comfychair.model.Server
 import sh.hnet.comfychair.util.DebugLogger
+import sh.hnet.comfychair.util.GalleryColumns
 import sh.hnet.comfychair.util.Obfuscator
 import sh.hnet.comfychair.util.UuidUtils
 
@@ -312,6 +313,7 @@ class BackupManager(private val context: Context) {
             put("debugLoggingEnabled", prefs.getBoolean("debug_logging_enabled", false))
             put("disabledWorkflows", JSONArray(prefs.getStringSet("disabled_workflows", null).orEmpty().sorted()))
             put("promptSpellCheckEnabled", prefs.getBoolean("prompt_spell_check", false))
+            put("galleryColumns", AppSettings.getGalleryColumns(context).name)
             put("h3PreviewEnabled", prefs.getBoolean("h3_preview_enabled", true))
             put("relayNotifyEnabled", AppSettings.isRelayNotifyEnabled(context))
             put("burstSegmentTimeoutSec", AppSettings.getBurstSegmentTimeoutSeconds(context))
@@ -487,6 +489,9 @@ class BackupManager(private val context: Context) {
         }
         if (json.has("promptSpellCheckEnabled")) {
             editor.putBoolean("prompt_spell_check", json.optBoolean("promptSpellCheckEnabled", false))
+        }
+        if (json.has("galleryColumns")) {
+            editor.putString("gallery_columns", GalleryColumns.of(json.optString("galleryColumns")).name)
         }
         if (json.has("h3PreviewEnabled")) {
             editor.putBoolean("h3_preview_enabled", json.optBoolean("h3PreviewEnabled", true))

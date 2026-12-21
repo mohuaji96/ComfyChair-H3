@@ -10,12 +10,15 @@ import android.graphics.RectF
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import kotlin.coroutines.suspendCoroutine
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.ComfyUIClient
 import sh.hnet.comfychair.R
@@ -33,6 +36,7 @@ import sh.hnet.comfychair.util.SeasonalPrompts
 import sh.hnet.comfychair.util.ServerInputs
 import sh.hnet.comfychair.viewmodel.base.BaseGenerationViewModel
 import sh.hnet.comfychair.viewmodel.base.GenerationParams
+import sh.hnet.comfychair.workflow.ReferenceImages
 
 /**
  * Data class representing a path drawn on the mask canvas
@@ -67,6 +71,64 @@ enum class ImageToImageMode {
 }
 
 /**
+ * A reference image of the Editing mode, in the order it fills the workflow's slots. Its full image is kept in the
+ * media cache under its place in the list ([MediaStateHolder.MediaKey.IteReference]); the screen holds only its small
+ * [thumbnail] in memory and reads the full image when it is shown, viewed or sent to the server.
+ */
+class ReferenceImage(
+    val thumbnail: Bitmap,
+    /** Identity the server's file name is tied to, so the name is used only while this very reference is shown */
+    val token: Any = Any(),
+    /** The server's input file it is, while it comes from there (spec §21: used by name) */
+    val server: ServerSource? = null
+) {
+    /** The server's input file's name while this reference is still that file; null otherwise. */
+    fun serverName(): String? = server?.nameWhile(token)
+
+    companion object {
+        /** Longest side of the thumbnail kept in memory: the strip's 44 dp at up to 4x density. */
+        const val THUMBNAIL_PX = 176
+
+        /** A small copy of [bitmap] for the strip; [bitmap] itself when it is no larger. */
+        fun thumbnailOf(bitmap: Bitmap): Bitmap {
+            val longest = maxOf(bitmap.width, bitmap.height)
+            if (longest <= THUMBNAIL_PX) return bitmap
+            val scale = THUMBNAIL_PX.toFloat() / longest
+            val width = maxOf(1, (bitmap.width * scale).roundToInt())
+            val height = maxOf(1, (bitmap.height * scale).roundToInt())
+            return Bitmap.createScaledBitmap(bitmap, width, height, true)
+        }
+    }
+}
+
+/** Order of the Editing mode's reference list: adding, replacing, removing, moving, and how many the workflow takes. */
+object ReferenceOrder {
+    /** [item] after the others while the list is below [max]; the list unchanged when it is full. */
+    fun <T> add(list: List<T>, item: T, max: Int): List<T> = if (list.size < max) list + item else list
+
+    /** [item] in place of the one at [index]; the list unchanged when [index] is out of range. */
+    fun <T> replace(list: List<T>, index: Int, item: T): List<T> =
+        if (index in list.indices) list.toMutableList().also { it[index] = item } else list
+
+    /** The list without the one at [index]; unchanged when [index] is out of range. */
+    fun <T> remove(list: List<T>, index: Int): List<T> =
+        if (index in list.indices) list.filterIndexed { i, _ -> i != index } else list
+
+    /** The list with the one at [index] moved by [by] places; unchanged when either place is outside the first [limit]. */
+    fun <T> move(list: List<T>, index: Int, by: Int, limit: Int = list.size): List<T> {
+        val target = index + by
+        if (index !in 0 until limit || target !in 0 until limit || index !in list.indices || target !in list.indices) return list
+        return list.toMutableList().also { it.add(target, it.removeAt(index)) }
+    }
+
+    /** The references the workflow's [slots] take, in their order; the ones past them wait for a workflow that takes more. */
+    fun <T> used(list: List<T>, slots: List<Int>): List<T> = list.take(slots.size)
+
+    /** Whether another reference fits the workflow's [slots]. */
+    fun <T> canAdd(list: List<T>, slots: List<Int>): Boolean = list.size < slots.size
+}
+
+/**
  * Fallback values of the Editing mode; a workflow's saved values and template defaults come first.
  */
 private val editingDefaults = GenerationParams(megapixels = "2.0", steps = "4", cfg = "1.0", scheduler = "simple")
@@ -87,10 +149,8 @@ data class ImageToImageUiState(
     // View state
     val viewMode: ImageToImageViewMode = ImageToImageViewMode.SOURCE,
     val sourceImage: Bitmap? = null,
-    // The server's input files the source and the references are, while they are (spec §21: used by name)
+    // The server's input file the source is, while it is (spec §21: used by name)
     val sourceServer: ServerSource? = null,
-    val reference1Server: ServerSource? = null,
-    val reference2Server: ServerSource? = null,
     val previewImage: Bitmap? = null,
     val maskPaths: List<MaskPathData> = emptyList(),
     val brushSize: Float = 50f,
@@ -110,9 +170,8 @@ data class ImageToImageUiState(
     val availableWorkflows: List<WorkflowItem> = emptyList(),
     val editingWorkflows: List<WorkflowItem> = emptyList(),
 
-    // Reference images (Editing mode)
-    val referenceImage1: Bitmap? = null,
-    val referenceImage2: Bitmap? = null,
+    // Reference images (Editing mode), in the order they fill the workflow's slots
+    val references: List<ReferenceImage> = emptyList(),
 
     val isUploading: Boolean = false,
     val isFetching: Boolean = false
@@ -121,6 +180,14 @@ data class ImageToImageUiState(
     /** Workflows offered in the current mode. */
     val currentModeWorkflows: List<WorkflowItem>
         get() = if (mode == ImageToImageMode.EDITING) editingWorkflows else availableWorkflows
+
+    /** The references the workflow takes, in Editing mode: as many as its slots. The others wait for a workflow that takes more. */
+    val usedReferences: List<ReferenceImage>
+        get() = if (mode == ImageToImageMode.EDITING) ReferenceOrder.used(references, capabilities.referenceSlots) else emptyList()
+
+    /** Whether another reference fits the workflow's slots. */
+    val canAddReference: Boolean
+        get() = mode == ImageToImageMode.EDITING && ReferenceOrder.canAdd(references, capabilities.referenceSlots)
 }
 
 /**
@@ -297,17 +364,44 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
         // Restore from cache (memory in memory-first mode, disk in disk-first mode)
         val sourceImage = MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.ItiSource, applicationContext)
         val previewImage = MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.ItiPreview, applicationContext)
-        val referenceImage1 = MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.IteReferenceImage1, applicationContext)
-        val referenceImage2 = MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.IteReferenceImage2, applicationContext)
-
         // Fill in only what isn't shown yet: an image chosen or generated meanwhile wins
         _uiState.update {
             it.copy(
                 sourceImage = it.sourceImage ?: sourceImage,
-                previewImage = it.previewImage ?: previewImage,
-                referenceImage1 = it.referenceImage1 ?: referenceImage1,
-                referenceImage2 = it.referenceImage2 ?: referenceImage2
+                previewImage = it.previewImage ?: previewImage
             )
+        }
+        loadStoredReferences()
+    }
+
+    // References are read and scaled off the main thread (up to 16 files), one load at a time
+    private val referencesLock = Mutex()
+
+    /** Brings the stored references back, by their place; one added meanwhile wins. */
+    private fun loadStoredReferences() {
+        val context = applicationContext ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            if (_uiState.value.references.isNotEmpty()) return@launch
+            val stored = (1..ReferenceImages.MAX_SLOTS).map { place ->
+                MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.IteReference(place), context)
+            }
+            if (stored.all { it == null }) return@launch
+            referencesLock.withLock {
+                if (_uiState.value.references.isNotEmpty()) return@withLock
+                val filled = stored.withIndex().filter { it.value != null }
+                val references = filled.map { ReferenceImage(ReferenceImage.thumbnailOf(it.value!!)) }
+                // The list is stored without gaps from the first place: a gap left behind is closed here, so a
+                // picture the user removed can't come back later as a reference nobody added
+                if (filled.last().index >= filled.size) {
+                    filled.forEachIndexed { i, entry ->
+                        if (entry.index != i) MediaStateHolder.putBitmap(MediaStateHolder.MediaKey.IteReference(i + 1), entry.value!!, context)
+                    }
+                    for (place in references.size + 1..ReferenceImages.MAX_SLOTS) {
+                        MediaStateHolder.evictAndDeleteFromDisk(context, MediaStateHolder.MediaKey.IteReference(place))
+                    }
+                }
+                _uiState.update { it.copy(references = it.references.ifEmpty { references }) }
+            }
         }
     }
 
@@ -325,8 +419,7 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
                 sourceImage = null,
                 maskPaths = emptyList(),
                 previewImage = null,
-                referenceImage1 = null,
-                referenceImage2 = null,
+                references = emptyList(),
                 generationOutputs = emptyList(),
                 currentResultIndex = 0
             )
@@ -346,70 +439,103 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
         saveConfiguration()
     }
 
-    // Reference image handlers (for Editing mode)
-    fun onReferenceImage1Change(context: Context, uri: Uri) = setReference(1, context) { SourceUploads.decodeImage(context, uri) }
+    // Reference image handlers (for Editing mode): the list stays in order, each picture stored under its place
+    /** Add a reference from the device after the others. */
+    fun onAddReference(context: Context, uri: Uri) = setReference(null, context) { SourceUploads.decodeImage(context, uri) }
 
-    fun onReferenceImage2Change(context: Context, uri: Uri) = setReference(2, context) { SourceUploads.decodeImage(context, uri) }
+    /** Replace the reference at [index] with one from the device. */
+    fun onReplaceReference(index: Int, context: Context, uri: Uri) =
+        setReference(index, context) { SourceUploads.decodeImage(context, uri) }
 
-    /** Reference [slot] (1 or 2) from the server's input folder: shown as any, used by name (spec §21). */
-    fun onServerReferenceImage(slot: Int, context: Context, name: String) =
-        setReference(slot, context, name) { SourceUploads.serverImage(name) }
+    /**
+     * A reference from the server's input folder, added ([index] null) or in place of the one at [index]:
+     * shown as any, used by name (spec §21).
+     */
+    fun onServerReference(index: Int?, context: Context, name: String) =
+        setReference(index, context, name) { SourceUploads.serverImage(name) }
 
-    private fun setReference(slot: Int, context: Context, serverName: String? = null, load: suspend () -> Bitmap?) {
+    private fun setReference(index: Int?, context: Context, serverName: String? = null, load: suspend () -> Bitmap?) {
         viewModelScope.launch(Dispatchers.IO) {
+            if (index == null && !_uiState.value.canAddReference) return@launch
             val bitmap = load() ?: run {
                 _events.emit(GenerationScreenEvent.ShowToast(R.string.error_save_image))
                 return@launch
             }
-            val key = if (slot == 1) MediaStateHolder.MediaKey.IteReferenceImage1 else MediaStateHolder.MediaKey.IteReferenceImage2
-            // Store in cache (memory or disk based on mode)
-            MediaStateHolder.putBitmap(key, bitmap, context)
-            val server = serverName?.let { ServerSource(it, bitmap) }
-            _uiState.update {
-                if (slot == 1) it.copy(referenceImage1 = bitmap, reference1Server = server)
-                else it.copy(referenceImage2 = bitmap, reference2Server = server)
+            val token = Any()
+            val reference = ReferenceImage(ReferenceImage.thumbnailOf(bitmap), token, serverName?.let { ServerSource(it, token) })
+            updateReferences(context, newImage = reference to bitmap) { list ->
+                if (index == null) ReferenceOrder.add(list, reference, ReferenceImages.MAX_SLOTS)
+                else ReferenceOrder.replace(list, index, reference)
             }
         }
     }
 
-    fun onClearReferenceImage1() {
+    /** Removes the reference at [index]; the ones after it move up a place. */
+    fun onRemoveReference(index: Int) {
         val context = applicationContext ?: return
-        viewModelScope.launch {
-            MediaStateHolder.evictAndDeleteFromDisk(context, MediaStateHolder.MediaKey.IteReferenceImage1)
-            _uiState.value = _uiState.value.copy(referenceImage1 = null)
-        }
+        viewModelScope.launch { updateReferences(context) { list -> ReferenceOrder.remove(list, index) } }
     }
 
-    fun onClearReferenceImage2() {
+    /** Moves the reference at [index] one place earlier ([by] -1) or later (1) among those the workflow takes. */
+    fun onMoveReference(index: Int, by: Int) {
         val context = applicationContext ?: return
         viewModelScope.launch {
-            MediaStateHolder.evictAndDeleteFromDisk(context, MediaStateHolder.MediaKey.IteReferenceImage2)
-            _uiState.value = _uiState.value.copy(referenceImage2 = null)
+            val limit = _uiState.value.usedReferences.size
+            updateReferences(context) { list -> ReferenceOrder.move(list, index, by, limit) }
         }
     }
 
     /**
-     * The reference slot a result could fill: in Editing mode, the first slot the workflow uses that is still empty.
-     * Null when there is none, which hides "Use as reference".
+     * Applies [change] to the reference list and keeps the stored pictures in step: each under its new place, nothing
+     * past the end. [newImage] is a picture just picked, not stored yet; the others are read from where they are stored,
+     * all before any place is overwritten (a move can pass over a place still to be read). The state changes last, so
+     * a submission never sees a new order with pictures still on their old places.
      */
-    fun freeReferenceSlot(state: ImageToImageUiState): Int? = when {
-        state.mode != ImageToImageMode.EDITING -> null
-        state.capabilities.hasReferenceImage1 && state.referenceImage1 == null -> 1
-        state.capabilities.hasReferenceImage2 && state.referenceImage2 == null -> 2
-        else -> null
+    private suspend fun updateReferences(
+        context: Context,
+        newImage: Pair<ReferenceImage, Bitmap>? = null,
+        change: (List<ReferenceImage>) -> List<ReferenceImage>
+    ) = referencesLock.withLock {
+        val before = _uiState.value.references
+        val after = change(before).take(ReferenceImages.MAX_SLOTS)
+        if (after == before) return@withLock
+        val pictures = after.mapIndexed { place, reference ->
+            val oldPlace = before.indexOfFirst { it === reference }
+            when {
+                oldPlace == place -> null
+                newImage != null && reference === newImage.first -> newImage.second
+                oldPlace >= 0 -> withContext(Dispatchers.IO) {
+                    MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.IteReference(oldPlace + 1), context)
+                }
+                else -> null
+            }
+        }
+        pictures.forEachIndexed { place, bitmap ->
+            val key = MediaStateHolder.MediaKey.IteReference(place + 1)
+            if (bitmap != null) MediaStateHolder.putBitmap(key, bitmap, context)
+            else if (after[place] !== before.getOrNull(place)) MediaStateHolder.evictAndDeleteFromDisk(context, key)
+        }
+        for (place in after.size until before.size) {
+            MediaStateHolder.evictAndDeleteFromDisk(context, MediaStateHolder.MediaKey.IteReference(place + 1))
+        }
+        _uiState.update { it.copy(references = after) }
     }
 
-    /** Put a generated image into the first free reference slot (see [freeReferenceSlot]). */
+    /** The full image of the reference at [index] (the place its thumbnail sits in), read from the media cache when shown. */
+    suspend fun referencePicture(index: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val context = applicationContext ?: return@withContext null
+        if (index !in _uiState.value.usedReferences.indices) return@withContext null
+        MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.IteReference(index + 1), context)
+    }
+
+    /** Put a generated image after the references, while the Editing workflow takes another. */
     fun useAsReference(bitmap: Bitmap) {
         val context = applicationContext ?: return
-        when (freeReferenceSlot(_uiState.value)) {
-            1 -> {
-                MediaStateHolder.putBitmap(MediaStateHolder.MediaKey.IteReferenceImage1, bitmap, context)
-                _uiState.update { it.copy(referenceImage1 = bitmap) }
-            }
-            2 -> {
-                MediaStateHolder.putBitmap(MediaStateHolder.MediaKey.IteReferenceImage2, bitmap, context)
-                _uiState.update { it.copy(referenceImage2 = bitmap) }
+        if (!_uiState.value.canAddReference) return
+        viewModelScope.launch {
+            val reference = ReferenceImage(ReferenceImage.thumbnailOf(bitmap))
+            updateReferences(context, newImage = reference to bitmap) { list ->
+                ReferenceOrder.add(list, reference, ReferenceImages.MAX_SLOTS)
             }
         }
     }
@@ -696,21 +822,30 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
             }
             return null
         }
-        suspend fun reference(prefix: String, image: Bitmap?, server: ServerSource?): Pair<String?, Boolean> {
-            if (image == null) return null to true
-            val uploaded = SourceUploads.image(client, prefix, image, server)
+        // The references fill the workflow's slots in their order; each full image is read from the media cache as it
+        // is sent (only the small thumbnails stay in memory)
+        val references = mutableMapOf<Int, String>()
+        val taken = state.usedReferences.zip(state.capabilities.referenceSlots)
+        for ((i, pair) in taken.withIndex()) {
+            val (reference, slot) = pair
+            val known = reference.serverName()
+            if (known != null) {
+                references[slot] = known
+                continue
+            }
+            val full = withContext(Dispatchers.IO) {
+                MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.IteReference(i + 1), applicationContext)
+            } ?: continue
+            val uploaded = SourceUploads.image(client, "reference_${i + 1}", full, null)
             // A stall or refused credentials stop here; another failure goes on without the reference
-            return uploaded.filename to (uploaded.filename != null || !SourceUploads.alertIfConnection(applicationContext, uploaded.failure))
+            if (uploaded.filename == null && SourceUploads.alertIfConnection(applicationContext, uploaded.failure)) return null
+            uploaded.filename?.let { references[slot] = it }
         }
-        val (uploadedRef1, ref1Ok) = reference("reference_1", state.referenceImage1, state.reference1Server)
-        if (!ref1Ok) return null
-        val (uploadedRef2, ref2Ok) = reference("reference_2", state.referenceImage2, state.reference2Server)
-        if (!ref2Ok) return null
 
         val p = state.editingParams
         return WorkflowManager.prepareWorkflow(
             p.selectedWorkflowId, withSubmittedSeed(p),
-            WorkflowManager.WorkflowImages(source = uploadedSource, reference1 = uploadedRef1, reference2 = uploadedRef2)
+            WorkflowManager.WorkflowImages(source = uploadedSource, references = references)
         )
     }
 

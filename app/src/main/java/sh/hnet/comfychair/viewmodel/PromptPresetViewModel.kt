@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.model.PromptComposition
 import sh.hnet.comfychair.model.PromptPreset
+import sh.hnet.comfychair.model.PromptTemplates
 import sh.hnet.comfychair.model.ScreenType
 import sh.hnet.comfychair.storage.PromptPresetStorage
 
@@ -31,8 +33,23 @@ data class PromptPresetUiState(
     val showLibrarySideSheet: Boolean = false,
     val showSaveDialog: Boolean = false,
     val editingPreset: PromptPreset? = null,
-    val currentPromptForSave: String = ""
-)
+    val currentPromptForSave: String = "",
+    /** Prompts that have prompt templates around their words (see PromptComposition) */
+    val compositions: List<PromptComposition> = emptyList()
+) {
+    /** The saved templates of this screen's library, the ones that wrap the words written. */
+    val templates: List<PromptPreset> get() = allPresets.filter { PromptTemplates.isTemplate(it.prompt) }
+
+    /**
+     * The templates around [prompt]'s words, or null for a plain prompt. A composition saved for this text holds while
+     * the text is its own; an edit elsewhere leaves it behind, as does a prompt baked into plain text.
+     */
+    fun compositionOf(prompt: String): PromptComposition? {
+        val stored = compositions.firstOrNull { it.text == prompt && it.bricks.isNotEmpty() }
+            ?: compositions.firstOrNull { it.bricks.isEmpty() && it.original == prompt }
+        return PromptComposition.compositionOf(prompt, allPresets, stored)?.takeIf { it.bricks.isNotEmpty() }
+    }
+}
 
 /**
  * Events emitted by the PromptPresetViewModel.
@@ -42,6 +59,8 @@ sealed class PromptPresetEvent {
     data class ShowToast(val messageResId: Int) : PromptPresetEvent()
     data object MaxFavoritesReached : PromptPresetEvent()
     data object ResetPrompt : PromptPresetEvent()
+    /** A template was edited while around the words written: the prompt with the new text around them */
+    data class TemplateEdited(val prompt: String) : PromptPresetEvent()
 }
 
 /**
@@ -95,7 +114,8 @@ class PromptPresetViewModel : ViewModel() {
                 favorites = storage.getFavoritesForScreen(currentScreenType),
                 allPresets = newAllPresets,
                 availableTags = storage.getTagsForScreen(currentScreenType),
-                activePresetId = validActivePresetId
+                activePresetId = validActivePresetId,
+                compositions = storage.getCompositions()
             )
         }
     }
@@ -214,6 +234,7 @@ class PromptPresetViewModel : ViewModel() {
                 tags = tags
             )
             storage.updatePreset(updated)
+            rewriteTemplate(updated)
         } else {
             // Create new preset
             val preset = PromptPreset.create(
@@ -231,6 +252,69 @@ class PromptPresetViewModel : ViewModel() {
         viewModelScope.launch {
             _events.emit(PromptPresetEvent.ShowToast(R.string.msg_prompt_preset_saved))
         }
+    }
+
+    /** A template edited: the prompts wearing it take its new text, and the screen's prompt is updated where it does. */
+    private fun rewriteTemplate(updated: PromptPreset) {
+        val storage = storage ?: return
+        val before = storage.getCompositions()
+        val rewritten = before.map { it.withTemplate(updated) }.filter { it.text.isNotEmpty() }
+        if (rewritten == before) return
+        storage.saveCompositions(rewritten)
+        val changed = rewritten.filter { c -> before.none { it.text == c.text } && c.bricks.any { it.templateId == updated.id } }
+        if (changed.isNotEmpty()) {
+            viewModelScope.launch {
+                changed.forEach { _events.emit(PromptPresetEvent.TemplateEdited(it.text)) }
+            }
+        }
+    }
+
+    /** Templates around the prompt, and keeping them in step with the list and storage. */
+    private fun saveComposition(before: PromptComposition?, after: PromptComposition?) {
+        val storage = storage ?: return
+        val list = storage.getCompositions().filter { it.text != before?.text }.toMutableList()
+        if (after != null) list += after
+        storage.saveCompositions(list)
+        refreshPresets()
+    }
+
+    private fun readyComposition(prompt: String): PromptComposition? = _uiState.value.compositionOf(prompt)
+
+    /** Put a template around the prompt's words (the newest outermost). */
+    fun onTemplateApplied(templateId: String, currentPrompt: String) {
+        val preset = storage?.getPreset(templateId) ?: return
+        if (!PromptTemplates.isTemplate(preset.prompt)) return
+        val before = readyComposition(currentPrompt)
+        val after = (before ?: PromptComposition(currentPrompt, emptyList())).withTop(preset)
+        _uiState.update { it.copy(activePresetId = null) }
+        saveComposition(before, after)
+        viewModelScope.launch { _events.emit(PromptPresetEvent.PresetApplied(after.text)) }
+    }
+
+    /** Take the template at [index] off; the words stay, wrapped by the ones outside it. */
+    fun onTemplateRemoved(currentPrompt: String, index: Int) {
+        val before = readyComposition(currentPrompt) ?: return
+        val after = before.without(index)
+        _uiState.update { it.copy(activePresetId = null) }
+        saveComposition(before, after)
+        viewModelScope.launch { _events.emit(PromptPresetEvent.PresetApplied(after.text)) }
+    }
+
+    /** Keep the text as it is and let the templates go: plain words from now on. */
+    fun onTemplateMerged(currentPrompt: String) {
+        val before = readyComposition(currentPrompt) ?: return
+        saveComposition(before, before.baked())
+    }
+
+    /** The words written inside the templates changed: remember the composition with its new words. */
+    fun onCompositionEdited(before: PromptComposition, after: PromptComposition) {
+        saveComposition(before, after)
+    }
+
+    /** Open the save dialog for a new prompt, from the library. */
+    fun showNewPromptDialog() {
+        _uiState.update { it.copy(showLibrarySideSheet = false, searchQuery = "", selectedTags = emptySet(), filterFavoritesOnly = false) }
+        showSaveDialog("")
     }
 
     /**

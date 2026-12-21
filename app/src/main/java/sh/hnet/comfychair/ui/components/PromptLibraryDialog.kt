@@ -61,6 +61,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -106,7 +107,8 @@ fun PromptLibraryDialog(
     onClearFilters: () -> Unit,
     totalCount: Int,
     tagCounts: Map<String, Int>,
-    onSaveCurrent: (() -> Unit)? = null
+    onSaveCurrent: (() -> Unit)? = null,
+    onNewPrompt: (() -> Unit)? = null
 ) {
     var presetToDelete by remember { mutableStateOf<PromptPreset?>(null) }
     val filtersOn = selectedTags.isNotEmpty() || filterFavoritesOnly
@@ -144,8 +146,13 @@ fun PromptLibraryDialog(
                     Text(
                         stringResource(R.string.title_prompt_library),
                         style = MaterialTheme.typography.titleLarge,
-                        modifier = Modifier.padding(start = 8.dp)
+                        modifier = Modifier.padding(start = 8.dp).weight(1f)
                     )
+                    if (onNewPrompt != null) {
+                        TextButton(onClick = onNewPrompt) {
+                            Text(stringResource(R.string.prompt_new_button))
+                        }
+                    }
                 }
 
                 SearchField(

@@ -27,6 +27,7 @@ import sh.hnet.comfychair.util.GenerationOutputs
 import sh.hnet.comfychair.util.Obfuscator
 import sh.hnet.comfychair.util.ShareFiles
 import sh.hnet.comfychair.util.VideoUtils
+import sh.hnet.comfychair.workflow.ReferenceImages
 
 /**
  * Singleton that holds media state for generation screens.
@@ -68,9 +69,9 @@ object MediaStateHolder {
         // Source video of Video to Video (video bytes, stored like the generated videos)
         data object V2vSource : MediaKey("v2v_last_source.mp4")
 
-        // Reference images for ITE (Image Editing) workflow
-        data object IteReferenceImage1 : MediaKey("ite_reference_1.png")
-        data object IteReferenceImage2 : MediaKey("ite_reference_2.png")
+        // Reference images of the Editing workflow, one per place in the list (1..16). The file names of the
+        // first two are the ones earlier versions used, so stored references stay put after the update
+        data class IteReference(val slot: Int) : MediaKey("ite_reference_$slot.png")
 
         // Generated videos (with prompt ID for uniqueness)
         data class TtvVideo(val promptId: String) : MediaKey("${VideoUtils.FilePrefix.TEXT_TO_VIDEO}$promptId.mp4")
@@ -311,10 +312,8 @@ object MediaStateHolder {
             MediaKey.ItvPreview,
             MediaKey.ItvSource,
             MediaKey.V2vPreview,
-            MediaKey.V2vSource,
-            MediaKey.IteReferenceImage1,
-            MediaKey.IteReferenceImage2
-        )
+            MediaKey.V2vSource
+        ) + (1..ReferenceImages.MAX_SLOTS).map { MediaKey.IteReference(it) }
 
         for (key in allKeys) {
             try {
@@ -663,10 +662,8 @@ object MediaStateHolder {
                 MediaKey.TtvPreview,
                 MediaKey.ItvPreview,
                 MediaKey.ItvSource,
-                MediaKey.V2vPreview,
-                MediaKey.IteReferenceImage1,
-                MediaKey.IteReferenceImage2
-            )
+                MediaKey.V2vPreview
+            ) + (1..ReferenceImages.MAX_SLOTS).map { MediaKey.IteReference(it) }
 
             var bitmapsLoaded = 0
             var bitmapsNotFound = 0

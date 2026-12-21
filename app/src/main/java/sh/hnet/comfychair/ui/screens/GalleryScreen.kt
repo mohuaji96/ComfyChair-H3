@@ -9,6 +9,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,9 +78,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -92,6 +97,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -117,6 +123,8 @@ import sh.hnet.comfychair.storage.AppSettings
 import sh.hnet.comfychair.storage.GalleryMetadataCache
 import sh.hnet.comfychair.storage.SequenceStore
 import sh.hnet.comfychair.ui.components.rememberLazyBitmap
+import sh.hnet.comfychair.util.GalleryColumns
+import sh.hnet.comfychair.util.PinchSteps
 import sh.hnet.comfychair.ui.navigation.GalleryBackStep
 import sh.hnet.comfychair.ui.navigation.GalleryHistory
 import sh.hnet.comfychair.ui.navigation.GallerySpot
@@ -305,6 +313,32 @@ fun GalleryScreen(
         }
     }
 
+    // Tiles grouped by day, and where each tile's key lands in the grid's item list (a day's heading and the folder's
+    // back row take a place each), so the grid can follow the item the viewer shows
+    val dayGroups = remember(visibleItems, context, category, openChainId) { groupByDay(context, visibleItems) }
+    val gridIndexByKey = remember(visibleItems, dayGroups, category, openChainId) {
+        val map = HashMap<String, Int>()
+        var index = if (category == GalleryCategory.SEQUENCE && openChainId.isNotEmpty()) 1 else 0
+        for (group in dayGroups) {
+            index++ // the day's heading
+            for (item in group.second) {
+                map[item.toGridKey()] = index
+                index++
+            }
+        }
+        map
+    }
+
+    // Grid state for scroll tracking
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    // Columns chosen by pinching the grid, remembered and kept in the settings backup
+    var galleryColumns by rememberSaveable { mutableStateOf(AppSettings.getGalleryColumns(context)) }
+    // The lists as they are when the viewer moves on: they may change while it is open
+    val currentGridIndex by rememberUpdatedState(gridIndexByKey)
+    // Counted up when the viewer closes: the cache priorities follow the grid again from where the viewer left it
+    var viewerClosings by remember { mutableIntStateOf(0) }
+
     // Function to launch media viewer
     fun launchMediaViewer(clickedIndex: Int) {
         if (clickedIndex !in visibleItems.indices) return
@@ -316,14 +350,25 @@ fun GalleryScreen(
         MediaCache.updateNavigationPriorities(clickedIndex, allKeys)
 
         val viewerItems = galleryItemsToViewerItems(visibleItems)
-        mediaViewer.openGallery(viewerItems, clickedIndex) {
-            MediaCache.setActiveView(ActiveView.GALLERY)
-        }
+        mediaViewer.openGallery(
+            viewerItems, clickedIndex,
+            onPage = { shown ->
+                // The grid under the viewer follows the item shown, so the flight back lands on its tile, whole
+                val target = currentGridIndex["${shown.promptId}_${shown.filename}"]
+                if (target != null) {
+                    val layout = gridState.layoutInfo
+                    val tile = layout.visibleItemsInfo.firstOrNull { it.index == target }
+                    val whole = tile != null && tile.offset.y >= 0 &&
+                        tile.offset.y + tile.size.height <= layout.viewportEndOffset - layout.afterContentPadding
+                    if (!whole) scope.launch { gridState.scrollToItem(target) }
+                }
+            },
+            onClosed = {
+                MediaCache.setActiveView(ActiveView.GALLERY)
+                viewerClosings++
+            }
+        )
     }
-
-    // Grid state for scroll tracking
-    val gridState = rememberLazyGridState()
-    val scope = rememberCoroutineScope()
 
     // Create prefetch items list from gallery items
     val prefetchItems = remember(visibleItems) {
@@ -347,7 +392,7 @@ fun GalleryScreen(
 
     // Track scroll position and update cache priorities with debounce
     // Only update when Gallery is the active view (not when MediaViewer is animating closed)
-    LaunchedEffect(gridState.firstVisibleItemIndex, gridState.layoutInfo.visibleItemsInfo.size, itemIndexByGridKey) {
+    LaunchedEffect(gridState.firstVisibleItemIndex, gridState.layoutInfo.visibleItemsInfo.size, itemIndexByGridKey, galleryColumns, viewerClosings) {
         if (prefetchItems.isNotEmpty() && MediaCache.isActiveView(ActiveView.GALLERY)) {
             // Debounce scroll updates to avoid excessive calls during fast scrolling
             kotlinx.coroutines.delay(100)
@@ -361,7 +406,7 @@ fun GalleryScreen(
                 firstVisibleIndex = firstIdx,
                 visibleItemCount = count,
                 allItems = prefetchItems,
-                columnsInGrid = 2
+                columnsInGrid = galleryColumns.columns
             )
         }
     }
@@ -644,7 +689,6 @@ fun GalleryScreen(
         ) {
             // Always use LazyVerticalGrid for consistent nested scroll behavior with pull-to-refresh
             // Grouping has to happen in composition scope, not inside the grid DSL.
-            val dayGroups = remember(visibleItems, context) { groupByDay(context, visibleItems) }
             val indexByKey = remember(visibleItems) {
                 visibleItems.withIndex().associate { (i, it) ->
                     "${it.promptId}_${it.filename}" to i
@@ -663,16 +707,22 @@ fun GalleryScreen(
                     return@NoOverscrollContainer
                 }
                 LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
+                    columns = GridCells.Fixed(galleryColumns.columns),
                     state = gridState,
                     contentPadding = PaddingValues(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Pinching changes the columns: spreading the fingers fewer, larger tiles, closing them more
+                        .pinchColumns(galleryColumns) { next ->
+                            galleryColumns = next
+                            AppSettings.setGalleryColumns(context, next)
+                        }
                 ) {
                 // 点进某个项目后，头一行是回路：不然只能靠返回键猜自己在哪一层。
                 if (category == GalleryCategory.SEQUENCE && openChainId.isNotEmpty()) {
-                    item(span = { GridItemSpan(2) }, key = "sequence-back") {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "sequence-back") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -701,7 +751,7 @@ fun GalleryScreen(
                 }
                 if (uiState.isLoading && visibleItems.isEmpty()) {
                     // Loading state - show as full-span item
-                    item(span = { GridItemSpan(2) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -713,7 +763,7 @@ fun GalleryScreen(
                     }
                 } else if (visibleItems.isEmpty()) {
                     // Empty state - show as full-span item
-                    item(span = { GridItemSpan(2) }) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -748,7 +798,7 @@ fun GalleryScreen(
                     // Grouped by the day the phone first saw each item. Anything that predates
                     // metadata recording has no date and falls into one trailing block.
                     dayGroups.forEach { group ->
-                        item(span = { GridItemSpan(2) }, key = "day-${group.first}") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "day-${group.first}") {
                             val dayKeys = remember(group.second) {
                                 group.second.map { "${it.promptId}_${it.filename}" }.toSet()
                             }
@@ -1256,6 +1306,40 @@ private fun SequenceFolderList(
                         fontSize = 20.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+    }
+}
+
+/** The key a tile has in the grid (and the list the viewer shows). */
+private fun GalleryItem.toGridKey(): String = "${promptId}_${filename}"
+
+/**
+ * Pinching the grid changes its columns, as the family's Gallery: spreading the fingers shows fewer, larger tiles,
+ * closing them more. A single finger is left to the grid (taps, scrolling, pull to refresh); only while two or more
+ * fingers are down are the moves taken over.
+ */
+@Composable
+private fun Modifier.pinchColumns(current: GalleryColumns, onChange: (GalleryColumns) -> Unit): Modifier {
+    val step by rememberUpdatedState(current)
+    val change by rememberUpdatedState(onChange)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var zoom = 1f
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.none { it.pressed }) break
+                if (event.changes.count { it.pressed } >= 2) {
+                    val factor = event.calculateZoom()
+                    if (factor != 1f) {
+                        zoom *= factor
+                        val (next, base) = PinchSteps.track(step, zoom)
+                        zoom = base
+                        if (next != null) change(next)
+                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                    }
                 }
             }
         }

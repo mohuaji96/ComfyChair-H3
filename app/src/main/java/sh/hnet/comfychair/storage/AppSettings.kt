@@ -2,6 +2,7 @@ package sh.hnet.comfychair.storage
 
 import android.content.Context
 import sh.hnet.comfychair.model.ContentProfile
+import sh.hnet.comfychair.util.GalleryColumns
 
 /**
  * Global app settings singleton.
@@ -26,6 +27,7 @@ object AppSettings {
     private const val KEY_PROMPT_SPELL_CHECK = "prompt_spell_check"
     private const val KEY_H3_PREVIEW_ENABLED = "h3_preview_enabled"
     private const val KEY_THEME_ID = "theme_id"
+    private const val KEY_GALLERY_COLUMNS = "gallery_columns"
 
     private val _themeFlow = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     val themeFlow: kotlinx.coroutines.flow.StateFlow<String?> = _themeFlow
@@ -48,6 +50,16 @@ object AppSettings {
             .putString(KEY_THEME_ID, normalizedId)
             .apply()
         _themeFlow.value = normalizedId
+    }
+
+    /** The Gallery's columns, as the pinch last left them (two until one is chosen). */
+    fun getGalleryColumns(context: Context): GalleryColumns =
+        GalleryColumns.of(context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_GALLERY_COLUMNS, null))
+
+    fun setGalleryColumns(context: Context, columns: GalleryColumns) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_GALLERY_COLUMNS, columns.name)
+            .apply()
     }
 
     /** Whether any app setting was ever stored (a fresh install, or one whose data was cleared, has none). */

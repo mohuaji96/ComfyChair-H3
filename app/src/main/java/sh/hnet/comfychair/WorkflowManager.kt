@@ -31,6 +31,7 @@ import sh.hnet.comfychair.viewmodel.base.GenerationParams
 import sh.hnet.comfychair.viewmodel.base.ModelSlot
 import sh.hnet.comfychair.workflow.ComfyUiExporter
 import sh.hnet.comfychair.workflow.FieldLink
+import sh.hnet.comfychair.workflow.ReferenceImages
 import sh.hnet.comfychair.workflow.Subgraphs
 import sh.hnet.comfychair.workflow.TakeoverValues
 import sh.hnet.comfychair.workflow.Takeovers
@@ -1836,8 +1837,8 @@ object WorkflowManager {
      */
     data class WorkflowImages(
         val source: String? = null,
-        val reference1: String? = null,
-        val reference2: String? = null,
+        /** Reference images on the server, by the slot they fill (1..16, see [ReferenceImages]) */
+        val references: Map<Int, String> = emptyMap(),
         /** The uploaded source video (Video to Video) */
         val video: String? = null
     )
@@ -1887,15 +1888,9 @@ object WorkflowManager {
             json = json.replace("{{image_filename}}", annotated)
             json = json.replace("uploaded_image.png [input]", annotated)
         }
-        images.reference1?.let { name ->
-            val annotated = "${escapeForJson(name)} [input]"
-            json = json.replace("{{reference_image_1}}", annotated)
-            json = json.replace("reference_image_1.png [input]", annotated)
-        }
-        images.reference2?.let { name ->
-            val annotated = "${escapeForJson(name)} [input]"
-            json = json.replace("{{reference_image_2}}", annotated)
-            json = json.replace("reference_image_2.png [input]", annotated)
+        // The references go into their slots in order; slots with no image stay empty here and are removed below
+        images.references.forEach { (slot, name) ->
+            json = ReferenceImages.fill(json, slot, "${escapeForJson(name)} [input]")
         }
         images.video?.let { name ->
             json = json.replace("{{video_filename}}", "${escapeForJson(name)} [input]")
@@ -1963,7 +1958,7 @@ object WorkflowManager {
      * together with the inputs connected to them, so the workflow runs without the optional references.
      */
     private fun removeUnusedReferenceImages(processedJson: String, images: WorkflowImages): String {
-        if (!processedJson.contains("reference_image_")) return processedJson
+        if (!processedJson.contains("reference")) return processedJson
         return try {
             val json = JSONObject(processedJson)
             val nodes = json.optJSONObject("nodes") ?: return processedJson
@@ -1973,9 +1968,8 @@ object WorkflowManager {
                 val node = nodes.optJSONObject(nodeId) ?: continue
                 if (node.optString("class_type") != "LoadImage") continue
                 val imageName = node.optJSONObject("inputs")?.optString("image", "") ?: continue
-                val isRef1 = imageName == "{{reference_image_1}}" || imageName == "reference_image_1.png [input]"
-                val isRef2 = imageName == "{{reference_image_2}}" || imageName == "reference_image_2.png [input]"
-                if ((isRef1 && images.reference1 == null) || (isRef2 && images.reference2 == null)) {
+                val slot = ReferenceImages.slotOf(imageName) ?: continue
+                if (slot !in images.references) {
                     nodesToRemove.add(nodeId)
                 }
             }
