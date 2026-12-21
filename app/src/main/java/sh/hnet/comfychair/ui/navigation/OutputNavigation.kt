@@ -92,11 +92,46 @@ fun NavController.switchToScreen(route: MainRoute, startRoute: String) {
         // Whatever was stored for the tab before this fix may hold a Settings page too; drop it once.
         clearBackStack(route.route)
     }
+    when (tabSwitchPlan(currentDestination?.route, route.route, startRoute)) {
+        TabSwitchPlan.NONE -> return
+        TabSwitchPlan.REVEAL_START -> {
+            // 起始页一直压在栈底：把上面的页签收起（连同状态一起记着）就露出它了。不能走下面的 navigate：
+            // 带着 restoreState 打开起始页时，刚弹出的页签会被记在起始页名下并当成它的历史再恢复出来，
+            // 于是点「图像」反而回到刚离开的那个页签（例如 H3），再也回不到起始页。
+            if (popBackStack(startRoute, inclusive = false, saveState = true)) return
+            navigate(route.route) {
+                popUpTo(startRoute) { inclusive = true }
+                launchSingleTop = true
+            }
+            return
+        }
+        TabSwitchPlan.OPEN -> Unit
+    }
     navigate(route.route) {
         popUpTo(startRoute) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
+}
+
+/** 退出设置后，点一下底栏需要做的事（见 [switchToScreen]）。 */
+enum class TabSwitchPlan {
+    /** 点的正是压在最上面的那一页：不动，连页面都不重新加载。 */
+    NONE,
+    /** 点的是打开主界面时停的那一页（起始页）：它就在栈底，收起上面的页签露出来即可。 */
+    REVEAL_START,
+    /** 别的页签：打开它，有上次留下的状态就放回。 */
+    OPEN
+}
+
+/**
+ * 底栏换页签的计划。起始页不能再「打开」一次：带恢复状态去打开它会被刚弹出的页签顶替，
+ * 从其他页签进过设置后尤其会串回原页签。
+ */
+fun tabSwitchPlan(currentRoute: String?, targetRoute: String, startRoute: String): TabSwitchPlan = when {
+    currentRoute == targetRoute -> TabSwitchPlan.NONE
+    targetRoute == startRoute -> TabSwitchPlan.REVEAL_START
+    else -> TabSwitchPlan.OPEN
 }
 
 /** 换页签时当前是否站在设置页（列表或它的任一子页）上，需要先把设置退出历史且不留存档。 */

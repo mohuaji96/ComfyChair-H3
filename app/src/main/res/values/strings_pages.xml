@@ -35,8 +35,8 @@
     <string name="tpl_action_edit">Edit</string>
     <string name="tpl_status_builtin">Built-in · read-only</string>
     <string name="tpl_status_custom">Custom</string>
-    <string name="tpl_meta_chars">%1$d words</string>
-    <string name="tpl_meta_chars_with_blurb">%1$s · %2$d words</string>
+    <string name="tpl_meta_chars">%1$d characters</string>
+    <string name="tpl_meta_chars_with_blurb">%1$s · %2$d characters</string>
     <string name="tpl_meta_lines">%1$d lines</string>
     <string name="tpl_meta_modified_at">Modified %1$s</string>
     <string name="tpl_meta_copied_from">Copied from “%1$s”</string>

@@ -340,7 +340,7 @@ fun PromptOptimizeSheet(
                         stringResource(
                             R.string.opt_progress,
                             formatSeconds(state.elapsedMs),
-                            promptWordCount(state.result)
+                            promptCharCount(state.result)
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

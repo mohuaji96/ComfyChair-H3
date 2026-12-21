@@ -149,7 +149,7 @@ fun TemplateLibraryScreen(
                     meta = stringResource(
                         R.string.tpl_meta_chars_with_blurb,
                         template.blurb,
-                        sh.hnet.comfychair.ui.components.promptWordCount(template.body)
+                        sh.hnet.comfychair.ui.components.promptCharCount(template.body)
                     ),
                     active = template.id == activeId,
                     onClick = { onOpenDetail(template.id) },
@@ -194,7 +194,7 @@ fun TemplateLibraryScreen(
                             template.sourceName.takeIf { it.isNotEmpty() }
                                 ?.let { stringResource(R.string.tpl_meta_copied_from, it) }
                                 ?: stringResource(R.string.tpl_meta_manual_import),
-                            stringResource(R.string.tpl_meta_chars, sh.hnet.comfychair.ui.components.promptWordCount(template.body))
+                            stringResource(R.string.tpl_meta_chars, sh.hnet.comfychair.ui.components.promptCharCount(template.body))
                         ).joinToString(" · "),
                         active = template.id == activeId,
                         onClick = { onOpenDetail(template.id) },

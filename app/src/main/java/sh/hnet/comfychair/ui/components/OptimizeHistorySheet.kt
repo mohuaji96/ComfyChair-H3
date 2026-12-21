@@ -202,8 +202,8 @@ private fun HistoryRow(
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val inWords = promptWordCount(record.input)
-            val outWords = promptWordCount(record.output)
+            val inWords = promptCharCount(record.input)
+            val outWords = promptCharCount(record.output)
             if (inWords > 0 || outWords > 0) {
                 Text(
                     text = stringResource(R.string.opt_chars, inWords) + " → " + stringResource(R.string.opt_chars, outWords),

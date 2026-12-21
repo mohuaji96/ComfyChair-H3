@@ -1,10 +1,12 @@
 v0.9.8.8382.682-h3
 Updates:
 - Made the size picker scrollable so common sizes stay reachable on compact screens or with the keyboard open
-- Counted decimal numbers (such as 1.5 or 0.8) as a single word in prompt counts
+- Prompt counts now go character by character: each Chinese character, letter or digit counts 1, while spaces, punctuation and line breaks do not count
 - Kept original images out of disk cache in Memory-only gallery mode while preserving the gallery metadata list
 - Cleaned up unreferenced local image and audio files when deleting burst projects or assets
 Fixes:
+- Fixed being unable to return to the Image tab after opening Settings and a secondary settings page from another tab
+- Fixed tapping the page's own tab from Settings reloading it instead of keeping it as it was
 - Fixed aspect-ratio drift at larger alignment steps when the fixed side snapped without recalculating the other side
 - Fixed lingering boundary warning after swapping dimensions and unresponsive fixed-side toggle on invalid locked input
 - Fixed dangling arrow in prompt optimization history when an entry has zero words
