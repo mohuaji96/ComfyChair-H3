@@ -185,6 +185,13 @@ fun LoginScreen() {
         }
     }
 
+    // 登录页把主界面交给任务后就退场：主界面退到底直接离开应用，不再露出登录连接页；
+    // 主动退出登录与切换服务器由主界面自己重新打开登录页
+    fun openMainScreen() {
+        context.startActivity(Intent(context, MainContainerActivity::class.java))
+        (context as? Activity)?.finish()
+    }
+
     // Connection function.
     // isRetryAfterAuth: true when called after a successful WebView auth — prevents a
     // second WebView launch if the connection still fails (e.g. wrong cookies).
@@ -256,8 +263,7 @@ fun LoginScreen() {
                 )
 
                 // Navigate to main activity
-                val intent = Intent(context, MainContainerActivity::class.java)
-                context.startActivity(intent)
+                openMainScreen()
             } else if (server.authType == AuthType.BROWSER && !isRetryAfterAuth) {
                 // Connection failed with browser auth and WebView hasn't been tried yet.
                 // The server may be reachable but behind an SSO that blocked the request.
@@ -327,8 +333,7 @@ fun LoginScreen() {
                 serverStorage.setSelectedServerId(server.id)
 
                 // Navigate to main activity (no actual connection established)
-                val intent = Intent(context, MainContainerActivity::class.java)
-                context.startActivity(intent)
+                openMainScreen()
             } else {
                 connectionState = ConnectionState.FAILED
                 AppErrors.report(context, R.string.error_no_offline_cache)

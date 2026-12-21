@@ -78,6 +78,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -116,6 +118,8 @@ import sh.hnet.comfychair.storage.GalleryMetadataCache
 import sh.hnet.comfychair.storage.SequenceStore
 import sh.hnet.comfychair.ui.components.rememberLazyBitmap
 import sh.hnet.comfychair.ui.navigation.GalleryBackStep
+import sh.hnet.comfychair.ui.navigation.GalleryHistory
+import sh.hnet.comfychair.ui.navigation.GallerySpot
 import sh.hnet.comfychair.ui.navigation.galleryBackStep
 import sh.hnet.comfychair.viewmodel.ConnectionStatus
 import sh.hnet.comfychair.viewmodel.GalleryEvent
@@ -123,6 +127,13 @@ import sh.hnet.comfychair.viewmodel.GalleryItem
 import sh.hnet.comfychair.viewmodel.GalleryViewModel
 import sh.hnet.comfychair.viewmodel.GenerationViewModel
 import sh.hnet.comfychair.viewmodel.MediaViewerItem
+
+private val galleryHistorySaver: Saver<GalleryHistory, Any> = listSaver(
+    save = { history -> history.spots.flatMap { listOf(it.category, it.folder) } },
+    restore = { flat ->
+        GalleryHistory(flat.chunked(2).filter { it.size == 2 }.map { GallerySpot(it[0], it[1]) })
+    }
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,6 +177,8 @@ fun GalleryScreen(
     // 连拍页先进「项目文件夹」，点开某一个才看它的分段。空串代表还在文件夹层。
     // 换分类时收起（见分类按钮）；页面重建后回来还停在原来打开的文件夹
     var openChainId by rememberSaveable { mutableStateOf("") }
+    // 换分类也算一步：记下换之前停的那一屏（分类与打开的文件夹），返回时原样放回
+    var categoryHistory by rememberSaveable(stateSaver = galleryHistorySaver) { mutableStateOf(GalleryHistory()) }
 
     // 同一份索引读两遍没意义：promptId -> 所属链，供筛选；链 -> 摘要，供文件夹列表。
     val sequenceIndex = remember(sequenceIds, context) {
@@ -208,16 +221,26 @@ fun GalleryScreen(
     val showingFolders = category == GalleryCategory.SEQUENCE && openChainId.isEmpty()
     val inFolder = category == GalleryCategory.SEQUENCE && openChainId.isNotEmpty()
 
-    // 返回一步步收：先退出多选，再退出连拍文件夹；都没有才交给外层（回起始页签或退出主界面）。
+    // 返回一步步收：先退出多选，再退出连拍文件夹，再退回上一个分类；都没有才交给外层（回起始页签或退出主界面）。
     // 左上角的叉、文件夹的返回按钮和系统返回走的是同一条
     val backAStep: () -> Unit = {
-        when (galleryBackStep(uiState.isSelectionMode, inFolder)) {
+        when (galleryBackStep(uiState.isSelectionMode, inFolder, categoryHistory.canReturn)) {
             GalleryBackStep.CLEAR_SELECTION -> galleryViewModel.clearSelection()
             GalleryBackStep.LEAVE_FOLDER -> openChainId = ""
+            GalleryBackStep.PREVIOUS_CATEGORY -> {
+                val previous = categoryHistory.previous()
+                if (previous != null) {
+                    categoryHistory = categoryHistory.dropLast()
+                    categoryName = previous.category
+                    openChainId = previous.folder
+                }
+            }
             GalleryBackStep.PASS_TO_HOST -> Unit
         }
     }
-    BackHandler(enabled = galleryBackStep(uiState.isSelectionMode, inFolder) != GalleryBackStep.PASS_TO_HOST) {
+    BackHandler(
+        enabled = galleryBackStep(uiState.isSelectionMode, inFolder, categoryHistory.canReturn) != GalleryBackStep.PASS_TO_HOST
+    ) {
         backAStep()
     }
 
@@ -585,6 +608,8 @@ fun GalleryScreen(
                     selected = category == option,
                     onClick = {
                         if (categoryName != option.name) {
+                            // 先把换之前停的那一屏记下来，返回能一步步退回上一个分类
+                            categoryHistory = categoryHistory.push(GallerySpot(categoryName, openChainId))
                             categoryName = option.name
                             // 真的换了分类才收起连拍文件夹
                             openChainId = ""

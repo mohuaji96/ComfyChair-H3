@@ -226,8 +226,7 @@ class MainContainerActivity : ComponentActivity() {
                         actions = listOf(
                             DialogAction(stringResource(R.string.action_return_to_login), {
                                 ConnectionManager.resetSessionExpired()
-                                generationViewModel.logout()
-                                finish()
+                                logout()
                             }),
                             DialogAction(stringResource(R.string.button_reauthenticate), {
                                 ConnectionManager.resetSessionExpired()
@@ -259,8 +258,7 @@ class MainContainerActivity : ComponentActivity() {
                         },
                         onReturnToLogin = {
                             ConnectionManager.clearConnectionAlert()
-                            generationViewModel.logout()
-                            finish()
+                            logout()
                         },
                         onDismiss = { ConnectionManager.clearConnectionAlert() }
                     )
@@ -291,11 +289,12 @@ class MainContainerActivity : ComponentActivity() {
     }
 
     /**
-     * Log out from the server and return to MainActivity
+     * Log out from the server and return to MainActivity. The login activity is not kept under this one
+     * (Back from the main screens leaves the app), so the login screen is opened here explicitly.
      */
     private fun logout() {
         generationViewModel.logout()
-        finish()
+        returnToLogin()
     }
 
     override fun onStop() {

@@ -21,3 +21,5 @@ Fixes:
 - Pressing Back while the viewer is closing no longer takes the screen underneath with it
 - Undoing a cleared prompt no longer disappears with the page: come back to that field within two minutes and the text can still be restored
 - On the import-from-server page, the back arrow during a download cancels the download first, the same as system Back
+- Back at the root of the main screen now returns to the home screen instead of showing the login/connection screen; only an explicit logout returns to the login screen
+- Switching gallery categories can be stepped back with Back: it returns to the previous category and restores the burst folder that was open; selection and the folder still close first
