@@ -221,6 +221,13 @@ object MediaCache {
         }
     }
 
+    /** Names of the files the disk cache holds now (for rebuilding a gallery list that lost its records). */
+    fun cachedFileNames(context: Context): List<String> = try {
+        getDiskCacheDir(context).listFiles()?.filter { it.isFile }?.map { it.name }?.sorted() ?: emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     /**
      * Absolute path of the cached file for this key, or null when it is not on disk.
      * Used for size and dimension metadata, never for rendering.

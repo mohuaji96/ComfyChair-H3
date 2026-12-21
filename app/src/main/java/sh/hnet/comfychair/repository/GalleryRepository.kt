@@ -530,16 +530,27 @@ class GalleryRepository private constructor() {
             // from disk is appended as a local-only entry instead of leaving a blank page.
             if (context != null && serverId != null) {
                 val known = items.map { it.promptId }.toHashSet()
-                val survivors = cached.orEmpty()
-                    .filter { it.promptId !in known && it.promptId !in deletionsSnapshot }
-                    .filter { !LocalCachePolicy.isTombstoned(context, it.toCacheKey().keyString) }
-                    // A record without its file draws as an empty tile forever. Keeping entries
-                    // is only worth it while there is something to show for them.
-                    .filter { MediaCache.hasLocalCopy(context, it.toCacheKey(), it.isVideo) }
-                    .map { it.copy(localOnly = true) }
+                // Every record listed before stays when the server forgets it, whether or not the phone still holds
+                // the file: requiring a local copy dropped the whole list once the cache had lost them, and saving the
+                // list back then made that loss final (see GallerySurvivors).
+                val survivors = GallerySurvivors.keep(cached.orEmpty(), known, deletionsSnapshot) {
+                    LocalCachePolicy.isTombstoned(context, it)
+                }
                 if (survivors.isNotEmpty()) {
                     items = items + survivors
-                    DebugLogger.d(TAG, "Kept ${survivors.size} cached items the server no longer lists")
+                    val onPhone = survivors.count { MediaCache.hasLocalCopy(context, it.toCacheKey(), it.isVideo) }
+                    DebugLogger.d(TAG, "Kept ${survivors.size} cached items the server no longer lists ($onPhone on phone)")
+                } else if (cached != null) {
+                    DebugLogger.d(TAG, "Gallery metadata: ${cached.size} cached records, none kept")
+                }
+                // A record the list once lost while its file stayed in the cache: put it back from the file's name
+                val recorded = (items).map { it.toCacheKey().keyString }.toHashSet()
+                val rebuilt = GallerySurvivors.rebuilt(MediaCache.cachedFileNames(context), recorded, deletionsSnapshot) {
+                    LocalCachePolicy.isTombstoned(context, it)
+                }
+                if (rebuilt.isNotEmpty()) {
+                    items = items + rebuilt
+                    DebugLogger.d(TAG, "Rebuilt ${rebuilt.size} gallery entries from files in the cache")
                 }
             }
 
