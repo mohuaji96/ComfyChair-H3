@@ -10,6 +10,12 @@ Updates:
 - The Gallery grid follows the item shown in the image viewer when it closes
 - A zoomed image dragged past its edge moves to the previous or next image
 Fixes:
+- Leaving Settings through a bottom tab no longer makes Back return to the Settings page again
+- Clearing the Gallery cache deletes only the images on the phone; records and favorite images stay, and pull-to-refresh no longer removes cached images
+- Entries whose picture is on neither the phone nor the server keep their place and say so; tap to try again
+- Thumbnails that failed to load try again when the connection returns or the list is refreshed
+- Changing the Gallery columns by pinching reuses the thumbnails already loaded instead of flashing blank
+- Gallery entries and cached images stay after a server restart clears its history instead of being wiped on the next refresh
 - Camera photos used as a source or reference image are turned upright by their capture orientation instead of coming in sideways
 - Inverting the inpainting mask keeps the whole area inverted instead of leaving it empty or as an outline
 - Items in the lower part of long menus (models, LoRAs, workflows) can be tapped normally

@@ -55,9 +55,9 @@
 
     <!-- Gallery cache dialog -->
     <string name="gal_cache_clear_title">清空缓存</string>
-    <string name="gal_cache_clear_body">只删除手机里的缓存图片和记录，已保存到相册的不受影响。</string>
+    <string name="gal_cache_clear_body">只删除手机里缓存的图片和视频，已保存到相册的不受影响；图库里的记录会保留。</string>
     <string name="gal_cache_clear_detail">将删除 %1$d 张（约 %2$s MB），已收藏 %3$d 张会保留。</string>
-    <string name="gal_cache_clear_note">日期和提示词会一起清掉，清空后点开时才重新下载，离线时打不开。</string>
+    <string name="gal_cache_clear_note">记录不会删；清掉的图在线点开或显示时重新下载，离线时打不开。</string>
     <string name="gal_cache_cleared">已清空 %1$d 张 · 释放 %2$s MB</string>
     <string name="gal_cache_clear_action">清空</string>
     <string name="gal_cancel">取消</string>

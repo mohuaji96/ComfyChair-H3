@@ -74,7 +74,7 @@ sealed class SettingsRoute(val route: String) {
     companion object {
         val all: List<SettingsRoute>
             get() = listOf(
-                Server, Workflows, WorkflowDetail, ServerImport, Connection, Generation, MediaPrivacy, Language, WorkflowEditor,
+                Server, Workflows, WorkflowDetail, ServerImport, Appearance, Connection, Generation, MediaPrivacy, Language, WorkflowEditor,
                 Hardware, BurstTimeouts,
                 Prompt, PromptProviders, PromptProviderEdit, PromptTemplates, PromptTemplateDetail,
                 Backup, Cache, DebugLog, Reset, About, WhatsNew, License

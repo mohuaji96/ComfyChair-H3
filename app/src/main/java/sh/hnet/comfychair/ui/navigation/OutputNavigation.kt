@@ -82,14 +82,25 @@ fun isLastBack(route: String?, startRoute: String): Boolean = route != null && r
  * 这类切换不算历史的一步。栈底永远是打开主界面时停的那一页（[startRoute]），当前页签的页面压在它上面；
  * 所以任何页签的根页按返回，都回起始页签；起始页签的根页再按返回，就离开主界面（回到桌面，不经过登录页）。
  * 被换下的页面连同它的状态（滚动位置、图库分类、打开的文件夹）一起记着，切回来时原样放回。
+ *
+ * 设置列表和它的子页压在页签上面，却不属于任何页签的历史：换页签前先退掉它们，而且不留存档——
+ * 留了的话设置页会被记在页签下面，从新页签按返回先退回设置（来回复弹），切回这个页签时还会被一起放回来。
  */
 fun NavController.switchToScreen(route: MainRoute, startRoute: String) {
+    if (dropsSettingsOnTabSwitch(currentDestination?.route)) {
+        popBackStack(MainRoute.Settings.route, inclusive = true, saveState = false)
+        // Whatever was stored for the tab before this fix may hold a Settings page too; drop it once.
+        clearBackStack(route.route)
+    }
     navigate(route.route) {
         popUpTo(startRoute) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
 }
+
+/** 换页签时当前是否站在设置页（列表或它的任一子页）上，需要先把设置退出历史且不留存档。 */
+fun dropsSettingsOnTabSwitch(route: String?): Boolean = isSettingsRoute(route)
 
 /** 打开设置列表：压在当前的页签上面，返回回到原来那一页。 */
 fun NavController.openSettings() {

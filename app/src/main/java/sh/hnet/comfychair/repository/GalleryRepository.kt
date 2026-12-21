@@ -701,16 +701,6 @@ class GalleryRepository private constructor() {
     }
 
     /**
-     * Hides a local-only entry whose file could not be loaded. Deliberately not a tombstone: if
-     * the failure was a dropped connection the record comes back on the next refresh, whereas a
-     * deleted file is hidden again within a second or two.
-     */
-    fun hideCached(promptId: String) {
-        _galleryItems.value = _galleryItems.value.filter { it.promptId != promptId }
-        listVersion.incrementAndGet()
-    }
-
-    /**
      * A local-only entry whose file the server no longer serves is dead weight: drop it and
      * tombstone the key so neither the merge nor the prefetch brings it back.
      */
@@ -889,21 +879,22 @@ class GalleryRepository private constructor() {
     }
 
     /**
-     * Drops local-only entries whose file no longer exists.
-     *
-     * Called after the user empties the cache: the records survive in the metadata store but the
-     * bytes are gone, and an entry cannot be described any more.
+     * After the user empties the cache: the files are gone (favorites excepted), the records stay. Only
+     * the "cached on this phone" marks are brought up to date, and written back so a restart agrees.
      */
-    fun pruneLocalOnlyWithoutCopy() {
+    fun afterCacheCleared() {
         val context = applicationContext ?: return
-        val current = _galleryItems.value
-        val kept = current.filter {
-            !it.localOnly || MediaCache.hasLocalCopy(context, it.toCacheKey(), it.isVideo)
+        val updated = _galleryItems.value.map { item ->
+            if (item.localPath != null) item
+            else item.copy(cachedCopy = MediaCache.hasLocalCopy(context, item.toCacheKey(), item.isVideo))
         }
-        if (kept.size != current.size) {
-            _galleryItems.value = kept
+        if (updated != _galleryItems.value) {
+            _galleryItems.value = updated
             listVersion.incrementAndGet()
-            DebugLogger.d(TAG, "Dropped ${current.size - kept.size} local-only entries without a file")
+        }
+        val serverId = ConnectionManager.currentServerId
+        if (serverId != null) scope.launch(Dispatchers.IO) {
+            GalleryMetadataCache.saveMetadata(context, serverId, updated)
         }
     }
 

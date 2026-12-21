@@ -113,10 +113,8 @@ class GalleryViewModel : ViewModel() {
         _favorites.value = LocalCachePolicy.favorites(context)
     }
 
-    /** The grid could not load a server-less item: hide it for this session. */
-    fun forgetMissing(item: GalleryItem) {
-        repository.hideCached(item.promptId)
-    }
+    /** When the list was last loaded from the server: tiles that failed are tried again after each load. */
+    val lastRefreshTime: StateFlow<Long> = repository.lastRefreshTime
 
     // Selection state (local to this ViewModel)
     private val _selectedItems = MutableStateFlow<Set<String>>(emptySet())
@@ -219,9 +217,9 @@ class GalleryViewModel : ViewModel() {
         repository.refresh()
     }
 
-    /** Drops entries that only existed because their file was cached, after a cache clear. */
-    fun pruneLocalOnly() {
-        repository.pruneLocalOnlyWithoutCopy()
+    /** After the user empties the cache: the records stay, only the cached-on-phone marks are updated. */
+    fun onCacheCleared() {
+        repository.afterCacheCleared()
     }
 
     fun deleteItem(item: GalleryItem) {

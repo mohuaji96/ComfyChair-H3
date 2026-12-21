@@ -55,9 +55,9 @@
 
     <!-- Gallery cache dialog -->
     <string name="gal_cache_clear_title">Clear cache</string>
-    <string name="gal_cache_clear_body">Only cached images and records on this phone are deleted. Items already saved to the gallery are untouched.</string>
+    <string name="gal_cache_clear_body">Only cached images and videos on this phone are deleted. Items already saved to the gallery are untouched; Gallery records stay.</string>
     <string name="gal_cache_clear_detail">%1$d items will be deleted (about %2$s MB); %3$d favorites are kept.</string>
-    <string name="gal_cache_clear_note">Dates and prompts are cleared too. Items download again when opened, so they will not open offline.</string>
+    <string name="gal_cache_clear_note">Records are kept. Cleared items download again when opened or shown online, so they will not open offline.</string>
     <string name="gal_cache_cleared">Cleared %1$d items · freed %2$s MB</string>
     <string name="gal_cache_clear_action">Clear</string>
     <string name="gal_cancel">Cancel</string>

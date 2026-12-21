@@ -603,6 +603,17 @@ object MediaCache {
         bitmapCache.get(thumbKey(key, maxPx))
 
     /**
+     * A bitmap already in memory for this key at any thumbnail size: the exact size when there is one,
+     * else another size to stand in so a tile (or a column change) never shows a blank frame.
+     */
+    fun thumbnailOrAnySize(key: MediaCacheKey, maxPx: Int): Bitmap? {
+        thumbnailOrNull(key, maxPx)?.let { return it }
+        val prefix = "${key.keyString}@"
+        val other = bitmapCache.keys().firstOrNull { it.startsWith(prefix) } ?: return null
+        return bitmapCache.get(other)
+    }
+
+    /**
      * Decodes at most [maxPx] on the long edge. A 2048p frame for a 190dp tile costs 9-24 MB and
      * is the main reason a grid stutters once the library grows.
      */
@@ -1554,17 +1565,16 @@ object MediaCache {
         inProgressKeys.clear()
         completionCallbacks.clear()
 
-        // Also clear disk cache. Every deleted file is tombstoned first, so the gallery refresh
-        // that follows an explicit clear does not immediately download the same items back.
-        // Favorites are the one thing an explicit clear keeps: automatic eviction already spares
-        // them, and blowing them away here made the two policies disagree.
+        // Also clear disk files, favorites excepted (automatic eviction spares them too).
+        // No tombstone is written: the records stay and the files are fetched again when an entry is
+        // opened or shown online. A deletion marking here would read as "the user deleted it" and
+        // filter the record out of the gallery.
         applicationContext?.let { context ->
             try {
                 val dir = getDiskCacheDir(context)
                 val favorites = LocalCachePolicy.favorites(context)
                 val victims = dir.listFiles().orEmpty()
                     .filter { it.name.substringBeforeLast('.') !in favorites }
-                LocalCachePolicy.tombstone(context, victims.map { it.name.substringBeforeLast('.') })
                 victims.forEach { runCatching { it.delete() } }
             } catch (_: Exception) {
                 // Ignore deletion failures
@@ -1573,9 +1583,10 @@ object MediaCache {
     }
 
     /**
-     * Clear bitmap and video thumbnail caches for refresh.
-     * This forces thumbnails to be re-fetched from the server.
-     * In disk-first mode, also clears the disk cache.
+     * Clear bitmap and video thumbnail caches in memory for a refresh.
+     *
+     * The files on disk stay: a pull-to-refresh only asks the server for a fresh list, it does not empty
+     * the cache (which would lose offline copies and every image the server has forgotten).
      */
     fun clearForRefresh() {
         bitmapCache.evictAll()
@@ -1584,17 +1595,6 @@ object MediaCache {
         prefetchQueue.clear()
         inProgressKeys.clear()
         completionCallbacks.clear()
-
-        // In disk-first mode, also clear disk cache
-        if (!isMemoryFirstMode) {
-            applicationContext?.let { context ->
-                try {
-                    getDiskCacheDir(context).deleteRecursively()
-                } catch (_: Exception) {
-                    // Ignore deletion failures
-                }
-            }
-        }
     }
 
     /**

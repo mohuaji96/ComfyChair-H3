@@ -104,6 +104,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,11 +121,11 @@ import sh.hnet.comfychair.cache.LocalCachePolicy
 import sh.hnet.comfychair.cache.MediaCache
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.storage.AppSettings
-import sh.hnet.comfychair.storage.GalleryMetadataCache
 import sh.hnet.comfychair.storage.SequenceStore
 import sh.hnet.comfychair.ui.components.rememberLazyBitmap
 import sh.hnet.comfychair.util.GalleryColumns
 import sh.hnet.comfychair.util.PinchSteps
+import sh.hnet.comfychair.util.showsMissingPlaceholder
 import sh.hnet.comfychair.ui.navigation.GalleryBackStep
 import sh.hnet.comfychair.ui.navigation.GalleryHistory
 import sh.hnet.comfychair.ui.navigation.GallerySpot
@@ -157,8 +158,7 @@ fun GalleryScreen(
     val uiState by galleryViewModel.uiState.collectAsState()
     val favorites by galleryViewModel.favorites.collectAsState()
     var showCacheSheet by remember { mutableStateOf(false) }
-    // Emptying the cache also drops the dates and prompts recorded for those files; that is not
-    // something to do on a stray tap.
+    // Emptying the cache deletes the files on the phone; that is not something to do on a stray tap.
     var showClearConfirm by remember { mutableStateOf(false) }
     // Deleting a batch takes every output of the task with it; the bar that follows offers Undo.
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -176,6 +176,21 @@ fun GalleryScreen(
     }
     LaunchedEffect(Unit) { galleryViewModel.loadFavorites(context) }
     val connectionStatus by generationViewModel.connectionStatus.collectAsState()
+
+    // A tile whose picture failed to load is tried again when the connection comes back or the list
+    // is loaded again: without this a tile stayed blank until the gallery was left and reopened.
+    val lastRefreshTime by galleryViewModel.lastRefreshTime.collectAsState()
+    var connectionEpoch by remember { mutableIntStateOf(0) }
+    var lastSeenConnection by remember { mutableStateOf(connectionStatus) }
+    LaunchedEffect(connectionStatus) {
+        if (connectionStatus == ConnectionStatus.CONNECTED && lastSeenConnection != ConnectionStatus.CONNECTED) {
+            connectionEpoch++
+        }
+        lastSeenConnection = connectionStatus
+    }
+    val tileRetrySignal = remember(connectionEpoch, lastRefreshTime) {
+        connectionEpoch * 31 + lastRefreshTime.hashCode()
+    }
 
     // Everything downstream -- grid, viewer, prefetch, selection -- works on the filtered list, so
     // a swipe in the viewer can never land on an item the current filter hides.
@@ -491,24 +506,12 @@ fun GalleryScreen(
                             val before = cacheUsedBytes
                             cacheScope.launch {
                                 val kept = withContext(Dispatchers.IO) {
-                                    val favorites = LocalCachePolicy.favorites(context)
+                                    // Files only: the records stay in the list and in the phone's own store,
+                                    // so entries the server forgot are not lost with the bytes.
                                     MediaCache.clearAll()
-                                    // Records outlive the files they describe; drop every entry whose
-                                    // bytes just went away, or the gallery keeps drawing empty tiles.
-                                    val serverId = ConnectionManager.currentServerId
-                                    if (serverId != null) {
-                                        val keptItems = GalleryMetadataCache
-                                            .loadMetadata(context, serverId).orEmpty()
-                                            .filter { it.toCacheKey().keyString in favorites }
-                                        if (keptItems.isEmpty()) {
-                                            GalleryMetadataCache.clearCache(context, serverId)
-                                        } else {
-                                            GalleryMetadataCache.saveMetadata(context, serverId, keptItems)
-                                        }
-                                    }
                                     MediaCache.diskUsageBytes(context)
                                 }
-                                galleryViewModel.pruneLocalOnly()
+                                galleryViewModel.onCacheCleared()
                                 cacheUsedBytes = kept
                                 val freedMb = ((before - kept).coerceAtLeast(0)) / (1024.0 * 1024.0)
                                 Toast.makeText(
@@ -846,9 +849,8 @@ fun GalleryScreen(
                             isFavorite = item.toCacheKey().keyString in favorites,
                             onToggleFavorite = { galleryViewModel.toggleFavorite(context, item) },
                             isOfflineMode = isOfflineMode,
-                            onMissing = {
-                                if (item.localOnly) galleryViewModel.forgetMissing(item)
-                            },
+                            isSelectionMode = uiState.isSelectionMode,
+                            retrySignal = tileRetrySignal,
                             onTap = {
                                 if (uiState.isSelectionMode) {
                                     // In selection mode, tap toggles selection
@@ -916,8 +918,10 @@ private fun GalleryItemCard(
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
     isOfflineMode: Boolean = false,
-    /** Called when a server-less entry could not be loaded at all. */
-    onMissing: () -> Unit = {},
+    /** Selection mode takes every tap for picking, even on a placeholder tile. */
+    isSelectionMode: Boolean = false,
+    /** Bumped when failed loads should be tried again (reconnected, list reloaded). */
+    retrySignal: Int = 0,
     onTap: () -> Unit,
     onLongPress: () -> Unit
 ) {
@@ -925,23 +929,28 @@ private fun GalleryItemCard(
     val cacheKey = item.toCacheKey()
     // A tile is ~190dp wide; decoding the 2K original for it is pure waste.
     val tileTargetPx = with(LocalDensity.current) { 190.dp.roundToPx() }
+    // Tapping the placeholder asks for this one tile again
+    var retryTick by remember(item.promptId, item.filename) { mutableIntStateOf(0) }
     val (bitmap, isLoading) = rememberLazyBitmap(
         cacheKey = cacheKey,
         isVideo = item.isVideo,
         subfolder = item.subfolder,
         type = item.type,
         targetPx = tileTargetPx,
-        localPath = item.localPath
+        localPath = item.localPath,
+        retrySignal = retrySignal + retryTick
     )
 
-    // A local-only entry whose file the server no longer has would keep a blank tile forever.
-    // Only pruned while actually connected, so an offline start never deletes a good record.
-    // A frame this app wrote is never pruned this way: its file is on the phone, not the server.
-    if (item.localOnly) LaunchedEffect(bitmap, isLoading) {
-        if (bitmap == null && !isLoading && item.localPath == null && ConnectionManager.clientOrNull != null) {
-            onMissing()
-        }
-    }
+    // A record the server no longer lists, with no file on the phone and none served: the tile keeps its
+    // place and says so (tap to try again, long press to select and delete) instead of vanishing.
+    val missing = showsMissingPlaceholder(
+        localOnly = item.localOnly,
+        hasBitmap = bitmap != null,
+        isLoading = isLoading,
+        hasLocalPath = item.localPath != null,
+        connected = ConnectionManager.clientOrNull != null,
+        offlineMode = isOfflineMode
+    )
 
     Card(
         modifier = Modifier
@@ -963,9 +972,9 @@ private fun GalleryItemCard(
                     Modifier
                 }
             )
-            .pointerInput(Unit) {
+            .pointerInput(missing, isSelectionMode) {
                 detectTapGestures(
-                    onTap = { onTap() },
+                    onTap = { if (missing && !isSelectionMode) retryTick++ else onTap() },
                     onLongPress = { onLongPress() }
                 )
             }
@@ -1000,7 +1009,8 @@ private fun GalleryItemCard(
                     }
                 }
                 else -> {
-                    // Fallback placeholder - show CloudOff for offline mode, otherwise normal icon
+                    // Fallback placeholder: a record neither the phone nor the server can show says so and
+                    // offers a retry; offline mode says it is not cached; anything else keeps the plain icon.
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1009,14 +1019,16 @@ private fun GalleryItemCard(
                         verticalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            imageVector = if (isOfflineMode) {
+                            imageVector = if (missing || isOfflineMode) {
                                 Icons.Default.CloudOff
                             } else if (item.isVideo) {
                                 Icons.Default.PlayArrow
                             } else {
                                 Icons.Default.Image
                             },
-                            contentDescription = if (isOfflineMode) {
+                            contentDescription = if (missing) {
+                                stringResource(R.string.gallery_missing_title)
+                            } else if (isOfflineMode) {
                                 stringResource(R.string.content_description_not_cached)
                             } else {
                                 null
@@ -1024,7 +1036,21 @@ private fun GalleryItemCard(
                             modifier = Modifier.size(32.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                         )
-                        if (isOfflineMode) Text(
+                        if (missing) {
+                            Text(
+                                stringResource(R.string.gallery_missing_title),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 6.dp, start = 6.dp, end = 6.dp)
+                            )
+                            Text(
+                                stringResource(R.string.gallery_missing_retry),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        } else if (isOfflineMode) Text(
                             stringResource(R.string.msg_gallery_offline_unavailable),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

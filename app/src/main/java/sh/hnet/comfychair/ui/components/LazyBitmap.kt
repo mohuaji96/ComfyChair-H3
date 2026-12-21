@@ -47,49 +47,55 @@ fun rememberLazyBitmap(
      * A file this app wrote itself (an extracted frame): decoded from here, never fetched. Cleared
      * when the file is gone, so the tile can report a miss instead of spinning.
      */
-    localPath: String? = null
+    localPath: String? = null,
+    /**
+     * Bumped when the moment to try a failed load again has come (the connection came back, the list was
+     * refreshed). A tile that already has its bitmap is left alone.
+     */
+    retrySignal: Int = 0
 ): LazyBitmapState {
     val keyString = cacheKey.keyString
 
     // State for this specific key - keyed remember ensures fresh state per key
     val state = remember(keyString, targetPx) {
-        // Initial synchronous cache lookup
+        // Initial synchronous cache lookup. A thumbnail of another size already in memory paints at once;
+        // the exact size is decoded on the next visit (a tile is ~190dp whatever the column count).
         val cached = if (targetPx > 0) {
-            MediaCache.thumbnailOrNull(cacheKey, targetPx)
+            MediaCache.thumbnailOrAnySize(cacheKey, targetPx)
         } else {
             MediaCache.getBitmap(cacheKey)
         }
         mutableStateOf(LazyBitmapState(cached, cached == null))
     }
 
-    // Load bitmap if not in cache
-    LaunchedEffect(keyString, targetPx, localPath) {
+    // Load bitmap if not in cache; a failed attempt is tried again when retrySignal changes
+    LaunchedEffect(keyString, targetPx, localPath, retrySignal) {
+        if (state.value.bitmap != null) return@LaunchedEffect
+        if (!state.value.isLoading) state.value = LazyBitmapState(null, true)
         // A locally written file is the source of truth; it is never requested from the server
-        if (state.value.bitmap == null && localPath != null) {
+        if (localPath != null) {
             val local = MediaCache.bitmapFromLocalFile(cacheKey, localPath, targetPx)
             state.value = LazyBitmapState(local, false)
             return@LaunchedEffect
         }
-        if (state.value.bitmap == null && targetPx > 0) {
+        if (targetPx > 0) {
             val thumb = MediaCache.thumbnail(cacheKey, isVideo, subfolder, type, targetPx)
             state.value = LazyBitmapState(thumb, false)
             return@LaunchedEffect
         }
-        if (state.value.bitmap == null) {
-            // Wait for prefetch if in progress
-            if (MediaCache.isPrefetchInProgress(cacheKey)) {
-                MediaCache.awaitPrefetchCompletion(cacheKey)
-                val prefetched = MediaCache.getBitmap(cacheKey)
-                if (prefetched != null) {
-                    state.value = LazyBitmapState(prefetched, false)
-                    return@LaunchedEffect
-                }
+        // Wait for prefetch if in progress
+        if (MediaCache.isPrefetchInProgress(cacheKey)) {
+            MediaCache.awaitPrefetchCompletion(cacheKey)
+            val prefetched = MediaCache.getBitmap(cacheKey)
+            if (prefetched != null) {
+                state.value = LazyBitmapState(prefetched, false)
+                return@LaunchedEffect
             }
-
-            // Fetch directly
-            val bitmap = MediaCache.fetchBitmap(cacheKey, isVideo, subfolder, type)
-            state.value = LazyBitmapState(bitmap, false)
         }
+
+        // Fetch directly
+        val bitmap = MediaCache.fetchBitmap(cacheKey, isVideo, subfolder, type)
+        state.value = LazyBitmapState(bitmap, false)
     }
 
     return state.value
