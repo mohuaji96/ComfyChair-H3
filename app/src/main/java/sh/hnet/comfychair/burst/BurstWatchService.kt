@@ -17,48 +17,66 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+import sh.hnet.comfychair.ComfyUIClient
 import sh.hnet.comfychair.MainContainerActivity
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import sh.hnet.comfychair.burst.ui.BurstTaskCoordinator
 import sh.hnet.comfychair.connection.ConnectionManager
+import sh.hnet.comfychair.connection.ConnectionPolicy
+import sh.hnet.comfychair.queue.JobRegistry
 import sh.hnet.comfychair.storage.AppSettings
+import sh.hnet.comfychair.workflow.PendingJobStore
 
 /**
- * Keeps reading the chain while the phone is in the background, and says so in the status bar.
+ * Unified foreground watch service for all active generation work (image, video, H3, and burst chains).
  *
- * The chains themselves run on the server, so nothing here generates anything. What it buys is
- * the reading: the task list, the progress, the moment a chain stops — the app only refreshes
- * while a window is on screen, so before this existed a phone that went into the background came
- * back to stale numbers or to a connection the plugin had long since dropped.
- *
- * It runs only while a chain this phone submitted is still unfinished, and it removes itself the
- * moment there is nothing left to watch. The switch in settings is a real switch: with it off the
- * app behaves the way it did before.
+ * Keeps an ongoing low-priority notification while any task submitted from this device is still running,
+ * backs off gracefully during transient network drops instead of quitting permanently, wakes immediately
+ * when the system network recovers, keeps the live WebSocket alive, and posts a completion notification
+ * when all watched work finishes while the app is in the background.
  */
 class BurstWatchService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "h3_burst_watch"
+        private const val DONE_CHANNEL_ID = "h3_gen_done"
         private const val NOTIFICATION_ID = 4207
-        private const val TICK_MS = 5_000L
-        /** 一分钟都连不上就算了：链在服务器那边继续跑，回来再说。 */
-        private const val SILENT_TICKS_BEFORE_STOP = 12
+        private const val DONE_NOTIFICATION_ID = 4208
 
         private val LIVE = setOf("running", "queued", "submitting", "pausing", "stopping")
 
-        /** Starts the service only when the setting is on and something is actually unfinished. */
+        private val wakeSignals = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        /** Immediately interrupts any backoff sleep (e.g. when the system network recovers). */
+        fun wake() {
+            wakeSignals.tryEmit(Unit)
+        }
+
+        fun hasLiveBurst(context: Context): Boolean =
+            runCatching { BurstTaskStore(context).listSnapshots().any { it.status in LIVE } }.getOrDefault(false)
+
+        fun hasAnyActiveWork(context: Context): Boolean {
+            if (hasLiveBurst(context)) return true
+            if (JobRegistry.queueState.value.ownActiveJobCount > 0) return true
+            return runCatching { PendingJobStore(context).pending().isNotEmpty() }.getOrDefault(false)
+        }
+
+        /** Starts the service when the setting is on and any generation work is active; stops otherwise. */
         fun sync(context: Context) {
             if (!AppSettings.isRelayNotifyEnabled(context)) {
                 stop(context)
                 return
             }
-            val store = BurstTaskStore(context)
-            val live = store.listSnapshots().any { it.status in LIVE }
-            if (!live) {
+            if (!hasAnyActiveWork(context)) {
                 stop(context)
                 return
             }
@@ -79,24 +97,19 @@ class BurstWatchService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        createChannel()
+        createChannels()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Posted before the first tick: the system wants a notification attached to a foreground
-        // service within seconds, and an empty one is better than a crash.
-        startForeground(NOTIFICATION_ID, build(getString(R.string.h3_burst_watch_starting)))
+        startForeground(NOTIFICATION_ID, buildProgressNotification(getString(R.string.h3_burst_watch_starting)))
         if (job?.isActive != true) {
             job = scope.launch { watch() }
+        } else {
+            wake()
         }
         return START_STICKY
     }
 
-    /**
-     * The system gives a foreground service a limited run when it cannot be kept; when that runs
-     * out it calls this. Nothing here can be resumed by staying alive, and leaving the
-     * notification behind would claim a chain is still being watched when it is not.
-     */
     override fun onTimeout(startId: Int) {
         stopSelf(startId)
         super.onTimeout(startId)
@@ -110,74 +123,128 @@ class BurstWatchService : Service() {
 
     private suspend fun watch() {
         val store = BurstTaskStore(this)
-        // 连续多少轮读不到东西就收摊。只是短暂断网不必立刻撤掉通知，但一条链跑到手机
-        // 再也连不上服务器之后，这个服务不该永远留在状态栏里说「正在读」。
-        var silentTicks = 0
+        val pendingStore = PendingJobStore(this)
+        // H3 jobs observed in /history by this watch loop without mutating PendingJobStore (H3WorkspaceScreen owns cleanup)
+        val observedFinishedH3 = mutableSetOf<String>()
+        var consecutiveFailures = 0
+        var sawActiveWork = false
+
         while (currentCoroutineContext().isActive) {
             if (!AppSettings.isRelayNotifyEnabled(this)) {
                 stopSelf()
                 return
             }
-            val live = store.listSnapshots().filter { it.status in LIVE }
-            if (live.isEmpty()) {
+
+            val client = ConnectionManager.clientOrNull
+            val liveBurstBefore = store.listSnapshots().filter { it.status in LIVE }
+            val liveH3 = pendingStore.pending().filter { it.promptId !in observedFinishedH3 }
+            val liveQueueCount = JobRegistry.queueState.value.ownActiveJobCount
+
+            if (liveBurstBefore.isEmpty() && liveH3.isEmpty() && liveQueueCount == 0) {
+                if (sawActiveWork && !ConnectionManager.isAppInForeground()) {
+                    runCatching { postCompletionNotification() }
+                }
                 stopSelf()
                 return
             }
-            val client = ConnectionManager.clientOrNull
+            sawActiveWork = true
+
+            var tickFailed = false
             if (client == null) {
-                silentTicks++
-                if (silentTicks >= SILENT_TICKS_BEFORE_STOP) {
-                    stopSelf()
-                    return
-                }
+                tickFailed = true
             } else {
-                var failures = 0
-                live.forEach { task ->
-                    // 一轮只发起一次请求：同一条链上面已经取消，任务不会因为没连上而重复问。
-                    if (runCatching { BurstTaskCoordinator.syncTaskStatus(this, client, store, task.id) }.isFailure) failures++
+                // Keep the main WebSocket alive while watching in background
+                if (ConnectionManager.isConnected && !ConnectionManager.isWebSocketConnected) {
+                    ConnectionManager.attemptSilentReconnect()
                 }
-                // 有连接但每一轮请求都失败（服务器挂了、插件没响应）也要算沉默，不能永远转圈。
-                if (failures >= live.size) silentTicks++ else silentTicks = 0
-                if (silentTicks >= SILENT_TICKS_BEFORE_STOP) {
-                    stopSelf()
-                    return
+                var burstFailures = 0
+                liveBurstBefore.forEach { task ->
+                    if (runCatching { BurstTaskCoordinator.syncTaskStatus(this, client, store, task.id) }.isFailure) {
+                        burstFailures++
+                    }
+                }
+                if (liveQueueCount > 0) {
+                    ConnectionManager.pollQueueStatus()
+                }
+                for (h3Job in liveH3) {
+                    if (isPromptInHistory(client, h3Job.promptId)) {
+                        observedFinishedH3.add(h3Job.promptId)
+                        // Drop it from the pending ledger here too: otherwise it stays "queued"
+                        // forever and wakes the watch again on the next return to foreground.
+                        runCatching { pendingStore.remove(h3Job.promptId) }
+                    }
+                }
+                if (liveBurstBefore.isNotEmpty() && burstFailures >= liveBurstBefore.size) {
+                    tickFailed = true
+                } else if (!ConnectionManager.isWebSocketConnected && liveBurstBefore.isEmpty()) {
+                    tickFailed = true
                 }
             }
-            // 一轮只读一次盘：这一份读数既是同步结果，也是通知上的文字。
-            val text = describe(store.listSnapshots())
+
+            consecutiveFailures = if (tickFailed) consecutiveFailures + 1 else 0
+
+            val liveBurstAfter = store.listSnapshots().filter { it.status in LIVE }
+            val remainingH3 = pendingStore.pending().count { it.promptId !in observedFinishedH3 }
+            val remainingQueue = JobRegistry.queueState.value.ownActiveJobCount
+            if (liveBurstAfter.isEmpty() && remainingH3 == 0 && remainingQueue == 0) {
+                if (!ConnectionManager.isAppInForeground()) {
+                    runCatching { postCompletionNotification() }
+                }
+                stopSelf()
+                return
+            }
+
+            val text = describe(liveBurstAfter, remainingH3 + remainingQueue)
             if (text != shownText) {
                 shownText = text
-                runCatching { notify(text) }
+                runCatching { notifyProgress(text) }
             }
-            delay(TICK_MS)
+
+            val waitMs = ConnectionPolicy.watchBackoffMs(consecutiveFailures)
+            withTimeoutOrNull(waitMs) { wakeSignals.first() }
         }
     }
 
-    /** 「项目名 3/6 · 已完成 2 段」 for the chain that is actually moving. */
-    private fun describe(tasks: List<sh.hnet.comfychair.burst.model.BurstTaskSnapshot>): String {
-        val live = tasks.filter { it.status in LIVE }
-        val head = live.firstOrNull { it.status == "running" || it.status == "stopping" }
-            ?: live.firstOrNull()
-            ?: return getString(R.string.h3_burst_watch_idle)
-        val base = getString(
-            R.string.h3_burst_watch_progress,
-            head.name,
-            head.currentSegment.coerceAtLeast(1),
-            head.totalSegments.coerceAtLeast(1)
-        )
-        val extra = live.size - 1
-        return if (extra > 0) base + " " + getString(R.string.h3_burst_watch_more, extra) else base
+    private suspend fun isPromptInHistory(client: ComfyUIClient, promptId: String): Boolean =
+        withTimeoutOrNull(6_000L) {
+            suspendCancellableCoroutine { cont ->
+                client.fetchHistory(promptId) { historyJson ->
+                    val found = historyJson != null && historyJson.has(promptId)
+                    if (cont.isActive) cont.resume(found)
+                }
+            }
+        } ?: false
+
+    private fun describe(liveBursts: List<BurstTaskSnapshot>, activeGeneralCount: Int): String {
+        val head = liveBursts.firstOrNull { it.status == "running" || it.status == "stopping" }
+            ?: liveBursts.firstOrNull()
+        if (head != null) {
+            val base = getString(
+                R.string.h3_burst_watch_progress,
+                head.name,
+                head.currentSegment.coerceAtLeast(1),
+                head.totalSegments.coerceAtLeast(1)
+            )
+            val extra = (liveBursts.size - 1) + activeGeneralCount
+            return if (extra > 0) base + " " + getString(R.string.h3_burst_watch_more, extra) else base
+        }
+        return if (activeGeneralCount > 1) {
+            getString(R.string.gen_watch_running_multi, activeGeneralCount)
+        } else {
+            getString(R.string.gen_watch_running_single)
+        }
     }
 
-    private fun build(text: String): Notification {
-        val open = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainContainerActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainContainerActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    private fun buildProgressNotification(text: String): Notification {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(getString(R.string.h3_burst_watch_title))
@@ -187,19 +254,32 @@ class BurstWatchService : Service() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setContentIntent(open)
+            .setContentIntent(openAppIntent())
             .build()
     }
 
-    private fun notify(text: String) {
+    private fun notifyProgress(text: String) {
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        manager.notify(NOTIFICATION_ID, build(text))
+        manager.notify(NOTIFICATION_ID, buildProgressNotification(text))
     }
 
-    private fun createChannel() {
+    private fun postCompletionNotification() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val notification = NotificationCompat.Builder(this, DONE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(getString(R.string.gen_watch_done_title))
+            .setContentText(getString(R.string.gen_watch_done_text))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(openAppIntent())
+            .build()
+        manager.notify(DONE_NOTIFICATION_ID, notification)
+    }
+
+    private fun createChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        val channel = NotificationChannel(
+        val progressChannel = NotificationChannel(
             CHANNEL_ID,
             getString(R.string.h3_burst_watch_channel),
             NotificationManager.IMPORTANCE_LOW
@@ -209,6 +289,14 @@ class BurstWatchService : Service() {
             enableVibration(false)
             setSound(null, null)
         }
-        manager.createNotificationChannel(channel)
+        val doneChannel = NotificationChannel(
+            DONE_CHANNEL_ID,
+            getString(R.string.gen_watch_done_channel),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = getString(R.string.gen_watch_done_channel_desc)
+        }
+        manager.createNotificationChannel(progressChannel)
+        manager.createNotificationChannel(doneChannel)
     }
 }

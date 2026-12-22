@@ -60,6 +60,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.asImageBitmap
@@ -1321,6 +1322,7 @@ fun H3StudioContent(
                         pendingStore.save(PendingJobStore.PendingJob(
                             id, live.getBaseUrl().orEmpty(), "H3 ${context.getString(mode.labelRes)}",
                             System.currentTimeMillis(), "QUEUED"))
+                        sh.hnet.comfychair.burst.BurstWatchService.sync(context)
                         sh.hnet.comfychair.queue.JobRegistry.clearFailure()
                         // H3 writes through SaveVideo, which stores no prompt in the file, so
                         // the parameters are captured here — this is the only moment they exist.
@@ -1921,16 +1923,51 @@ fun H3StudioContent(
                                         Spacer(Modifier.width(6.dp))
                                         Text(label, style = MaterialTheme.typography.labelLarge)
                                         Spacer(Modifier.weight(1f))
+                                        var weightText by remember(slot.id) {
+                                            mutableStateOf(sh.hnet.comfychair.util.LoraWeightInput.format(state.strength))
+                                        }
+                                        var weightFocused by remember(slot.id) { mutableStateOf(false) }
+                                        LaunchedEffect(state.strength, weightFocused) {
+                                            if (!weightFocused) {
+                                                weightText = sh.hnet.comfychair.util.LoraWeightInput.format(state.strength)
+                                            }
+                                        }
                                         H3CompactField(
-                                            value = state.strength.toString(),
-                                            onValueChange = {
-                                                val v = it.toDoubleOrNull() ?: return@H3CompactField
-                                                update(draft.copy(loras = draft.loras + (slot.id to state.copy(strength = v))))
+                                            value = weightText,
+                                            onValueChange = { raw ->
+                                                val filtered = sh.hnet.comfychair.util.LoraWeightInput.filter(raw, allowNegative = true)
+                                                weightText = filtered
+                                                sh.hnet.comfychair.util.LoraWeightInput.parse(
+                                                    filtered,
+                                                    sh.hnet.comfychair.model.LoraSelection.MIN_STRENGTH.toDouble(),
+                                                    sh.hnet.comfychair.model.LoraSelection.MAX_STRENGTH.toDouble()
+                                                )?.let { v ->
+                                                    update(draft.copy(loras = draft.loras + (slot.id to state.copy(strength = v))))
+                                                }
                                             },
                                             placeholder = stringResource(R.string.h3_strength),
                                             enabled = !busy,
                                             keyboardType = KeyboardType.Decimal,
-                                            modifier = Modifier.width(92.dp)
+                                            modifier = Modifier
+                                                .width(92.dp)
+                                                .onFocusChanged { focusState ->
+                                                    if (focusState.isFocused) {
+                                                        weightFocused = true
+                                                    } else if (weightFocused) {
+                                                        weightFocused = false
+                                                        val parsed = sh.hnet.comfychair.util.LoraWeightInput.parse(
+                                                            weightText,
+                                                            sh.hnet.comfychair.model.LoraSelection.MIN_STRENGTH.toDouble(),
+                                                            sh.hnet.comfychair.model.LoraSelection.MAX_STRENGTH.toDouble()
+                                                        )
+                                                        if (parsed != null) {
+                                                            update(draft.copy(loras = draft.loras + (slot.id to state.copy(strength = parsed))))
+                                                            weightText = sh.hnet.comfychair.util.LoraWeightInput.format(parsed)
+                                                        } else {
+                                                            weightText = sh.hnet.comfychair.util.LoraWeightInput.format(state.strength)
+                                                        }
+                                                    }
+                                                }
                                         )
                                     }
                                     Spacer(Modifier.height(4.dp))
@@ -2012,14 +2049,15 @@ fun H3StudioContent(
                                             onValueChange = { text ->
                                                 val list = draft.extraLoras.toMutableList()
                                                 list[index] = entry.copy(
-                                                    strength = text.filter { c -> c.isDigit() || c == '.' })
+                                                    strength = sh.hnet.comfychair.util.LoraWeightInput.filter(text)
+                                                )
                                                 update(draft.copy(extraLoras = list))
                                             },
                                             placeholder = "1.0",
                                             enabled = !busy,
-                                             keyboardType = KeyboardType.Decimal,
-                                             modifier = Modifier.weight(1f)
-                                         )
+                                            keyboardType = KeyboardType.Decimal,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                      }
                                      if (entry.name.isNotBlank()) {
                                          LoraTriggerField(

@@ -11,6 +11,42 @@ object ConnectionPolicy {
     /** A running job's status messages arrive every second; a stale-queue check is worth an HTTP call at most this often. */
     const val STALE_QUEUE_POLL_INTERVAL_MS = 5_000L
 
+    /** If no WebSocket traffic arrived within this window when returning to foreground, probe the socket instead of trusting Connected. */
+    const val RESUME_STALE_THRESHOLD_MS = 20_000L
+
+    /** Gentle retry schedule for silent resume/network-recovery reconnects: immediate, +1s, +3s. */
+    val SILENT_RECONNECT_DELAYS_MS: List<Long> = listOf(0L, 1_000L, 3_000L)
+
+    /** Background watch polling cadence: 5s normally, backing off to 15s and 30s during outages instead of giving up permanently. */
+    const val WATCH_TICK_NORMAL_MS = 5_000L
+    const val WATCH_TICK_BACKOFF_1_MS = 15_000L
+    const val WATCH_TICK_BACKOFF_2_MS = 30_000L
+
+    /**
+     * Whether a foreground resume should actively probe a WebSocket that still claims Connected.
+     * Android can freeze/drop sockets in the background without delivering onFailure immediately.
+     */
+    fun shouldProbeOnResume(
+        state: WebSocketState,
+        lastActivityElapsedMs: Long,
+        nowElapsedMs: Long
+    ): Boolean {
+        if (state !is WebSocketState.Connected) return false
+        if (lastActivityElapsedMs <= 0L) return true
+        return (nowElapsedMs - lastActivityElapsedMs) >= RESUME_STALE_THRESHOLD_MS
+    }
+
+    /** Returns the delay before silent reconnect attempt [attemptIndex] (0-based), or null when retries are exhausted. */
+    fun silentReconnectDelayMs(attemptIndex: Int): Long? =
+        SILENT_RECONNECT_DELAYS_MS.getOrNull(attemptIndex)
+
+    /** Delay before the next background watch tick based on consecutive failed ticks. Never stops permanently while tasks remain live. */
+    fun watchBackoffMs(consecutiveFailures: Int): Long = when {
+        consecutiveFailures <= 3 -> WATCH_TICK_NORMAL_MS
+        consecutiveFailures <= 7 -> WATCH_TICK_BACKOFF_1_MS
+        else -> WATCH_TICK_BACKOFF_2_MS
+    }
+
     /**
      * State to publish the moment the live socket fails. Never [WebSocketState.Connecting]: a socket that is gone but
      * still looks like it is connecting blocks openWebSocket(), ensureWebSocket() and attemptSilentReconnect().

@@ -91,6 +91,12 @@ class H3RelayClientTest {
         assertTrue(H3RelayClient.atLeast("1.0.1", "1.0.0"))
         assertFalse(H3RelayClient.atLeast("", "1.0.0"))
         assertFalse(H3RelayClient.atLeast("abc", "1.0.0"))
+        // 带后缀的开发版插件不能被当成老版本：1.3.15-dev 的补丁号 15 不能丢
+        assertTrue(H3RelayClient.atLeast("1.3.15-dev", "1.3.8"))
+        assertTrue(H3RelayClient.atLeast("1.3.15-beta.2", "1.2.1"))
+        assertTrue(H3RelayClient.atLeast("1.3.15+build7", "1.3.8"))
+        assertTrue(H3RelayClient.atLeast("v1.3.15", "1.3.8"))
+        assertFalse(H3RelayClient.atLeast("1.2.9-rc1", "1.3.8"))
     }
 
     // ---- chain status -----------------------------------------------------------------

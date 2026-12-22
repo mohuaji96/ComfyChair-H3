@@ -2,13 +2,17 @@ package sh.hnet.comfychair.burst
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.burst.storage.BurstProjectStore
+import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import java.io.File
 
 /**
@@ -151,6 +155,57 @@ class BurstProjectAuditFixTest {
         assertFalse("只属于被删项目的 burst_assets 文件应清理", onlyMine.exists())
         assertTrue("其他项目还在用的文件不能删", shared.exists())
         assertTrue("不在 burst_assets 目录里的文件绝不碰", outside.exists())
+    }
+
+    @Test
+    fun `deleting a project keeps an asset a live burst task snapshot still needs`() {
+        val mine = assetFile("live.png")
+        val project = store.createBlankProject("running")
+        val (p1, _) = store.addAsset(project, mine.absolutePath, mine.name)
+        val taskStore = BurstTaskStore(File(tempFolder.root, "burst_tasks"))
+        taskStore.saveSnapshot(
+            BurstTaskSnapshot(
+                id = "task_live", name = "running", projectId = p1.id, status = "running",
+                totalSegments = 1, segments = p1.segments, snapshot = p1
+            )
+        )
+
+        assertTrue(store.deleteProject(p1.id))
+
+        assertTrue("排队或生成中的任务快照还要用的素材不能删", mine.exists())
+    }
+
+    @Test
+    fun `a finished task snapshot no longer keeps the asset file`() {
+        val mine = assetFile("done.png")
+        val project = store.createBlankProject("finished")
+        val (p1, _) = store.addAsset(project, mine.absolutePath, mine.name)
+        val taskStore = BurstTaskStore(File(tempFolder.root, "burst_tasks"))
+        taskStore.saveSnapshot(
+            BurstTaskSnapshot(
+                id = "task_done", name = "finished", projectId = p1.id, status = "done",
+                totalSegments = 1, segments = p1.segments, snapshot = p1
+            )
+        )
+
+        assertTrue(store.deleteProject(p1.id))
+
+        assertFalse("已结束的任务快照不该再占着素材文件", mine.exists())
+    }
+
+    @Test
+    fun `two stores on one folder share one process lock`() {
+        fun lockOf(store: BurstProjectStore): Any {
+            val field = BurstProjectStore::class.java.getDeclaredField("lock")
+            field.isAccessible = true
+            return field.get(store)!!
+        }
+
+        val sameFolder = BurstProjectStore(storeDir)
+        val otherFolder = BurstProjectStore(tempFolder.newFolder("another_burst_projects"))
+
+        assertSame("同一目录的两个实例必须共用一把锁", lockOf(store), lockOf(sameFolder))
+        assertNotSame("不同目录不必共用锁", lockOf(store), lockOf(otherFolder))
     }
 
 }

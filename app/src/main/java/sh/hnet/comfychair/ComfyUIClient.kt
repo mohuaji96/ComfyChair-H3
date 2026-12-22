@@ -215,11 +215,19 @@ class ComfyUIClient(
      *                 - certIssue: the type of certificate issue detected (NONE, SELF_SIGNED, UNKNOWN_CA)
      *                 - failureType: the type of failure (NONE, AUTHENTICATION, NETWORK, INVALID_SERVER)
      */
-    fun testConnection(callback: (success: Boolean, errorMessage: String?, certIssue: CertificateIssue, failureType: ConnectionFailure) -> Unit) {
+    fun testConnection(
+        preferKnownProtocol: Boolean = false,
+        callback: (success: Boolean, errorMessage: String?, certIssue: CertificateIssue, failureType: ConnectionFailure) -> Unit
+    ) {
         DebugLogger.i(TAG, "Testing connection to ${Obfuscator.hostname(hostname)}")
         serverTrust.clearPending()
-        // Always try HTTPS first. Once HTTPS has worked for this endpoint, falling back to HTTP needs the user's consent.
         val knownProtocol = workingProtocol ?: trustStore?.getProtocol(hostname, port)
+        // Reconnects on an already-verified HTTP session skip the wasted HTTPS timeout first.
+        if (preferKnownProtocol && knownProtocol == "http") {
+            tryConnection("http", httpsRequired = false, callback = callback)
+            return
+        }
+        // Always try HTTPS first. Once HTTPS has worked for this endpoint, falling back to HTTP needs the user's consent.
         tryConnection("https", httpsRequired = knownProtocol == "https", callback = callback)
     }
 
@@ -473,8 +481,13 @@ class ComfyUIClient(
      */
     fun closeWebSocket(code: Int = 1000, reason: String? = null) {
         DebugLogger.i(TAG, "Closing WebSocket (code: $code)")
-        webSocket?.close(code, reason)
+        val socket = webSocket
         webSocket = null
+        socket?.close(code, reason)
+        // close() only asks the peer to say goodbye: a half-dead socket (frozen in background,
+        // Wi-Fi dropped without a FIN) never answers, and OkHttp then holds the connection until
+        // its own close timeout. cancel() tears it down immediately so the reconnect starts clean.
+        socket?.cancel()
     }
 
     /**

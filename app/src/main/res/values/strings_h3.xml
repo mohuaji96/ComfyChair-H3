@@ -849,16 +849,22 @@
     <string name="h3_burst_select_segments">Select segments to apply</string>
     <string name="h3_burst_select_all">Select all</string>
     <string name="h3_burst_tail_extracted">Last frame captured as continuation reference</string>
-    <!-- Burst watch: ongoing notification and background follow -->
-    <string name="h3_burst_watch_channel">Burst running</string>
-    <string name="h3_burst_watch_channel_desc">Shows progress while a burst runs on the server, and goes away when it ends</string>
-    <string name="h3_burst_watch_title">Burst running</string>
-    <string name="h3_burst_watch_starting">Reading burst progress</string>
-    <string name="h3_burst_watch_idle">Waiting for burst progress</string>
+    <!-- Background generation watch: ongoing progress and completion notification -->
+    <string name="h3_burst_watch_channel">Generation running</string>
+    <string name="h3_burst_watch_channel_desc">Shows progress while image, video, H3 or burst tasks run on the server, and goes away when they finish</string>
+    <string name="h3_burst_watch_title">Generation running</string>
+    <string name="h3_burst_watch_starting">Reading generation progress</string>
+    <string name="h3_burst_watch_idle">Waiting for generation progress</string>
     <string name="h3_burst_watch_progress">%1$s %2$d/%3$d</string>
     <string name="h3_burst_watch_more">%1$d more</string>
-    <string name="settings_burst_notify_title">Burst notification and background follow</string>
-    <string name="settings_burst_notify_sub">Keeps an ongoing notification and reads progress in the background while a burst runs; when off, the app only refreshes on return</string>
+    <string name="gen_watch_running_single">1 generation task running</string>
+    <string name="gen_watch_running_multi">%1$d generation tasks running</string>
+    <string name="gen_watch_done_channel">Generation complete</string>
+    <string name="gen_watch_done_channel_desc">Notifies when generation tasks finish while the app is in the background</string>
+    <string name="gen_watch_done_title">Generation complete</string>
+    <string name="gen_watch_done_text">Your generation task has finished. Tap to view.</string>
+    <string name="settings_burst_notify_title">Background generation notification</string>
+    <string name="settings_burst_notify_sub">Keeps an ongoing notification to maintain connection and track progress while tasks run, and notifies when finished in the background</string>
 
     <!-- Task management: actions that mirror the plugin -->
     <string name="h3_burst_status_stopping">Stopping</string>

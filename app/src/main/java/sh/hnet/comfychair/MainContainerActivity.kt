@@ -313,28 +313,26 @@ class MainContainerActivity : ComponentActivity() {
             DebugLogger.d("MainContainer", "onStop - persisting media to disk")
             MediaStateHolder.persistToDiskInBackground(applicationContext)
         }
+
+        // Align unified background generation watch before the app enters background
+        BurstWatchService.sync(this)
     }
 
     override fun onResume() {
         super.onResume()
         PrivacyUtils.applyRecentsScreenshotPolicy(this)
-        val isGenerating = generationViewModel.generationState.value.isGenerating
 
-        // 回前台就静默重连一次，不再只认「本地正在生成」。
-        //
-        // 连拍跑在服务器上，本地的生成标志一直是假，所以这条判断以前从来不为连拍成立：
-        // 手机放口袋里断了，拿回来就是一个连不上的界面，用户得自己去设置里点重连。
-        // 重连是静默的，失败也不弹窗，代价只是一次请求。
+        // Probe or gently reconnect on resume, then reconcile completion & queue once the link is live
         if (!AppSettings.isOfflineMode(this)) {
-            ConnectionManager.attemptSilentReconnect()
+            ConnectionManager.attemptSilentReconnect {
+                if (generationViewModel.generationState.value.isGenerating) {
+                    generationViewModel.checkServerForCompletion()
+                }
+                ConnectionManager.pollQueueStatus()
+            }
         }
 
-        // Check if there's a pending generation that may have completed while in background
-        if (isGenerating) {
-            generationViewModel.checkServerForCompletion()
-        }
-
-        // 连拍：对齐后台看护服务，并把后台跑完、没进图库索引的链补上。
+        // Align unified background generation watch and reconcile finished burst chains
         BurstWatchService.sync(this)
         if (!AppSettings.isOfflineMode(this)) {
             lifecycleScope.launch(Dispatchers.IO) {

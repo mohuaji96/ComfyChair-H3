@@ -27,7 +27,7 @@ class PendingJobStore(context: Context) {
     fun save(job: PendingJob) {
         val all = load().toMutableMap()
         all[job.promptId] = job
-        write(all.values)
+        write(prune(all.values, System.currentTimeMillis(), job.promptId))
     }
 
     fun updateState(promptId: String, state: String) {
@@ -82,7 +82,25 @@ class PendingJobStore(context: Context) {
         prefs.edit().putString(KEY, arr.toString()).apply()
     }
 
-    private companion object {
-        const val KEY = "jobs"
+    companion object {
+        private const val KEY = "jobs"
+
+        /** 还在等结果的两种状态；其余都是终态，留着没有用处。 */
+        val LIVE_STATES = setOf("QUEUED", "RUNNING")
+
+        /** 超过这么久还没等到结果的记录，再怎么查也不会再变成有用的东西。 */
+        const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
+
+        /**
+         * 清掉不再需要查的记录：已到终态（完成或失败）的、以及放了超过 [MAX_AGE_MS] 的。
+         * 以前只把状态改成完成/失败、从不删除，这个本地账本只涨不减，越用越大。
+         */
+        internal fun prune(
+            jobs: Collection<PendingJob>,
+            now: Long,
+            keepId: String? = null
+        ): List<PendingJob> = jobs.filter { job ->
+            job.promptId == keepId || (job.state in LIVE_STATES && now - job.submittedAt <= MAX_AGE_MS)
+        }
     }
 }

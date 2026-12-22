@@ -8,7 +8,10 @@ import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
+import android.os.SystemClock
 import android.util.Base64
 import android.widget.Toast
 import androidx.lifecycle.Lifecycle
@@ -30,7 +33,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
+import sh.hnet.comfychair.burst.BurstWatchService
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -212,6 +218,15 @@ object ConnectionManager {
     // Reconnection coordination - prevents race conditions between multiple reconnection paths
     private var reconnectionSessionId = 0L
     private var pendingReconnectJob: Job? = null
+    // Elapsed realtime of last confirmed WebSocket open or inbound message, for stale-socket probing on resume
+    @Volatile
+    private var lastWsActivityAtMs: Long = 0L
+    // System network callback so Wi-Fi/cellular switches and recovery trigger immediate reconnect
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    @Volatile
+    private var activeNetworkHandle: Long? = null
+    @Volatile
+    private var networkLostSeen: Boolean = false
 
     /**
      * Flag indicating that the user explicitly logged out.
@@ -389,6 +404,7 @@ object ConnectionManager {
             clientId = _clientId!!
         )
         DebugLogger.i(TAG, "Connected successfully")
+        registerNetworkCallback(context.applicationContext)
 
         // Fetch server data (node types and model lists) after connection
         fetchServerData()
@@ -414,6 +430,8 @@ object ConnectionManager {
         }
 
         DebugLogger.i(TAG, "Disconnecting")
+        unregisterNetworkCallback()
+        lastWsActivityAtMs = 0L
         pendingReconnectJob?.cancel()
         pendingReconnectJob = null
         isReconnectPostponed = false
@@ -526,7 +544,7 @@ object ConnectionManager {
         val sessionId = startNewReconnectionSession()  // Cancel any pending auto-reconnect
 
         // Always verify with HTTP test - don't trust cached state
-        client.testConnection { success, _, _, failureType ->
+        client.testConnection(preferKnownProtocol = true) { success, _, _, failureType ->
             scope.launch {
                 // Ignore stale callback if another reconnection started
                 if (!isSessionValid(sessionId)) {
@@ -594,7 +612,7 @@ object ConnectionManager {
 
         client.closeWebSocket()
         DebugLogger.d(TAG, "retrySingleAttempt: closed WebSocket, calling testConnection")
-        client.testConnection { success, errorMessage, _, failureType ->
+        client.testConnection(preferKnownProtocol = true) { success, errorMessage, _, failureType ->
             scope.launch {
                 // Ignore stale callback if session has changed
                 if (!isSessionValid(sessionId)) {
@@ -635,17 +653,16 @@ object ConnectionManager {
     }
 
     /**
-     * Attempt a silent reconnection when app returns from background.
-     * Unlike retrySingleAttempt(), this is designed to recover gracefully:
-     * - If already connected, does nothing
-     * - If reconnect succeeds, app continues normally
-     * - If reconnect fails, sets Failed state (dialog will appear via normal ViewModel flow)
+     * Attempt a silent reconnection when app returns from background or network recovers.
+     * - If already Connected and traffic arrived recently, invokes [onConnected] immediately.
+     * - If Connected but idle past [ConnectionPolicy.RESUME_STALE_THRESHOLD_MS], actively probes so
+     *   half-open background sockets are caught and rebuilt right away.
+     * - Retries gently ([ConnectionPolicy.SILENT_RECONNECT_DELAYS_MS]) to give waking networks time.
      */
-    fun attemptSilentReconnect() {
-        // Already connected or connecting - don't interfere
-        if (_webSocketState.value is WebSocketState.Connected ||
-            _webSocketState.value is WebSocketState.Connecting) {
-            DebugLogger.d(TAG, "attemptSilentReconnect: state=${_webSocketState.value}, skipping")
+    fun attemptSilentReconnect(onConnected: (() -> Unit)? = null) {
+        val state = _webSocketState.value
+        if (state is WebSocketState.Connecting) {
+            DebugLogger.d(TAG, "attemptSilentReconnect: state=$state, skipping")
             return
         }
 
@@ -654,32 +671,144 @@ object ConnectionManager {
             return
         }
 
-        val sessionId = startNewReconnectionSession()  // Cancel any pending auto-reconnect
-
-        DebugLogger.i(TAG, "Attempting silent reconnect on resume")
-        // Set to Disconnected so openWebSocket() will work and StateFlow will emit on failure
-        _webSocketState.value = WebSocketState.Disconnected
-
-        client.closeWebSocket()
-        client.testConnection { success, errorMessage, _, failureType ->
-            // Ignore stale callback if another reconnection started
-            if (!isSessionValid(sessionId)) {
-                DebugLogger.d(TAG, "attemptSilentReconnect: ignoring stale callback (session $sessionId)")
-                return@testConnection
+        if (state is WebSocketState.Connected) {
+            val now = SystemClock.elapsedRealtime()
+            if (!ConnectionPolicy.shouldProbeOnResume(state, lastWsActivityAtMs, now)) {
+                DebugLogger.d(TAG, "attemptSilentReconnect: fresh Connected socket, skipping")
+                onConnected?.invoke()
+                return
             }
+            val sessionId = startNewReconnectionSession()
+            DebugLogger.i(TAG, "Probing potentially stale Connected socket on resume")
+            pendingReconnectJob = scope.launch {
+                val (ok, _, failureType) = testConnectionAsync(client, preferKnownProtocol = true)
+                if (!isSessionValid(sessionId)) return@launch
+                if (ok && client.sendWebSocketMessage("{\"type\":\"ping\"}")) {
+                    lastWsActivityAtMs = SystemClock.elapsedRealtime()
+                    DebugLogger.d(TAG, "Resume probe confirmed live socket")
+                    onConnected?.invoke()
+                    return@launch
+                }
+                DebugLogger.i(TAG, "Resume probe detected stale socket (ok=$ok, failure=$failureType), rebuilding")
+                runSilentReconnectLoop(client, sessionId, onConnected)
+            }
+            return
+        }
 
-            DebugLogger.d(TAG, "attemptSilentReconnect: testConnection result - success=$success, failureType=$failureType")
+        val sessionId = startNewReconnectionSession()
+        DebugLogger.i(TAG, "Attempting gentle silent reconnect (session $sessionId)")
+        pendingReconnectJob = scope.launch {
+            runSilentReconnectLoop(client, sessionId, onConnected)
+        }
+    }
+
+    private suspend fun testConnectionAsync(
+        client: ComfyUIClient,
+        preferKnownProtocol: Boolean
+    ): Triple<Boolean, String?, ConnectionFailure> = suspendCancellableCoroutine { cont ->
+        client.testConnection(preferKnownProtocol = preferKnownProtocol) { success, errorMessage, _, failureType ->
+            if (cont.isActive) cont.resume(Triple(success, errorMessage, failureType))
+        }
+    }
+
+    private suspend fun runSilentReconnectLoop(
+        client: ComfyUIClient,
+        sessionId: Long,
+        onConnected: (() -> Unit)?
+    ) {
+        var lastError: String? = null
+        var lastFailureType = ConnectionFailure.NETWORK
+        var attempt = 0
+        while (true) {
+            val delayMs = ConnectionPolicy.silentReconnectDelayMs(attempt) ?: break
+            if (delayMs > 0L) delay(delayMs)
+            if (!isSessionValid(sessionId)) return
+
+            _webSocketState.value = WebSocketState.Disconnected
+            client.closeWebSocket()
+            val (success, errorMessage, failureType) = testConnectionAsync(client, preferKnownProtocol = true)
+            if (!isSessionValid(sessionId)) return
+
             if (success) {
-                DebugLogger.i(TAG, "Silent reconnect succeeded, opening WebSocket")
+                DebugLogger.i(TAG, "Silent reconnect attempt ${attempt + 1} reached server, opening WebSocket")
                 reconnectAttempts = 0
                 openWebSocket()
+                val wsResult = withTimeoutOrNull(8_000L) {
+                    _webSocketState.first { it is WebSocketState.Connected || it is WebSocketState.Failed }
+                }
+                if (!isSessionValid(sessionId)) return
+                if (wsResult is WebSocketState.Connected) {
+                    onConnected?.invoke()
+                    return
+                }
+                lastError = (wsResult as? WebSocketState.Failed)?.reason ?: "WebSocket connect timed out"
+                lastFailureType = ConnectionFailure.NETWORK
+            } else if (failureType == ConnectionFailure.AUTHENTICATION || failureType == ConnectionFailure.CERTIFICATE) {
+                DebugLogger.w(TAG, "Silent reconnect rejected: $failureType")
+                _webSocketState.value = WebSocketState.Failed(reason = errorMessage, failureType = failureType)
+                return
             } else {
-                DebugLogger.w(TAG, "Silent reconnect failed: $failureType")
-                _webSocketState.value = WebSocketState.Failed(
-                    reason = errorMessage,
-                    failureType = failureType
-                )
-                // Dialog will appear via existing GenerationViewModel observation
+                lastError = errorMessage
+                lastFailureType = failureType
+            }
+            attempt++
+        }
+
+        if (!isSessionValid(sessionId)) return
+        DebugLogger.w(TAG, "Silent reconnect exhausted retries: $lastFailureType")
+        _webSocketState.value = WebSocketState.Failed(reason = lastError, failureType = lastFailureType)
+    }
+
+    private fun registerNetworkCallback(appContext: Context) {
+        if (networkCallback != null) return
+        val cm = appContext.getSystemService(ConnectivityManager::class.java) ?: return
+        activeNetworkHandle = null
+        networkLostSeen = false
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val handle = network.networkHandle
+                val previous = activeNetworkHandle
+                activeNetworkHandle = handle
+                if (networkLostSeen || (previous != null && previous != handle)) {
+                    networkLostSeen = false
+                    onNetworkRecovered()
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (activeNetworkHandle == network.networkHandle) {
+                    networkLostSeen = true
+                }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        }.onFailure {
+            DebugLogger.w(TAG, "Could not register network callback: ${Obfuscator.error(it)}")
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        val cb = networkCallback ?: return
+        networkCallback = null
+        activeNetworkHandle = null
+        networkLostSeen = false
+        val cm = _applicationContext?.getSystemService(ConnectivityManager::class.java) ?: return
+        runCatching { cm.unregisterNetworkCallback(cb) }
+    }
+
+    private fun onNetworkRecovered() {
+        DebugLogger.i(TAG, "System network recovered/switched")
+        BurstWatchService.wake()
+        val ctx = _applicationContext ?: return
+        if (_client == null || AppSettings.isOfflineMode(ctx)) return
+        val hasActiveWork = JobRegistry.queueState.value.ownActiveJobCount > 0 || BurstWatchService.hasLiveBurst(ctx)
+        if (!isAppStarted() && !hasActiveWork) return
+        scope.launch {
+            reconnectAttempts = 0
+            attemptSilentReconnect {
+                pollQueueStatus()
             }
         }
     }
@@ -740,6 +869,7 @@ object ConnectionManager {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 DebugLogger.i(TAG, "WebSocket connected")
                 reconnectAttempts = 0
+                lastWsActivityAtMs = SystemClock.elapsedRealtime()
                 _webSocketState.value = WebSocketState.Connected
 
                 // Clear any pending connection dialog and reset flags
@@ -756,10 +886,12 @@ object ConnectionManager {
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                lastWsActivityAtMs = SystemClock.elapsedRealtime()
                 parseAndEmitMessage(text)
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                lastWsActivityAtMs = SystemClock.elapsedRealtime()
                 parseAndEmitBinaryMessage(bytes)
             }
 
@@ -1050,6 +1182,8 @@ object ConnectionManager {
     private fun isAppStarted() =
         ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
+    fun isAppInForeground(): Boolean = isAppStarted()
+
     /**
      * Schedule WebSocket reconnection with exponential backoff
      */
@@ -1115,7 +1249,7 @@ object ConnectionManager {
 
         client.closeWebSocket()
 
-        client.testConnection { success, errorMessage, _, failureType ->
+        client.testConnection(preferKnownProtocol = true) { success, errorMessage, _, failureType ->
             // Ignore stale callback if session has changed
             if (!isSessionValid(sessionId)) {
                 DebugLogger.d(TAG, "reconnectWebSocket: ignoring stale callback (session $sessionId)")

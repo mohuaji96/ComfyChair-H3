@@ -1264,8 +1264,8 @@ class StoryComposerTest {
         assertTrue("帅哥称谓自然：$textGuy", textGuy.contains("他是一名清爽帅哥"))
         assertFalse("绝不能出清爽帅哥子：$textGuy", textGuy.contains("清爽帅哥子"))
 
-        // 4. 验证 story_catalog 内部版本号已同步
-        assertTrue("版本号不为空：${library().version}", library().version.startsWith("0.9.8.8382."))
+        // 4. 验证 story_catalog 内部版本号已同步（版本号线已改为 0.10.x）
+        assertEquals("版本号同步：${library().version}", "0.10.0", library().version)
     }
 
     @Test
@@ -1325,7 +1325,7 @@ class StoryComposerTest {
         assertFalse("「她」后面不该加「的」：$textMid", textMid.contains("她的身上的衣物"))
 
         // 3. 验证版本号同步
-        assertEquals("0.9.8.8382.682", library().version)
+        assertEquals("0.10.0", library().version)
     }
 
     @Test
@@ -1338,7 +1338,7 @@ class StoryComposerTest {
         assertEquals("服务端有任务时队列数字必须正确统计", 2, resolvedQueueSize)
 
         // 验证版本号同步
-        assertEquals("0.9.8.8382.682", library().version)
+        assertEquals("0.10.0", library().version)
     }
 
     /** 整段重抽要换人数，单格重抽不能把人数一起换掉。 */

@@ -5,6 +5,7 @@ import sh.hnet.comfychair.burst.model.*
 import sh.hnet.comfychair.storage.AtomicSwap
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 连拍多项目草稿持久化存储引擎。
@@ -25,7 +26,16 @@ class BurstProjectStore(private val rootDir: File) {
     private val projectsDir = File(rootDir, "projects").apply { if (!exists()) mkdirs() }
     private val indexFile = File(rootDir, "projects_index.json")
 
-    private val lock = Any()
+    /**
+     * 按目录共享的进程级锁：这个类在项目中心、编辑页、任务中心、恢复流程里各自 new 一份，
+     * 各持自己的锁等于没锁——对象锁只在单实例里生效，多实例各拿一把，锁形同虚设。
+     * 与 BurstTaskStore 同一种写法：锁跟着目录走，同一目录下的所有实例共用一把。
+     */
+    private val lock: Any = projectLocks.computeIfAbsent(rootDir.absolutePath) { Any() }
+
+    private companion object {
+        private val projectLocks = ConcurrentHashMap<String, Any>()
+    }
     private var cachedSummaries: MutableList<BurstProjectSummary>? = null
     private var unreadable: List<String> = emptyList()
 
@@ -226,7 +236,26 @@ class BurstProjectStore(private val rootDir: File) {
             val canonical = f.canonicalFile
             if (canonical.parentFile?.name != "burst_assets") return@runCatching
             if (isFileUsedByOtherProject(path, exceptProjectId)) return@runCatching
+            if (isFileUsedByActiveTask(path)) return@runCatching
             canonical.delete()
+        }
+    }
+
+    /**
+     * 这个文件是否还被某条还在排队或生成中的连拍任务快照引用。
+     *
+     * 删草稿时不能只看别的草稿：已经交上去、还没跑完的任务自带一份项目快照
+     * （素材库里存的是同一个本地路径），中途失败重交或等待重试都要靠它把图重新传一遍。
+     * 只查「进行中」的快照；结束了的任务不会再读这些文件。
+     */
+    private fun isFileUsedByActiveTask(path: String): Boolean {
+        val tasksDir = File(rootDir.parentFile ?: rootDir, "burst_tasks")
+        if (!tasksDir.isDirectory) return false
+        val snapshots = runCatching { BurstTaskStore(tasksDir).listSnapshots() }.getOrDefault(emptyList())
+        return snapshots.any { snapshot ->
+            snapshot.status in BurstTaskSnapshot.LIVE_STATUSES && snapshot.snapshot?.let { project ->
+                project.assets.any { it.localUri == path } || project.audios.any { it.localUri == path }
+            } == true
         }
     }
 

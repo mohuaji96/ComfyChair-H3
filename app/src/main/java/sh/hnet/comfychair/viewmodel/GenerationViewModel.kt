@@ -781,8 +781,11 @@ class GenerationViewModel : ViewModel() {
                 // Register job with JobRegistry for queue tracking
                 submittedOwnerId.let { ownerId ->
                     JobRegistry.registerJob(promptId, ownerId, submittedContentType)
-                    // Save JobRegistry state for persistence
-                    applicationContext?.let { ctx -> JobRegistry.saveState(ctx) }
+                    // Save JobRegistry state for persistence and start unified background watch while in foreground
+                    applicationContext?.let { ctx ->
+                        JobRegistry.saveState(ctx)
+                        sh.hnet.comfychair.burst.BurstWatchService.sync(ctx)
+                    }
                 }
                 // The prompt_id is here: no fallback claim is needed (or allowed) from here on
                 pendingSubmission.clear(submittedOwnerId)

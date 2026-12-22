@@ -316,7 +316,7 @@ object AppSettings {
 
     fun isRelayNotifyEnabled(context: Context): Boolean {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_RELAY_NOTIFY, false)
+            .getBoolean(KEY_RELAY_NOTIFY, true)
     }
 
     /**

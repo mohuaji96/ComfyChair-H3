@@ -126,8 +126,8 @@ object H3RelayClient {
 
     /** Numeric comparison, so 1.10.0 is newer than 1.2.0 instead of alphabetically smaller. */
     fun atLeast(version: String, minimum: String): Boolean {
-        val have = version.split('.').mapNotNull { it.trim().toIntOrNull() }
-        val need = minimum.split('.').mapNotNull { it.trim().toIntOrNull() }
+        val have = numbers(version)
+        val need = numbers(minimum)
         if (have.isEmpty() || need.isEmpty()) return false
         for (index in 0 until maxOf(have.size, need.size)) {
             val a = have.getOrElse(index) { 0 }
@@ -136,6 +136,19 @@ object H3RelayClient {
         }
         return true
     }
+
+    /**
+     * The numeric parts of a version string. A suffix (`1.3.15-dev`, `1.3.15+build7`) and a
+     * leading `v` are dropped before splitting; splitting first turned `15-dev` into nothing,
+     * so `1.3.15-dev` read as `1.3` and lost to `1.3.8`.
+     */
+    private fun numbers(version: String): List<Int> =
+        version.trim()
+            .removePrefix("v")
+            .substringBefore('-')
+            .substringBefore('+')
+            .split('.')
+            .mapNotNull { part -> part.trim().takeWhile { it.isDigit() }.toIntOrNull() }
 
     /** Where the current prompt is on the server: on the card, or in line for it. */
     const val SPOT_ON_CARD = "on_card"

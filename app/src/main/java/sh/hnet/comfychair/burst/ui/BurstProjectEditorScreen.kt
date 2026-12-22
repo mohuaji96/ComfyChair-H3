@@ -2291,13 +2291,41 @@ private fun LoraRow(
                     )
                 }
             }
+            var weightText by remember(lora.id) {
+                mutableStateOf(sh.hnet.comfychair.util.LoraWeightInput.format(lora.weight.toDouble()))
+            }
+            var weightFocused by remember(lora.id) { mutableStateOf(false) }
+            LaunchedEffect(lora.weight, weightFocused) {
+                if (!weightFocused) {
+                    weightText = sh.hnet.comfychair.util.LoraWeightInput.format(lora.weight.toDouble())
+                }
+            }
             H3TextBox(
-                value = lora.weight.toString(),
-                onValueChange = { text ->
-                    text.toFloatOrNull()?.let { onChange(lora.copy(weight = it.coerceIn(0f, 2f))) }
+                value = weightText,
+                onValueChange = { raw ->
+                    val filtered = sh.hnet.comfychair.util.LoraWeightInput.filter(raw)
+                    weightText = filtered
+                    sh.hnet.comfychair.util.LoraWeightInput.parse(filtered, 0.0, 2.0)?.let { v ->
+                        onChange(lora.copy(weight = v.toFloat()))
+                    }
                 },
                 keyboardType = KeyboardType.Decimal,
-                modifier = Modifier.width(72.dp)
+                modifier = Modifier
+                    .width(72.dp)
+                    .onFocusChanged { focusState ->
+                        if (focusState.isFocused) {
+                            weightFocused = true
+                        } else if (weightFocused) {
+                            weightFocused = false
+                            val parsed = sh.hnet.comfychair.util.LoraWeightInput.parse(weightText, 0.0, 2.0)
+                            if (parsed != null) {
+                                onChange(lora.copy(weight = parsed.toFloat()))
+                                weightText = sh.hnet.comfychair.util.LoraWeightInput.format(parsed)
+                            } else {
+                                weightText = sh.hnet.comfychair.util.LoraWeightInput.format(lora.weight.toDouble())
+                            }
+                        }
+                    }
             )
             IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
                 Icon(

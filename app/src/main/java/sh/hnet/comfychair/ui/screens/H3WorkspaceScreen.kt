@@ -149,7 +149,7 @@ fun H3WorkspaceScreen(
                     val snap = sh.hnet.comfychair.workflow.JobRecovery.parse(json.toString(), job.promptId)
                     if (snap.state == sh.hnet.comfychair.workflow.JobRecovery.State.COMPLETED ||
                         snap.state == sh.hnet.comfychair.workflow.JobRecovery.State.FAILED
-                    ) pendingStore.updateState(job.promptId, snap.state.name)
+                    ) runCatching { pendingStore.remove(job.promptId) }
                 }
             }
         }

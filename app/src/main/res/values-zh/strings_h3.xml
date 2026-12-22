@@ -849,16 +849,22 @@
     <string name="h3_burst_select_segments">选择要应用的分段</string>
     <string name="h3_burst_select_all">全选</string>
     <string name="h3_burst_tail_extracted">已截取尾帧作为衔接参考图</string>
-    <!-- 连拍看护：常驻通知与后台跟随 -->
-    <string name="h3_burst_watch_channel">连拍进行中</string>
-    <string name="h3_burst_watch_channel_desc">连拍任务在服务器上跑时显示进度，跑完自动消失</string>
-    <string name="h3_burst_watch_title">连拍进行中</string>
-    <string name="h3_burst_watch_starting">正在读取连拍进度</string>
-    <string name="h3_burst_watch_idle">等待连拍进度</string>
+    <!-- 后台生成看护：常驻进度通知与完成提醒 -->
+    <string name="h3_burst_watch_channel">生成进行中</string>
+    <string name="h3_burst_watch_channel_desc">图像、视频、H3 或连拍任务在服务器上跑时显示进度，全部跑完自动消失</string>
+    <string name="h3_burst_watch_title">生成进行中</string>
+    <string name="h3_burst_watch_starting">正在读取生成进度</string>
+    <string name="h3_burst_watch_idle">等待生成进度</string>
     <string name="h3_burst_watch_progress">%1$s %2$d/%3$d 段</string>
-    <string name="h3_burst_watch_more">另有 %1$d 条</string>
-    <string name="settings_burst_notify_title">连拍通知与后台跟随</string>
-    <string name="settings_burst_notify_sub">有连拍在跑时挂一条常驻通知，并在后台继续读取进度；关闭后只在回到前台时刷新</string>
+    <string name="h3_burst_watch_more">另有 %1$d 项</string>
+    <string name="gen_watch_running_single">1 项生成任务正在运行</string>
+    <string name="gen_watch_running_multi">%1$d 项生成任务正在运行</string>
+    <string name="gen_watch_done_channel">生成完成提醒</string>
+    <string name="gen_watch_done_channel_desc">任务在后台生成完成时发送提醒</string>
+    <string name="gen_watch_done_title">生成已完成</string>
+    <string name="gen_watch_done_text">你的生成任务已完成，点击返回查看</string>
+    <string name="settings_burst_notify_title">后台生成通知与保活</string>
+    <string name="settings_burst_notify_sub">有图像、视频、H3 或连拍任务在跑时挂一条常驻进度通知维持连接，后台跑完后发出提醒；关闭后只在回到前台时刷新</string>
 
     <!-- 任务管理：与插件对齐的动作 -->
     <string name="h3_burst_status_stopping">正在停止</string>
