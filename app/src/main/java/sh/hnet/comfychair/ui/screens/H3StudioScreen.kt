@@ -704,6 +704,9 @@ fun H3StudioContent(
                 if (ok) {
                     lastPromptId = null
                     resultLoading = false
+                    // 已叫停的任务不会再出现在历史里（排队中被停的尤其如此），不删掉这条记录它就会被
+                    // 后台通知当成还在跑的任务一直计数、还让看护一直醒着。
+                    runCatching { pendingStore.remove(targetPromptId) }
                 }
             }
         }
@@ -1130,7 +1133,11 @@ fun H3StudioContent(
         live.deleteQueueItems(pending) { ok ->
             main.post {
                 message = if (ok) context.getString(R.string.h3_msg_own_queue_cleared, pending.size) else context.getString(R.string.h3_msg_queue_clear_failed)
-                if (ok) pending.forEach { sh.hnet.comfychair.queue.JobRegistry.removeJob(it) }
+                if (ok) pending.forEach {
+                    sh.hnet.comfychair.queue.JobRegistry.removeJob(it)
+                    // 排队里被清掉的任务不会有历史记录，待查记录也要一起删，否则会被当成还在跑。
+                    runCatching { pendingStore.remove(it) }
+                }
             }
         }
     }

@@ -142,8 +142,12 @@ fun H3WorkspaceScreen(
         }
         val endpoint = live.getBaseUrl().orEmpty()
         pendingStore.pending().forEach { job ->
-            // 任务只在它提交时那台服务器上找：换了服务器就不拿旧编号去新服务器查。
-            if (job.serverId.isNotEmpty() && job.serverId != endpoint) return@forEach
+            // 任务只在它提交时那台服务器上找：换了服务器就不拿旧编号去新服务器查，
+            // 这条记录也不会再有任何结果，直接删掉，免得被后台通知当成还在跑的任务。
+            if (job.serverId.isNotEmpty() && job.serverId != endpoint) {
+                runCatching { pendingStore.remove(job.promptId) }
+                return@forEach
+            }
             live.fetchHistory(job.promptId) { json ->
                 if (json != null) {
                     val snap = sh.hnet.comfychair.workflow.JobRecovery.parse(json.toString(), job.promptId)

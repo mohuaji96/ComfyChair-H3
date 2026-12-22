@@ -218,6 +218,11 @@ object ConnectionManager {
     // Reconnection coordination - prevents race conditions between multiple reconnection paths
     private var reconnectionSessionId = 0L
     private var pendingReconnectJob: Job? = null
+    // The delayed retry scheduled by scheduleReconnect(). Kept apart from pendingReconnectJob so a successful open can
+    // cancel just that retry without cancelling the reconnect loop that opened the socket.
+    private var scheduledReconnectJob: Job? = null
+    // Stamps of the sockets: only the socket opened last may still change state (see ConnectionPolicy.SocketAttempts)
+    private val socketAttempts = ConnectionPolicy.SocketAttempts()
     // Elapsed realtime of last confirmed WebSocket open or inbound message, for stale-socket probing on resume
     @Volatile
     private var lastWsActivityAtMs: Long = 0L
@@ -479,6 +484,8 @@ object ConnectionManager {
     private fun startNewReconnectionSession(): Long {
         pendingReconnectJob?.cancel()
         pendingReconnectJob = null
+        scheduledReconnectJob?.cancel()
+        scheduledReconnectJob = null
         isReconnectPostponed = false
         return ++reconnectionSessionId
     }
@@ -610,6 +617,8 @@ object ConnectionManager {
         DebugLogger.i(TAG, "User initiated single retry attempt (session $sessionId)")
         _webSocketState.value = WebSocketState.Disconnected
 
+        // Retire the socket being replaced so its close doesn't read as a new drop
+        socketAttempts.next()
         client.closeWebSocket()
         DebugLogger.d(TAG, "retrySingleAttempt: closed WebSocket, calling testConnection")
         client.testConnection(preferKnownProtocol = true) { success, errorMessage, _, failureType ->
@@ -725,6 +734,8 @@ object ConnectionManager {
             if (!isSessionValid(sessionId)) return
 
             _webSocketState.value = WebSocketState.Disconnected
+            // Retire the socket before replacing it: its close callback must not look like a fresh drop
+            socketAttempts.next()
             client.closeWebSocket()
             val (success, errorMessage, failureType) = testConnectionAsync(client, preferKnownProtocol = true)
             if (!isSessionValid(sessionId)) return
@@ -864,11 +875,22 @@ object ConnectionManager {
 
         DebugLogger.i(TAG, "Opening WebSocket connection")
         _webSocketState.value = WebSocketState.Connecting
+        // Only the socket opened last may report: a replaced or deliberately closed one keeps an older token, and its
+        // late failure used to be taken for a fresh drop (the dialog then flashed every 2 s as each retry closed the
+        // socket that had just connected).
+        val attempt = socketAttempts.next()
 
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (!socketAttempts.accepts(attempt)) {
+                    DebugLogger.d(TAG, "Ignoring onOpen from a replaced socket")
+                    return
+                }
                 DebugLogger.i(TAG, "WebSocket connected")
                 reconnectAttempts = 0
+                // The link is live: a retry that was already scheduled would close it again in a moment
+                scheduledReconnectJob?.cancel()
+                scheduledReconnectJob = null
                 lastWsActivityAtMs = SystemClock.elapsedRealtime()
                 _webSocketState.value = WebSocketState.Connected
 
@@ -896,6 +918,10 @@ object ConnectionManager {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (!socketAttempts.accepts(attempt)) {
+                    DebugLogger.d(TAG, "Ignoring failure from a replaced socket: ${t::class.simpleName}")
+                    return
+                }
                 DebugLogger.e(TAG, "WebSocket connection failed: ${t::class.simpleName}")
                 // Leave Connecting right away: scheduleReconnect may skip (manual connect/reconnect in progress), and a
                 // socket that is gone while still marked Connecting locks every later reopen out.
@@ -905,6 +931,10 @@ object ConnectionManager {
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (!socketAttempts.accepts(attempt)) {
+                    DebugLogger.d(TAG, "Ignoring close from a replaced socket (code: $code)")
+                    return
+                }
                 DebugLogger.i(TAG, "WebSocket closed (code: $code)")
                 // No longer connected, never left as Connecting; a non-clean close schedules a retry below.
                 _webSocketState.value = ConnectionPolicy.stateOnWebSocketClosed(code)
@@ -936,6 +966,10 @@ object ConnectionManager {
      * Internal close without logging (used during disconnect)
      */
     private fun closeWebSocketInternal() {
+        // Closing on purpose retires the socket: whatever it still reports back must not count as a drop
+        socketAttempts.next()
+        scheduledReconnectJob?.cancel()
+        scheduledReconnectJob = null
         stopKeepalive()
         _client?.closeWebSocket()
         _webSocketState.value = WebSocketState.Disconnected
@@ -1229,7 +1263,9 @@ object ConnectionManager {
         val delayMs = (reconnectAttempts * 2000L).coerceAtMost(16_000L)
         val sessionId = reconnectionSessionId  // Capture current session
 
-        pendingReconnectJob = scope.launch {
+        // Only one retry may be waiting at a time: two overlapping ones each closed the other's fresh socket
+        scheduledReconnectJob?.cancel()
+        scheduledReconnectJob = scope.launch {
             delay(delayMs)
             // Only proceed if session still valid (wasn't cancelled by manual retry)
             if (isSessionValid(sessionId)) {
@@ -1247,6 +1283,8 @@ object ConnectionManager {
     private fun reconnectWebSocket(sessionId: Long) {
         val client = _client ?: return
 
+        // Replaced on purpose: retire the old socket first so its late failure can't schedule another retry
+        socketAttempts.next()
         client.closeWebSocket()
 
         client.testConnection(preferKnownProtocol = true) { success, errorMessage, _, failureType ->

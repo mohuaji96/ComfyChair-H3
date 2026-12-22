@@ -1,0 +1,6 @@
+v0.10.1-h3
+Fixes:
+- Fixed the background progress notification counting stale H3 video submissions as running tasks, which showed 3 running for a single job
+- H3 records from another server, or no longer in the server queue or history, are no longer counted as running and are cleared when checked
+- Stopping the H3 job or clearing your own queue now removes the matching record right away
+- Fixed the "Connection lost" dialog flashing over and over after the link recovers: the disconnect reported by a deliberately closed socket was treated as a new drop, and an already scheduled retry was not cancelled once connected

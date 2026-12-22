@@ -74,6 +74,28 @@ object ConnectionPolicy {
     fun canReconnect(attempts: Int): Boolean = attempts < MAX_RECONNECT_ATTEMPTS
 
     /**
+     * Bookkeeping for "which socket may still report back".
+     *
+     * Every open, and every deliberate close or replacement, takes the next stamp; callbacks carry the stamp of the
+     * socket that produced them. A socket we closed on purpose still calls back with "failed", and taking that for a
+     * fresh drop is what made the connection lost dialog flash every two seconds: the retry it scheduled then closed
+     * the socket that had just connected, which reported failed again, and so on.
+     */
+    class SocketAttempts {
+        @Volatile
+        private var current = 0L
+
+        /** Retires the sockets opened so far and returns the stamp for the one being opened now. */
+        fun next(): Long {
+            current += 1
+            return current
+        }
+
+        /** True only for the socket that is still the live one. */
+        fun accepts(stamp: Long): Boolean = stamp == current
+    }
+
+    /**
      * Whether a WebSocket `status` message should trigger an HTTP /queue poll because more of our jobs are tracked
      * than the server queue holds.
      *

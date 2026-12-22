@@ -33,8 +33,11 @@ import sh.hnet.comfychair.burst.ui.BurstTaskCoordinator
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.connection.ConnectionPolicy
 import sh.hnet.comfychair.queue.JobRegistry
+import sh.hnet.comfychair.queue.QueueSnapshot
 import sh.hnet.comfychair.storage.AppSettings
+import sh.hnet.comfychair.workflow.H3PendingPolicy
 import sh.hnet.comfychair.workflow.PendingJobStore
+import sh.hnet.comfychair.workflow.PendingVerdict
 
 /**
  * Unified foreground watch service for all active generation work (image, video, H3, and burst chains).
@@ -124,8 +127,6 @@ class BurstWatchService : Service() {
     private suspend fun watch() {
         val store = BurstTaskStore(this)
         val pendingStore = PendingJobStore(this)
-        // H3 jobs observed in /history by this watch loop without mutating PendingJobStore (H3WorkspaceScreen owns cleanup)
-        val observedFinishedH3 = mutableSetOf<String>()
         var consecutiveFailures = 0
         var sawActiveWork = false
 
@@ -137,10 +138,10 @@ class BurstWatchService : Service() {
 
             val client = ConnectionManager.clientOrNull
             val liveBurstBefore = store.listSnapshots().filter { it.status in LIVE }
-            val liveH3 = pendingStore.pending().filter { it.promptId !in observedFinishedH3 }
+            val pendingBefore = pendingStore.pending()
             val liveQueueCount = JobRegistry.queueState.value.ownActiveJobCount
 
-            if (liveBurstBefore.isEmpty() && liveH3.isEmpty() && liveQueueCount == 0) {
+            if (liveBurstBefore.isEmpty() && pendingBefore.isEmpty() && liveQueueCount == 0) {
                 if (sawActiveWork && !ConnectionManager.isAppInForeground()) {
                     runCatching { postCompletionNotification() }
                 }
@@ -166,13 +167,11 @@ class BurstWatchService : Service() {
                 if (liveQueueCount > 0) {
                     ConnectionManager.pollQueueStatus()
                 }
-                for (h3Job in liveH3) {
-                    if (isPromptInHistory(client, h3Job.promptId)) {
-                        observedFinishedH3.add(h3Job.promptId)
-                        // Drop it from the pending ledger here too: otherwise it stays "queued"
-                        // forever and wakes the watch again on the next return to foreground.
-                        runCatching { pendingStore.remove(h3Job.promptId) }
-                    }
+                if (pendingBefore.isNotEmpty()) {
+                    // Finished records, records of another server, and records that are neither
+                    // on this server's queue nor in its history are dropped here; only the rest
+                    // may be shown as running tasks (one job used to be reported as three).
+                    reconcileH3(client, pendingStore, pendingBefore)
                 }
                 if (liveBurstBefore.isNotEmpty() && burstFailures >= liveBurstBefore.size) {
                     tickFailed = true
@@ -184,7 +183,7 @@ class BurstWatchService : Service() {
             consecutiveFailures = if (tickFailed) consecutiveFailures + 1 else 0
 
             val liveBurstAfter = store.listSnapshots().filter { it.status in LIVE }
-            val remainingH3 = pendingStore.pending().count { it.promptId !in observedFinishedH3 }
+            val remainingH3 = pendingStore.pending().size
             val remainingQueue = JobRegistry.queueState.value.ownActiveJobCount
             if (liveBurstAfter.isEmpty() && remainingH3 == 0 && remainingQueue == 0) {
                 if (!ConnectionManager.isAppInForeground()) {
@@ -194,7 +193,7 @@ class BurstWatchService : Service() {
                 return
             }
 
-            val text = describe(liveBurstAfter, remainingH3 + remainingQueue)
+            val text = describe(liveBurstAfter, H3PendingPolicy.runningCount(remainingQueue, remainingH3))
             if (text != shownText) {
                 shownText = text
                 runCatching { notifyProgress(text) }
@@ -204,6 +203,44 @@ class BurstWatchService : Service() {
             withTimeoutOrNull(waitMs) { wakeSignals.first() }
         }
     }
+
+    /**
+     * Checks every recorded H3 job against the server it names: finished ones and ones that are
+     * no longer on the queue are deleted, the rest stay counted as running.
+     */
+    private suspend fun reconcileH3(
+        client: ComfyUIClient,
+        pendingStore: PendingJobStore,
+        jobs: List<PendingJobStore.PendingJob>
+    ) {
+        val endpoint = client.getBaseUrl().orEmpty()
+        val queuedIds = fetchQueueIds(client)
+        val now = System.currentTimeMillis()
+        for (job in jobs) {
+            val onThisServer = job.serverId.isEmpty() || job.serverId == endpoint
+            val inHistory = onThisServer && isPromptInHistory(client, job.promptId)
+            val verdict = H3PendingPolicy.verdict(job, endpoint, queuedIds, inHistory, now)
+            if (verdict != PendingVerdict.LIVE) {
+                runCatching { pendingStore.remove(job.promptId) }
+            }
+        }
+    }
+
+    /** Prompt ids on the server's queue (running + pending), or null when the queue could not be read. */
+    private suspend fun fetchQueueIds(client: ComfyUIClient): Set<String>? =
+        withTimeoutOrNull(6_000L) {
+            suspendCancellableCoroutine { cont ->
+                client.fetchQueue { queueJson ->
+                    if (cont.isActive) {
+                        val ids: Set<String>? = if (queueJson != null) {
+                            val snapshot = QueueSnapshot.parse(queueJson)
+                            (snapshot.running + snapshot.pending).toSet()
+                        } else null
+                        cont.resume(ids)
+                    }
+                }
+            }
+        }
 
     private suspend fun isPromptInHistory(client: ComfyUIClient, promptId: String): Boolean =
         withTimeoutOrNull(6_000L) {

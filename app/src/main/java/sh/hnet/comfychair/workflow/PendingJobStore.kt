@@ -43,9 +43,16 @@ class PendingJobStore(context: Context) {
         write(all.values)
     }
 
-    /** Jobs that still need a `/history` check, oldest first. */
+    /**
+     * Jobs that still need a `/history` check, oldest first.
+     *
+     * Expired rows (older than [MAX_AGE_MS]) and rows of finished/failed states are left out on
+     * read as well: pruning only on save() meant a ledger with two stale rows kept counting and
+     * waking the background watch until the next H3 submission happened.
+     */
     fun pending(): List<PendingJob> =
-        load().values.filter { it.state == "QUEUED" || it.state == "RUNNING" }
+        prune(load().values, System.currentTimeMillis())
+            .filter { it.state in LIVE_STATES }
             .sortedBy { it.submittedAt }
 
     fun load(): Map<String, PendingJob> {

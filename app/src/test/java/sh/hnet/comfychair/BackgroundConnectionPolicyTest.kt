@@ -30,6 +30,23 @@ class BackgroundConnectionPolicyTest {
     }
 
     @Test
+    fun replacedOrClosedSocketsStopCounting() {
+        val attempts = ConnectionPolicy.SocketAttempts()
+        val first = attempts.next()
+        assertTrue(attempts.accepts(first))
+
+        // A new socket retires the one before it: its late "failed" must not read as a fresh drop
+        val second = attempts.next()
+        assertFalse(attempts.accepts(first))
+        assertTrue(attempts.accepts(second))
+
+        // Closing on purpose retires the live socket as well (disconnect, close before reopening)
+        val third = attempts.next()
+        assertFalse(attempts.accepts(second))
+        assertTrue(attempts.accepts(third))
+    }
+
+    @Test
     fun watchBackoffEscalatesWithoutStopping() {
         assertEquals(ConnectionPolicy.WATCH_TICK_NORMAL_MS, ConnectionPolicy.watchBackoffMs(0))
         assertEquals(ConnectionPolicy.WATCH_TICK_NORMAL_MS, ConnectionPolicy.watchBackoffMs(3))
