@@ -1,0 +1,4 @@
+v0.10.2-h3
+Fixes:
+- After a burst task was stopped on the computer, the task card on the phone stayed at the progress shown before the stop and tapping Pause or Stop showed "The server refused that request" with no reason
+- A burst task that ended because a segment failed could no longer be read back on the phone, neither its state nor its details

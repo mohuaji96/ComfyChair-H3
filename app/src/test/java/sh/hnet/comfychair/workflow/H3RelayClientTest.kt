@@ -159,6 +159,40 @@ class H3RelayClientTest {
     }
 
     @Test
+    fun `a stopped chain still reads as a chain, with its stop note kept as the reason`() {
+        // 在电脑端一按停止，插件就在 error 栏里写一句停止说明。这一栏有文字不是拒绝：
+        // 以前把整份摘要误当拒绝，手机上卡片停在停止前那一刻，按暂停、停止都弹
+        // 「操作被服务器拒绝：」后面空着。
+        val stopped = runningChain
+            .replace("\"state\": \"running\"", "\"state\": \"stopped\"")
+            .replace("\"error\": null", "\"error\": \"stopped by the phone\"")
+        val summary = ok(H3RelayClient.parseSummary(stopped))
+        assertEquals("stopped", summary.state)
+        assertEquals("stopped by the phone", summary.error)
+        assertTrue(summary.ended)
+    }
+
+    @Test
+    fun `a failed chain keeps its failure text and is not a refusal either`() {
+        // 某段报错停下时 error 栏写的是 "segment 3: …"。带链编号的就是读数，那句话是原因。
+        val failed = runningChain
+            .replace("\"state\": \"running\"", "\"state\": \"failed\"")
+            .replace("\"error\": null", "\"error\": \"segment 3: the video was never written\"")
+        val summary = ok(H3RelayClient.parseSummary(failed))
+        assertEquals("failed", summary.state)
+        assertEquals("segment 3: the video was never written", summary.error)
+    }
+
+    @Test
+    fun `a real refusal without a chain id still refuses, even after the stop bug is fixed`() {
+        // 拒绝答复从来没有链编号：控制、重跑被拒时依旧按拒绝上报。
+        val text = "{\"error\": \"still_running\", \"message\": \"this chain is queued or running\"}"
+        val refused = (H3RelayClient.parseSummary(text) as H3RelayClient.Answer.Rejected).refused
+        assertEquals(H3RelayClient.Failure.NOT_IDLE, refused.failure)
+        assertEquals("this chain is queued or running", refused.message)
+    }
+
+    @Test
     fun `a pruned chain is gone rather than refused`() {
         // The plugin forgot the chain after a restart: no reason to show an error card.
         assertTrue(H3RelayClient.parseSummary("{\"error\": \"unknown_chain\"}") is H3RelayClient.Answer.Gone)

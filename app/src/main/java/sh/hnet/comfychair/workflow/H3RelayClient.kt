@@ -825,7 +825,7 @@ object H3RelayClient {
     fun parseSummary(text: String): Answer<Summary> = try {
         val root = JSONObject(text)
         val code = root.errorCode()
-        if (code.isNotBlank()) {
+        if (code.isNotBlank() && !root.isChainReading()) {
             if (code == Failure.UNKNOWN_CHAIN.wire) Answer.Gone
             else Answer.Rejected(Refused(Failure.of(code), root.optString("message").ifBlank { null },
                 if (root.has("slots")) root.optInt("slots", 0) else null))
@@ -972,11 +972,22 @@ object H3RelayClient {
         return if (raw == "null") "" else raw
     }
 
+    /**
+     * 这一份答复是一条链的读数，而不是一次拒绝。
+     *
+     * 链的摘要和明细都带一个 `error` 栏：正常是空值，停止或某段失败后写进去的是给人看的原因文字
+     * （"stopped by the phone" 之类）。真正的拒绝只有代号，从来没有链编号。以前只看 `error` 有没有
+     * 内容，于是在电脑端按过停止，手机上这条链的每次读数都被当成拒绝：卡片停在停止前那一刻，
+     * 暂停、停止换来的都是「操作被服务器拒绝：」加一片空白。带链编号的就是读数，那句话只当
+     * 失败原因用。
+     */
+    private fun JSONObject.isChainReading(): Boolean = has("chainId")
+
     /** A GET that came back 200 with an `error` body is still a refusal. */
     private fun parseError(text: String): Answer.Rejected? = try {
         val root = JSONObject(text)
         val code = root.errorCode()
-        if (code.isBlank()) null else Answer.Rejected(Refused(
+        if (code.isBlank() || root.isChainReading()) null else Answer.Rejected(Refused(
             Failure.of(code), root.optString("message").ifBlank { null },
             if (root.has("slots")) root.optInt("slots", 0) else null
         ))
