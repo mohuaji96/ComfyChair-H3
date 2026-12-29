@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.burst.model.BurstNumbering
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.ui.components.H3SamplingPreviewState
 import sh.hnet.comfychair.ui.components.H3SamplingPreviewThumb
@@ -606,28 +607,31 @@ private fun TaskCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val startNumber = task.segmentStartNumber.coerceAtLeast(1)
+                val curLabel = BurstNumbering.format(startNumber + task.currentSegment.coerceAtLeast(1) - 1)
+                val totalLabel = BurstNumbering.format(startNumber + task.segments.size.coerceAtLeast(1) - 1)
                 val segmentDetail = when {
                     task.status == "queued" ->
                         stringResource(R.string.h3_burst_task_queued_desc)
                     task.status == "running" && task.currentSegment > 0 -> {
                         val steps = liveStepProgress
                         if (steps != null && steps.second > 0) {
-                            stringResource(R.string.h3_burst_task_running_step, task.currentSegment, task.segments.size, steps.first, steps.second)
+                            stringResource(R.string.h3_burst_task_running_step_g, curLabel, totalLabel, steps.first, steps.second)
                         } else {
-                            stringResource(R.string.h3_burst_task_running_segment, task.currentSegment, task.segments.size)
+                            stringResource(R.string.h3_burst_task_running_segment_g, curLabel, totalLabel)
                         }
                     }
                     // 暂停请求已经送到、本段还在跑：这是「点了暂停但画面还在动」的那几秒，
                     // 说清楚点的是什么、什么时候生效，否则像没点上。
                     task.status == "pausing" && task.currentSegment > 0 ->
-                        stringResource(R.string.h3_burst_task_pausing_segment, task.currentSegment, task.segments.size)
+                        stringResource(R.string.h3_burst_task_pausing_segment_g, curLabel, totalLabel)
                     task.status == "paused" -> {
                         // 暂停落在段间，所以当前段号指着「下一段」；已完成的按它减一算。
                         val done = (task.currentSegment - 1).coerceIn(0, task.segments.size)
-                        stringResource(R.string.h3_burst_task_paused_done, done, task.segments.size)
+                        stringResource(R.string.h3_burst_task_paused_done_g, done, startNumber + task.segments.size - 1)
                     }
                     task.status == "completed" || task.status == "done" ->
-                        stringResource(R.string.h3_burst_task_all_done, task.segments.size)
+                        stringResource(R.string.h3_burst_task_all_done_g, totalLabel)
                     task.status == "failed" ->
                         task.errorMessage ?: stringResource(R.string.h3_burst_task_error_generic)
                     else -> stringResource(R.string.h3_burst_task_progress)

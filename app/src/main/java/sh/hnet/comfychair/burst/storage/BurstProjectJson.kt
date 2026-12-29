@@ -15,6 +15,20 @@ object BurstProjectJson {
             put("updatedAt", project.updatedAt)
             put("archived", project.archived)
             project.coverAssetId?.let { put("coverAssetId", it) }
+            if (project.seriesId.isNotBlank()) put("seriesId", project.seriesId)
+            if (project.chapterId.isNotBlank()) put("chapterId", project.chapterId)
+            if (project.chapterOrder != 0) put("chapterOrder", project.chapterOrder)
+            project.manualStartNumber?.let { put("manualStartNumber", it) }
+            put("ownWorkflow", project.ownWorkflow)
+            if (project.ownParamFields.isNotEmpty()) {
+                val arr = JSONArray()
+                project.ownParamFields.forEach { arr.put(it) }
+                put("ownParamFields", arr)
+            }
+            put("ownLoras", project.ownLoras)
+            put("ownExtras", project.ownExtras)
+            put("inheritAssets", project.inheritAssets)
+            put("inheritAudios", project.inheritAudios)
 
             val def = JSONObject().apply {
                 put("durationSeconds", project.defaultParams.durationSeconds)
@@ -347,7 +361,28 @@ object BurstProjectJson {
             slots = slots,
             segments = segments,
             coverAssetId = coverAssetId,
-            archived = archived
+            archived = archived,
+            seriesId = root.optString("seriesId"),
+            chapterId = root.optString("chapterId"),
+            chapterOrder = root.optInt("chapterOrder", 0),
+            manualStartNumber = if (root.has("manualStartNumber") && !root.isNull("manualStartNumber")) {
+                root.optInt("manualStartNumber").takeIf { it >= 1 }
+            } else null,
+            // 老项目没有这些标记：全部按「项目自己的」读，与升级前行为一致。
+            ownWorkflow = root.optBoolean("ownWorkflow", true),
+            ownParamFields = run {
+                val out = mutableSetOf<String>()
+                root.optJSONArray("ownParamFields")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).takeIf { it.isNotBlank() }?.let { out.add(it) }
+                    }
+                }
+                out
+            },
+            ownLoras = root.optBoolean("ownLoras", true),
+            ownExtras = root.optBoolean("ownExtras", true),
+            inheritAssets = root.optBoolean("inheritAssets", false),
+            inheritAudios = root.optBoolean("inheritAudios", false)
         )
     }
 
@@ -412,6 +447,11 @@ object BurstProjectJson {
             put("queuedSec", snapshot.queuedSec)
             put("runningSec", snapshot.runningSec)
             put("staleSegments", snapshot.staleSegments)
+            if (snapshot.segmentStartNumber != 1) put("segmentStartNumber", snapshot.segmentStartNumber)
+            if (snapshot.seriesId.isNotBlank()) put("seriesId", snapshot.seriesId)
+            if (snapshot.chapterId.isNotBlank()) put("chapterId", snapshot.chapterId)
+            if (snapshot.seriesName.isNotBlank()) put("seriesName", snapshot.seriesName)
+            if (snapshot.chapterName.isNotBlank()) put("chapterName", snapshot.chapterName)
             snapshot.errorCode?.let { put("errorCode", it) }
             // 重新提交要用的整份项目：素材、参数、每段提示词都在里面，分段表也随之回来。
             // 以前不存，于是「重新提交快照」永远只能说「这条记录里没有快照」。
@@ -452,6 +492,11 @@ object BurstProjectJson {
             queuedSec = obj.optInt("queuedSec", 0),
             runningSec = obj.optInt("runningSec", 0),
             staleSegments = obj.optInt("staleSegments", 0),
+            segmentStartNumber = obj.optInt("segmentStartNumber", 1).coerceAtLeast(1),
+            seriesId = obj.optString("seriesId"),
+            chapterId = obj.optString("chapterId"),
+            seriesName = obj.optString("seriesName"),
+            chapterName = obj.optString("chapterName"),
             errorCode = obj.optString("errorCode").takeIf { it.isNotBlank() },
             // 老记录没有这一项：空串表示「不确定是哪台服务器」，不做归属拦截。
             serverId = obj.optString("serverId"),

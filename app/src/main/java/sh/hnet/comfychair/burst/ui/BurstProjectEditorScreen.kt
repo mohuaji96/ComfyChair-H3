@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
@@ -97,6 +98,7 @@ import sh.hnet.comfychair.burst.model.BurstAsset
 import sh.hnet.comfychair.burst.model.BurstAudio
 import sh.hnet.comfychair.burst.model.BurstChainPlan
 import sh.hnet.comfychair.burst.model.BurstLoRA
+import sh.hnet.comfychair.burst.model.BurstNumbering
 import sh.hnet.comfychair.burst.model.BurstProject
 import sh.hnet.comfychair.burst.model.BurstProjectDefaults
 import sh.hnet.comfychair.burst.model.BurstSegment
@@ -219,7 +221,9 @@ fun BurstProjectEditorScreen(
     onBack: () -> Unit,
     /** 登记「请退出」：系统返回、关窗这些路进来时，由编辑器自己先存再退。 */
     onRegisterExitRequest: ((() -> Unit)?) -> Unit,
-    onSubmitProject: (BurstProject) -> Unit
+    onSubmitProject: (BurstProject) -> Unit,
+    /** 剧集 / 章节配置页：整页复用编辑器的配置区块，只保留配置相关的卡片。 */
+    groupConfig: BurstGroupConfigMode? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -230,6 +234,17 @@ fun BurstProjectEditorScreen(
     val latestEdit = remember { AtomicReference(EditorEdit(0, initialProject)) }
 
     var project by remember { mutableStateOf(initialProject) }
+    // 全章连续段号：按分段 id 取，增删段后自动重算；改提示词这类不动结构的编辑不会触发重读。
+    val segmentNumbers = remember(groupConfig, project.chapterId, project.segments.map { it.id }, project.manualStartNumber) {
+        if (groupConfig != null) emptyMap() else store.numbersFor(project)
+    }
+    // 有上一项目可接时，首段才出现衔接选项（默认独立生成）。
+    val canAttachPrevious = remember(groupConfig, project.id, project.chapterId, project.seriesId) {
+        groupConfig == null && project.chapterId.isNotBlank() && store.hasPredecessor(project)
+    }
+    val segmentFrozen = remember(groupConfig, project.id, project.segments.map { it.id }) {
+        groupConfig == null && store.hasFrozenSegments(project)
+    }
 val submitting by BurstSubmitGate.active.collectAsState()
     var saveStateText by remember { mutableStateOf(context.getString(R.string.h3_burst_saved)) }
     var openSegmentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -318,7 +333,8 @@ val submitting by BurstSubmitGate.active.collectAsState()
         saveMutex.withLock {
             // 取最新版本必须在锁里：锁外先读再排队，旧的一份可能后拿到锁、把新的一份盖掉。
             val edit = latestEdit.get()
-            val ok = runCatching { store.saveProject(edit.project) }.isSuccess
+            // 走 saveEditedProject：合成后的有效项目折回存储形态，覆盖标记与上级素材都留在该在的地方。
+            val ok = runCatching { store.saveEditedProject(edit.project) }.isSuccess
             // 确认的编号与刚写下的那一份严格对应，且都在同一次持锁里完成。
             if (ok) saveGate.onSaved(edit.revision)
             ok
@@ -326,6 +342,14 @@ val submitting by BurstSubmitGate.active.collectAsState()
     }
 
     fun markTouched(updated: BurstProject) {
+        if (groupConfig != null) {
+            // 配置页不存项目：改动直接交给剧集 / 章节那边落盘。
+            val next = updated.copy(updatedAt = System.currentTimeMillis())
+            project = next
+            groupConfig.onChange(next)
+            saveStateText = context.getString(R.string.h3_burst_saved)
+            return
+        }
         val next = updated.copy(updatedAt = System.currentTimeMillis())
         val revision = saveGate.onEdited()
         project = next
@@ -348,6 +372,10 @@ val submitting by BurstSubmitGate.active.collectAsState()
      * 存到一半再按一次直接不理，不会连退两层。
      */
     fun requestExit() {
+        if (groupConfig != null) {
+            onBack()
+            return
+        }
         when (saveGate.onExitRequest()) {
             EditorExitDecision.IGNORE -> Unit
             EditorExitDecision.LEAVE -> onBack()
@@ -401,7 +429,8 @@ val submitting by BurstSubmitGate.active.collectAsState()
     }
 
     fun tailPresent(index: Int, segment: BurstSegment): Boolean =
-        index > 0 && segment.continuationMode == ContinuationMode.AUTO_TAIL
+        (index > 0 || (index == 0 && canAttachPrevious)) &&
+            segment.continuationMode == ContinuationMode.AUTO_TAIL
 
     /**
      * 一组素材的全屏查看：按提交顺序翻页，从点中的那张开始。
@@ -934,7 +963,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
                 title = {
                     Column {
                         Text(
-                            text = stringResource(R.string.h3_burst_editor_title),
+                            text = groupConfig?.title ?: stringResource(R.string.h3_burst_editor_title),
                             fontSize = 17.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -968,7 +997,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
+            if (groupConfig == null) item {
                 Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1002,16 +1031,43 @@ val submitting by BurstSubmitGate.active.collectAsState()
                                 },
                                 leadingIcon = { Icon(Icons.Outlined.ContentCopy, contentDescription = null) }
                             )
+                            if (project.chapterId.isNotBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.h3_burst_follow_parent)) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        scope.launch {
+                                            val restored = withContext(Dispatchers.IO) {
+                                                store.restoreFollowParent(project.id)
+                                            }
+                                            if (restored != null) {
+                                                markTouched(restored)
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.h3_burst_follow_parent_done),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    },
+                                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) }
+                                )
+                            }
                         }
                     }
                 }
             }
 
+            groupConfig?.header?.let { header -> item { header() } }
+            if (groupConfig?.locked == true && groupConfig.lockedSummary != null) {
+                item { groupConfig.lockedSummary.invoke() }
+            }
+
             // Card 1: 公共素材
             item {
                 EditorCard(
-                    title = stringResource(R.string.h3_burst_public_title),
-                    subtitle = stringResource(R.string.h3_burst_public_sub)
+                    title = groupConfig?.assetsTitle ?: stringResource(R.string.h3_burst_public_title),
+                    subtitle = groupConfig?.assetsSubtitle ?: stringResource(R.string.h3_burst_public_sub)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1034,7 +1090,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
 
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = stringResource(R.string.h3_burst_public_help),
+                        text = groupConfig?.assetsHelp ?: stringResource(R.string.h3_burst_public_help),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         lineHeight = 17.sp
@@ -1103,7 +1159,14 @@ val submitting by BurstSubmitGate.active.collectAsState()
                                     },
                                     stringResource(R.string.h3_burst_unuse) to {
                                         publicSelected = -1
-                                        markTouched(store.detachPublicAsset(project, id))
+                                        if (store.isInheritedAsset(project, id)) {
+                                             Toast.makeText(context, context.getString(R.string.h3_burst_err_inherited_asset), Toast.LENGTH_SHORT).show()
+                                         } else {
+                                             markTouched(
+                                                 if (groupConfig != null) store.withoutPublicAsset(project, id)
+                                                 else store.detachPublicAsset(project, id)
+                                             )
+                                         }
                                     },
                                     stringResource(R.string.h3_burst_delete) to {
                                         val asset = assetOf(id)
@@ -1117,76 +1180,89 @@ val submitting by BurstSubmitGate.active.collectAsState()
                                                 assetToDelete = asset
                                             } else {
                                                 publicSelected = -1
-                                                markTouched(store.removeAsset(project, id))
+                                                if (store.isInheritedAsset(project, id)) {
+                                                 Toast.makeText(context, context.getString(R.string.h3_burst_err_inherited_asset), Toast.LENGTH_SHORT).show()
+                                             } else {
+                                                 markTouched(
+                                                     if (groupConfig != null) store.withoutAsset(project, id)
+                                                     else store.removeAsset(project, id)
+                                                 )
+                                             }
                                             }
                                         }
                                     }
                                 )
                             )
                         }
-                        if (audioLimit > 0) {
-                            Spacer(Modifier.height(12.dp))
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                thickness = 0.5.dp
-                            )
-                            Spacer(Modifier.height(8.dp))
+                    }
+                    if (audioLimit > 0) {
+                        Spacer(Modifier.height(12.dp))
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            thickness = 0.5.dp
+                        )
+                        Spacer(Modifier.height(8.dp))
 
-                            val publicAudios = project.publicAudioIds.mapNotNull { id ->
-                                project.audios.firstOrNull { it.id == id }
+                        val publicAudios = project.publicAudioIds.mapNotNull { id ->
+                            project.audios.firstOrNull { it.id == id }
+                        }
+                        BurstAudioSection(
+                            audios = publicAudios,
+                            max = audioLimit,
+                            expanded = publicAudioExpanded,
+                            onToggle = { publicAudioExpanded = !publicAudioExpanded },
+                            onAdd = {
+                                pendingAudioSegmentId = null
+                                audioPickLauncher.launch("audio/*")
+                            },
+                            onReplace = { oldAudioId ->
+                                pendingAudioSegmentId = null
+                                 markTouched(
+                                     if (groupConfig != null) store.withoutPublicAudio(project, oldAudioId)
+                                     else store.detachPublicAudio(project, oldAudioId)
+                                 )
+                                audioPickLauncher.launch("audio/*")
+                            },
+                            onRemove = { audioId ->
+                                 markTouched(
+                                     if (groupConfig != null) store.withoutPublicAudio(project, audioId)
+                                     else store.detachPublicAudio(project, audioId)
+                                 )
                             }
-                            BurstAudioSection(
-                                audios = publicAudios,
-                                max = audioLimit,
-                                expanded = publicAudioExpanded,
-                                onToggle = { publicAudioExpanded = !publicAudioExpanded },
-                                onAdd = {
-                                    pendingAudioSegmentId = null
-                                    audioPickLauncher.launch("audio/*")
-                                },
-                                onReplace = { oldAudioId ->
-                                    pendingAudioSegmentId = null
-                                    markTouched(store.detachPublicAudio(project, oldAudioId))
-                                    audioPickLauncher.launch("audio/*")
-                                },
-                                onRemove = { audioId ->
-                                    markTouched(store.detachPublicAudio(project, audioId))
-                                }
-                            )
-                        } else if (project.publicAudioIds.isNotEmpty() || project.segments.any { it.ownAudioIds.isNotEmpty() }) {
-                            val count = (project.publicAudioIds + project.segments.flatMap { it.ownAudioIds }).distinct().size
-                            Spacer(Modifier.height(10.dp))
-                            Surface(
-                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (project.publicAudioIds.isNotEmpty() || project.segments.any { it.ownAudioIds.isNotEmpty() }) {
+                        val count = (project.publicAudioIds + project.segments.flatMap { it.ownAudioIds }).distinct().size
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.h3_burst_audio_ignored_hint, count),
-                                        fontSize = 11.sp,
-                                        color = MaterialTheme.colorScheme.onErrorContainer,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TextButton(
-                                        onClick = {
-                                            markTouched(
-                                                project.copy(
-                                                    publicAudioIds = emptyList(),
-                                                    segments = project.segments.map { it.copy(ownAudioIds = emptyList()) }
-                                                )
+                                Text(
+                                    text = stringResource(R.string.h3_burst_audio_ignored_hint, count),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        markTouched(
+                                            project.copy(
+                                                publicAudioIds = emptyList(),
+                                                segments = project.segments.map { it.copy(ownAudioIds = emptyList()) }
                                             )
-                                        }
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.h3_burst_clear_audios),
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.error
                                         )
                                     }
+                                ) {
+                                    Text(
+                                        stringResource(R.string.h3_burst_clear_audios),
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
                                 }
                             }
                         }
@@ -1194,8 +1270,8 @@ val submitting by BurstSubmitGate.active.collectAsState()
                 }
             }
 
-            // Card 2: 视频分段
-            item {
+            // Card 2: 视频分段（配置页没有分段）
+            if (groupConfig == null) item {
                 EditorCard(
                     title = stringResource(R.string.h3_burst_segments_title),
                     subtitle = stringResource(R.string.h3_burst_segments_sub)
@@ -1219,8 +1295,24 @@ val submitting by BurstSubmitGate.active.collectAsState()
                         Button(
                             onClick = {
                                 val (updated, newSeg) = store.addSegment(project)
-                                openSegmentIds = openSegmentIds + newSeg.id
-                                markTouched(updated)
+                                val conflicts = store.conflictsFor(updated)
+                                if (conflicts.isNotEmpty()) {
+                                    // 撞上别的项目已冻结的段号：直接拦下，不悄悄挪号。
+                                    store.removeSegment(updated, newSeg.id)
+                                    val c = conflicts.first()
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(
+                                            R.string.h3_burst_err_number_conflict,
+                                            c.projectName.ifBlank { context.getString(R.string.h3_burst_new_project_name) },
+                                            BurstNumbering.format(c.segmentNumber)
+                                        ),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    openSegmentIds = openSegmentIds + newSeg.id
+                                    markTouched(updated)
+                                }
                             }
                         ) {
                             Text(stringResource(R.string.h3_burst_add_segment))
@@ -1248,6 +1340,8 @@ val submitting by BurstSubmitGate.active.collectAsState()
                                         segment = segment,
                                         index = index,
                                         total = project.segments.size,
+                                        displayNumber = segmentNumbers[segment.id] ?: (index + 1),
+                                        canAttachPrevious = index == 0 && canAttachPrevious,
                                         isOpen = isOpen,
                                         selectedCell = segmentSelected[segment.id] ?: -1,
                                         publicAssets = project.publicAssetIds.mapNotNull { assetOf(it) },
@@ -1289,14 +1383,22 @@ val submitting by BurstSubmitGate.active.collectAsState()
                                         },
                                         onDelete = { segmentToDelete = segment },
                                         onMoveUp = {
-                                            val list = project.segments.toMutableList()
-                                            java.util.Collections.swap(list, index, index - 1)
-                                            markTouched(project.copy(segments = renumber(list)))
+                                            if (segmentFrozen) {
+                                                Toast.makeText(context, context.getString(R.string.h3_burst_err_frozen_reorder), Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                val list = project.segments.toMutableList()
+                                                java.util.Collections.swap(list, index, index - 1)
+                                                markTouched(project.copy(segments = renumber(list)))
+                                            }
                                         },
                                         onMoveDown = {
-                                            val list = project.segments.toMutableList()
-                                            java.util.Collections.swap(list, index, index + 1)
-                                            markTouched(project.copy(segments = renumber(list)))
+                                            if (segmentFrozen) {
+                                                Toast.makeText(context, context.getString(R.string.h3_burst_err_frozen_reorder), Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                val list = project.segments.toMutableList()
+                                                java.util.Collections.swap(list, index, index + 1)
+                                                markTouched(project.copy(segments = renumber(list)))
+                                            }
                                         },
                                          onAddRef = { addOwnAsset(segment) },
                                          onPickReplace = { position ->
@@ -1324,7 +1426,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
             }
 
             // Card 3: 项目概览（三格紧凑卡片，与项目默认参数同一套 H3PanelTile）
-            item {
+            if (groupConfig == null) item {
                 val isZh = Locale.getDefault().language.startsWith("zh")
                 val totalSeconds = project.segments.sumOf { it.durationSeconds }
                 val totalDurationText = formatBurstDuration(totalSeconds, isZh)
@@ -1357,10 +1459,10 @@ val submitting by BurstSubmitGate.active.collectAsState()
             }
 
             // Card 4: 项目默认参数（一行三格，与主屏同一套格子）
-            item {
+            if (groupConfig?.locked != true) item {
                 EditorCard(
-                    title = stringResource(R.string.h3_burst_default_params_title),
-                    subtitle = stringResource(R.string.h3_burst_default_params_sub),
+                    title = groupConfig?.paramsTitle ?: stringResource(R.string.h3_burst_default_params_title),
+                    subtitle = groupConfig?.paramsSubtitle ?: stringResource(R.string.h3_burst_default_params_sub),
                     trailing = {
                         TextButton(onClick = { showParams = true }) {
                             Text(stringResource(R.string.h3_panel_title) + " ›")
@@ -1437,7 +1539,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
             }
 
             // Card 5: 模型与 LoRA（整条链共用，排在本段 LoRA 之前）
-            item {
+            if (groupConfig?.locked != true) item {
                 EditorCard(
                     title = stringResource(R.string.h3_section_models),
                     subtitle = stringResource(R.string.h3_burst_model_hint),
@@ -1480,7 +1582,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
                             Spacer(Modifier.height(8.dp))
 
                             H3SettingGroup(
-                                title = stringResource(R.string.h3_burst_project_lora),
+                                title = groupConfig?.loraTitle ?: stringResource(R.string.h3_burst_project_lora),
                                 hint = stringResource(R.string.h3_lora_count_short, project.loras.size, H3Plan.LoraAdd.MAX_ENTRIES),
                                 action = {
                                     TextButton(
@@ -1523,7 +1625,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
             }
 
             // Card 5b: 二采与 Turbo 增强（选了 Turbo 加速工作流时展示）
-            if (isTurbo && spec != null && turboKeys != null) {
+            if (isTurbo && spec != null && turboKeys != null && groupConfig?.locked != true) {
                 item {
                     var showTurbo by remember { mutableStateOf(true) }
                     val secondPassEnabled = extraText(turboKeys.skip, "false").toBooleanStrictOrNull() != true
@@ -1670,7 +1772,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
             }
 
             // Card 6: 高级设置（采样参数整条链共用，双列网格排版）
-            item {
+            if (groupConfig?.locked != true) item {
                 EditorCard(
                     title = stringResource(R.string.h3_section_advanced),
                     subtitle = stringResource(R.string.h3_burst_advanced_hint),
@@ -1903,7 +2005,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
             }
 
             // Card 6b: 恢复默认参数。收尾动作，放在参数区最后，不进高级设置里当又一项设置。
-            item {
+            if (groupConfig == null) item {
                 Column(
                     Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -1924,7 +2026,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
             }
 
             // Card 7: 提交前检查
-            item {
+            if (groupConfig == null) item {
                 EditorCard(title = stringResource(R.string.h3_burst_preflight_title)) {
                     Text(
                         text = if (project.segments.isEmpty()) stringResource(R.string.h3_burst_preflight_empty)
@@ -1967,8 +2069,15 @@ val submitting by BurstSubmitGate.active.collectAsState()
             message = stringResource(R.string.h3_burst_delete_asset_msg_refs, refsMessage),
             confirmText = stringResource(R.string.h3_burst_unlink_and_delete),
             onConfirm = {
-                publicSelected = -1
-                markTouched(store.removeAsset(project, asset.id))
+                if (store.isInheritedAsset(project, asset.id)) {
+                    Toast.makeText(context, context.getString(R.string.h3_burst_err_inherited_asset), Toast.LENGTH_SHORT).show()
+                } else {
+                    publicSelected = -1
+                    markTouched(
+                        if (groupConfig != null) store.withoutAsset(project, asset.id)
+                        else store.removeAsset(project, asset.id)
+                    )
+                }
                 assetToDelete = null
                 assetReferences = null
             },
@@ -2511,7 +2620,7 @@ private fun copySource(
  * 素材目录，坏图要到提交时才炸，而且炸在服务器那一侧，屏幕上只看到一句不相干的拒绝。
  * 现在先落地、再量尺寸、再解码、再按上限缩放，先写临时文件再改名：中途失败不会留下半个文件。
  */
-private fun importAsset(
+internal fun importAsset(
     context: android.content.Context,
     uri: Uri,
     ordinal: Int,
@@ -2583,7 +2692,7 @@ private fun importAsset(
  * 与图片不同，这里不解码也不重编码：音频要被服务器那边按原样当参考，转一道码反而改掉了
  * 用户挑的那个音色。长度只在读得出来时记下，读不出来照样收 —— 界面上少一个秒数而已。
  */
-private fun importAudio(context: android.content.Context, uri: Uri): Result<BurstAudio> =
+internal fun importAudio(context: android.content.Context, uri: Uri): Result<BurstAudio> =
     runCatching {
         val id = UUID.randomUUID().toString()
         val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
@@ -2650,7 +2759,7 @@ private fun scaleWithin(bitmap: Bitmap, maxEdge: Int): Bitmap {
     return Bitmap.createScaledBitmap(bitmap, w, h, true)
 }
 
-private fun saveTailPng(context: android.content.Context, png: ByteArray, segmentId: String): BurstAsset {
+internal fun saveTailPng(context: android.content.Context, png: ByteArray, segmentId: String): BurstAsset {
     val id = UUID.randomUUID().toString()
     val fileName = "tail_${segmentId.take(6)}_${id.take(6)}.png"
     val dir = File(context.filesDir, "burst_assets").apply { mkdirs() }
@@ -2867,6 +2976,8 @@ private fun SegmentCard(
     segment: BurstSegment,
     index: Int,
     total: Int,
+    displayNumber: Int = index + 1,
+    canAttachPrevious: Boolean = false,
     isOpen: Boolean,
     selectedCell: Int,
     publicAssets: List<BurstAsset>,
@@ -2897,8 +3008,9 @@ private fun SegmentCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showDeclareHelp by remember { mutableStateOf(false) }
-    val isAutoTail = index > 0 && segment.continuationMode == ContinuationMode.AUTO_TAIL
-    val manualTailAsset = if (index > 0 && segment.continuationMode == ContinuationMode.MANUAL_VIDEO) {
+    val tailAllowed = index > 0 || canAttachPrevious
+    val isAutoTail = tailAllowed && segment.continuationMode == ContinuationMode.AUTO_TAIL
+    val manualTailAsset = if (tailAllowed && segment.continuationMode == ContinuationMode.MANUAL_VIDEO) {
         segment.manualVideoUri?.let { assetOf(it) }
     } else null
     val tail = isAutoTail || manualTailAsset != null
@@ -2969,8 +3081,8 @@ private fun SegmentCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "${index + 1}",
-                        fontSize = 12.sp,
+                        text = BurstNumbering.format(displayNumber),
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -2979,7 +3091,10 @@ private fun SegmentCard(
                 Column(modifier = Modifier.weight(1f)) {
                     val customName = segment.name.takeIf { it.isNotBlank() }
                     Text(
-                        text = customName ?: stringResource(R.string.h3_burst_segment_of, index + 1, total),
+                        text = customName ?: stringResource(
+                            R.string.h3_burst_segment_global,
+                            BurstNumbering.format(displayNumber)
+                        ),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -3029,7 +3144,7 @@ private fun SegmentCard(
 
                     Spacer(Modifier.height(8.dp))
 
-                    if (index == 0) {
+                    if (index == 0 && !canAttachPrevious) {
                         BurstDurationBox(
                             seconds = segment.durationSeconds,
                             label = stringResource(R.string.h3_burst_duration_short),
@@ -3045,7 +3160,10 @@ private fun SegmentCard(
                             )
                             // 选项名只管短，展开时才用一行小字说清各自接的是什么。
                             val transitionNotes = mapOf(
-                                transitionOptions[0] to stringResource(R.string.h3_burst_transition_auto_tail_note),
+                                transitionOptions[0] to stringResource(
+                                    if (index == 0) R.string.h3_burst_transition_prev_project_note
+                                    else R.string.h3_burst_transition_auto_tail_note
+                                ),
                                 transitionOptions[1] to stringResource(R.string.h3_burst_transition_none_note),
                                 transitionOptions[2] to stringResource(R.string.h3_burst_transition_manual_video_note)
                             )
@@ -3155,7 +3273,10 @@ private fun SegmentCard(
                             // 说明跟在「衔接方式」那一列底下（缩进 92+8），不横跨整行。
                             val reason = when (declareState) {
                                 DeclarationState.ALREADY -> stringResource(R.string.h3_burst_declare_already)
-                                DeclarationState.FIRST -> stringResource(R.string.h3_burst_declare_first)
+                                DeclarationState.FIRST -> stringResource(
+                                    if (index == 0 && canAttachPrevious) R.string.h3_burst_declare_first_external
+                                    else R.string.h3_burst_declare_first
+                                )
                                 DeclarationState.TAIL_ONLY -> stringResource(R.string.h3_burst_declare_tail_only)
                                 DeclarationState.NOT_AUTO -> stringResource(R.string.h3_burst_declare_not_auto)
                                 else -> null

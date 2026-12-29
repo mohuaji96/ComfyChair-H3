@@ -57,6 +57,48 @@ internal object BurstRestoreRules {
         )
     }
 
+    /** 剧集与章节上的公共素材/音频同样只留本机确实恢复出来的文件。 */
+    fun scrubSeriesAssets(
+        series: sh.hnet.comfychair.burst.model.BurstSeries,
+        folder: File,
+        kept: Set<String>
+    ): sh.hnet.comfychair.burst.model.BurstSeries {
+        fun owned(path: String): Boolean = try {
+            val file = File(path).canonicalFile
+            file.name in kept && file.parentFile?.canonicalPath == folder.canonicalPath
+        } catch (e: Exception) {
+            false
+        }
+        fun scrubAssets(assets: List<sh.hnet.comfychair.burst.model.BurstAsset>, publicIds: List<String>): Pair<List<sh.hnet.comfychair.burst.model.BurstAsset>, List<String>> {
+            val filtered = assets.filter { owned(it.localUri) }
+            val ids = filtered.map { it.id }.toSet()
+            return filtered to publicIds.filter { it in ids }
+        }
+        fun scrubAudios(audios: List<sh.hnet.comfychair.burst.model.BurstAudio>, publicIds: List<String>): Pair<List<sh.hnet.comfychair.burst.model.BurstAudio>, List<String>> {
+            val filtered = audios.filter { owned(it.localUri) }
+            val ids = filtered.map { it.id }.toSet()
+            return filtered to publicIds.filter { it in ids }
+        }
+        val (sAssets, sPublic) = scrubAssets(series.assets, series.publicAssetIds)
+        val (sAudios, sPublicAudios) = scrubAudios(series.audios, series.publicAudioIds)
+        return series.copy(
+            assets = sAssets,
+            publicAssetIds = sPublic,
+            audios = sAudios,
+            publicAudioIds = sPublicAudios,
+            chapters = series.chapters.map { ch ->
+                val (cAssets, cPublic) = scrubAssets(ch.assets, ch.publicAssetIds)
+                val (cAudios, cPublicAudios) = scrubAudios(ch.audios, ch.publicAudioIds)
+                ch.copy(
+                    assets = cAssets,
+                    publicAssetIds = cPublic,
+                    audios = cAudios,
+                    publicAudioIds = cPublicAudios
+                )
+            }
+        )
+    }
+
     /**
      * 换一台手机之后，另一台在跑的任务在本地没有任何东西可以接着跑；留着「进行中」会让后台
      * 监视永远不退出，所以统一记成「不清楚」，交给界面等用户决定。

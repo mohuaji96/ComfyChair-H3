@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.burst.model.BurstNumbering
 import sh.hnet.comfychair.burst.ui.BurstTaskCoordinator
 import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.queue.JobRegistry
@@ -252,9 +253,9 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                                 // 读到过、但已经很久：进度是上一屏的，先说这件事，再把它读到过的位置
                                 // 和时间一起报出来——只报「状态未知」等于把已知的东西也一起藏了。
                                 task.isStale() -> stringResource(
-                                    R.string.h3_burst_status_stale,
-                                    task.currentSegment.coerceAtLeast(1),
-                                    task.totalSegments.coerceAtLeast(1),
+                                    R.string.h3_burst_status_stale_g,
+                                    BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.currentSegment.coerceAtLeast(1) - 1),
+                                    BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.totalSegments.coerceAtLeast(1) - 1),
                                     sh.hnet.comfychair.burst.ui.burstAgoLabel(
                                         System.currentTimeMillis() - task.lastSyncAt
                                     )
@@ -263,9 +264,9 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                                 // 因为那是提交时写下的、的确发生过的进度，只是没让服务器确认过。
                                 task.status == "running" && task.neverSynced() ->
                                     stringResource(
-                                        R.string.h3_burst_status_unsynced,
-                                        task.currentSegment.coerceAtLeast(1),
-                                        task.totalSegments.coerceAtLeast(1)
+                                        R.string.h3_burst_status_unsynced_g,
+                                        BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.currentSegment.coerceAtLeast(1) - 1),
+                                        BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.totalSegments.coerceAtLeast(1) - 1)
                                     )
                                 task.status == "queued" -> {
                                     // 排队报的是等待时间，不是生成时间——队排了两小时而一段没跑，
@@ -279,14 +280,20 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                                     val steps = if (h3Sample?.promptId != null &&
                                         h3Sample?.promptId != task.currentPromptId) null else liveStepProgress
                                     val base = if (steps != null && steps.second > 0) {
-                                        stringResource(R.string.h3_burst_task_running_step, task.currentSegment, task.segments.size, steps.first, steps.second)
+                                        stringResource(
+                                            R.string.h3_burst_task_running_step_g,
+                                            BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.currentSegment.coerceAtLeast(1) - 1),
+                                            BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.segments.size.coerceAtLeast(1) - 1),
+                                            steps.first,
+                                            steps.second
+                                        )
                                     } else {
                                         // 百分比与段数放在同一句里：一眼能看出「第几段」和「到哪了」，
                                         // 不必为此给紧凑的队列行再加一条进度条。
                                         stringResource(
-                                            R.string.h3_burst_task_running_segment_pct,
-                                            task.currentSegment,
-                                            task.segments.size,
+                                            R.string.h3_burst_task_running_segment_pct_g,
+                                            BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.currentSegment.coerceAtLeast(1) - 1),
+                                            BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.segments.size.coerceAtLeast(1) - 1),
                                             task.progress.coerceIn(0, 100)
                                         )
                                     }
@@ -294,7 +301,11 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                                     if (spent >= 1) base + " · " + stringResource(R.string.h3_burst_running_elapsed, spent) else base
                                 }
                                 task.status == "paused" ->
-                                    stringResource(R.string.h3_burst_task_paused_segment, task.currentSegment, task.segments.size)
+                                    stringResource(
+                                        R.string.h3_burst_task_paused_segment_g,
+                                        BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.currentSegment.coerceAtLeast(1) - 1),
+                                        BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.segments.size.coerceAtLeast(1) - 1)
+                                    )
                                 // 交付前不再把状态代号原样吐出来：发送中、正在暂停、正在停止
                                 // 在连拍页早就有中文，这里读同一处。
                                 else -> sh.hnet.comfychair.burst.ui.burstStatusText(task.status)
@@ -479,9 +490,9 @@ fun QueueSheet(generationViewModel: GenerationViewModel, onDismiss: () -> Unit) 
                                 )
                                 Text(
                                     stringResource(
-                                        R.string.h3_burst_task_running_segment_pct,
-                                        task.currentSegment.coerceAtLeast(1),
-                                        task.segments.size.coerceAtLeast(1),
+                                        R.string.h3_burst_task_running_segment_pct_g,
+                                        BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.currentSegment.coerceAtLeast(1) - 1),
+                                        BurstNumbering.format(task.segmentStartNumber.coerceAtLeast(1) + task.segments.size.coerceAtLeast(1) - 1),
                                         task.progress.coerceIn(0, 100)
                                     ),
                                     style = MaterialTheme.typography.labelMedium

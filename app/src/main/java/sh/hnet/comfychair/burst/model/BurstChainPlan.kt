@@ -64,14 +64,17 @@ object BurstChainPlan {
         publicNames: List<String>,
         ownNames: List<String>,
         limit: Int,
-        manualTailName: String? = null
+        manualTailName: String? = null,
+        /** 跨项目/跨章节自动接上一段时，已提取好的上一段末帧图片名；为空则用链内占位符。 */
+        externalTailName: String? = null
     ): Refs {
         val merged = LinkedHashSet<String>()
         if (segment.usePublicAssets) merged.addAll(publicNames)
         merged.addAll(ownNames)
         val names = merged.toMutableList()
 
-        val isAutoTail = segment.continuationMode == ContinuationMode.AUTO_TAIL && index > 0
+        val isAutoTail = segment.continuationMode == ContinuationMode.AUTO_TAIL &&
+            (index > 0 || !externalTailName.isNullOrBlank())
         val isManualTail = segment.continuationMode == ContinuationMode.MANUAL_VIDEO && !manualTailName.isNullOrBlank()
         if (!isAutoTail && !isManualTail) return Refs(names, emptyList())
         if (limit <= 0) return Refs(emptyList(), names)
@@ -79,7 +82,12 @@ object BurstChainPlan {
         val kept = names.take(room)
         val dropped = names.drop(room)
         val out = kept.toMutableList()
-        out.add(if (isAutoTail) TAIL_PLACEHOLDER else manualTailName!!)
+        out.add(
+            when {
+                isAutoTail -> externalTailName ?: TAIL_PLACEHOLDER
+                else -> manualTailName!!
+            }
+        )
         return Refs(out, dropped)
     }
 
@@ -90,8 +98,9 @@ object BurstChainPlan {
         publicNames: List<String>,
         ownNames: List<String>,
         limit: Int,
-        manualTailName: String? = null
-    ): List<String> = referencePlan(segment, index, publicNames, ownNames, limit, manualTailName).names
+        manualTailName: String? = null,
+        externalTailName: String? = null
+    ): List<String> = referencePlan(segment, index, publicNames, ownNames, limit, manualTailName, externalTailName).names
 
     /**
      * 这一段该写哪张图的尾帧声明；不该写就返回 null。

@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -23,7 +24,10 @@ import kotlinx.coroutines.withContext
 import sh.hnet.comfychair.R
 import sh.hnet.comfychair.burst.BurstWatchService
 import sh.hnet.comfychair.burst.model.BurstDefaultParams
+import sh.hnet.comfychair.burst.model.BurstNumbering
+import sh.hnet.comfychair.burst.model.BurstProgress
 import sh.hnet.comfychair.burst.model.BurstProject
+import sh.hnet.comfychair.burst.model.BurstSeries
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.burst.storage.BurstProjectStore
 import sh.hnet.comfychair.burst.storage.BurstTaskStore
@@ -70,11 +74,16 @@ fun BurstWorkspaceModal(
 
     var currentScreen by remember { mutableStateOf(initialScreen) }
     var screenStack by remember { mutableStateOf(listOf(initialScreen)) }
+    // 项目中心内部的钻取位置：从编辑器退回来还停在原来的章节，不跳回首页。
+    var centerRoute by remember { mutableStateOf<BurstCenterRoute>(BurstCenterRoute.Home) }
     var currentProject by remember { mutableStateOf<BurstProject?>(null) }
     // 编辑器登记的「请退出」：改动存好了它自己会退，存不好就留在原地
     var editorExitRequest by remember { mutableStateOf<(() -> Unit)?>(null) }
     var projects by remember { mutableStateOf<List<BurstProject>>(emptyList()) }
     var tasks by remember { mutableStateOf<List<BurstTaskSnapshot>>(emptyList()) }
+    var series by remember { mutableStateOf<List<BurstSeries>>(emptyList()) }
+    // 移动项目前的确认：继承配置会不会变、有没有段号冲突。
+    var pendingMove by remember { mutableStateOf<PendingMove?>(null) }
     // 读不出来的文件：列表里看不到它们，但也不能装作没有。
     var brokenProjects by remember { mutableStateOf<List<String>>(emptyList()) }
     var brokenTasks by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -88,9 +97,11 @@ fun BurstWorkspaceModal(
         scope.launch(Dispatchers.IO) {
             val list = projectStore.listProjects()
             val broken = projectStore.problems()
+            val seriesList = projectStore.loadSeries()
             withContext(Dispatchers.Main) {
                 projects = list
                 brokenProjects = broken
+                series = seriesList
             }
         }
     }
@@ -248,6 +259,10 @@ fun BurstWorkspaceModal(
         navigateBack()
     }
 
+    val hierarchyView = remember(projects, tasks, series) {
+        buildHierarchyView(projects, tasks, series)
+    }
+
     Dialog(
         onDismissRequest = { navigateBack() },
         properties = DialogProperties(
@@ -269,6 +284,7 @@ fun BurstWorkspaceModal(
                 Box(Modifier.fillMaxSize()) {
                     when (currentScreen) {
                         BurstScreen.Center -> {
+                            val view = hierarchyView
                             BurstProjectCenterScreen(
                                 projects = projects,
                                 tasks = tasks,
@@ -296,9 +312,11 @@ fun BurstWorkspaceModal(
                                 onOpenProject = { id ->
                                     scope.launch(Dispatchers.IO) {
                                         val proj = projectStore.loadProject(id)
+                                        // 打开编辑器前合成继承结果：编辑器拿到的始终是一份有效项目。
+                                        val resolved = proj?.let { projectStore.resolveForEdit(it) }
                                         withContext(Dispatchers.Main) {
-                                            if (proj != null) {
-                                                currentProject = proj
+                                            if (resolved != null) {
+                                                currentProject = resolved
                                                 navigateTo(BurstScreen.Editor)
                                             }
                                         }
@@ -329,6 +347,189 @@ fun BurstWorkspaceModal(
                                         projectStore.deleteProject(id)
                                         refreshProjects()
                                     }
+                                },
+                                series = series,
+                                store = projectStore,
+                                route = centerRoute,
+                                onRouteChange = { centerRoute = it },
+                                onRestoreFollowParent = { projectId ->
+                                    scope.launch(Dispatchers.IO) {
+                                        val restored = projectStore.restoreFollowParent(projectId)
+                                        refreshProjects()
+                                        withContext(Dispatchers.Main) {
+                                            if (restored != null) {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.h3_burst_follow_parent_done),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                numberRanges = view.ranges,
+                                projectCounts = view.projectCounts,
+                                chapterCounts = view.chapterCounts,
+                                seriesCounts = view.seriesCounts,
+                                onCreateSeries = { name ->
+                                    scope.launch(Dispatchers.IO) {
+                                        projectStore.seriesStore().createSeries(
+                                            name = name.trim().ifBlank { context.getString(R.string.h3_burst_series_section) },
+                                            workflowId = workflowId,
+                                            defaultParams = initialDefaults
+                                        )
+                                        refreshProjects()
+                                    }
+                                },
+                                onRenameSeries = { id, name ->
+                                    scope.launch(Dispatchers.IO) {
+                                        projectStore.seriesStore().updateSeries(id) { it.copy(name = name.trim()) }
+                                        refreshProjects()
+                                    }
+                                },
+                                onDeleteSeries = { id ->
+                                    scope.launch(Dispatchers.IO) {
+                                        projectStore.detachSeries(id)
+                                        refreshProjects()
+                                        refreshTasks()
+                                    }
+                                },
+                                onCreateChapter = { seriesId, name ->
+                                    scope.launch(Dispatchers.IO) {
+                                        projectStore.seriesStore().addChapter(
+                                            seriesId,
+                                            name.trim().ifBlank { context.getString(R.string.h3_burst_chapter_name) }
+                                        )
+                                        refreshProjects()
+                                    }
+                                },
+                                onRenameChapter = { seriesId, chapterId, name ->
+                                    scope.launch(Dispatchers.IO) {
+                                        projectStore.seriesStore().updateChapter(seriesId, chapterId) {
+                                            it.copy(name = name.trim())
+                                        }
+                                        refreshProjects()
+                                    }
+                                },
+                                onDeleteChapter = { seriesId, chapterId ->
+                                    scope.launch(Dispatchers.IO) {
+                                        projectStore.detachChapter(seriesId, chapterId)
+                                        refreshProjects()
+                                        refreshTasks()
+                                    }
+                                },
+                                onCreateProjectInChapter = { seriesId, chapterId ->
+                                    scope.launch(Dispatchers.IO) {
+                                        val created = projectStore.createProjectInChapter(
+                                            seriesId = seriesId,
+                                            chapterId = chapterId,
+                                            name = context.getString(R.string.h3_burst_new_project_name),
+                                            defaultParams = initialDefaults,
+                                            workflowId = workflowId
+                                        )
+                                        val resolved = projectStore.resolveForEdit(created)
+                                        withContext(Dispatchers.Main) {
+                                            currentProject = resolved
+                                            refreshProjects()
+                                            navigateTo(BurstScreen.Editor)
+                                        }
+                                    }
+                                },
+                                onMoveProject = { projectId, targetSeriesId, targetChapterId ->
+                                    if (targetChapterId.isBlank()) {
+                                        scope.launch(Dispatchers.IO) {
+                                            projectStore.detachProject(projectId)
+                                            refreshProjects()
+                                        }
+                                    } else {
+                                        scope.launch(Dispatchers.IO) {
+                                            val preview = projectStore.previewMove(projectId, targetSeriesId, targetChapterId)
+                                            withContext(Dispatchers.Main) {
+                                                if (preview == null) return@withContext
+                                                if (preview.conflicts.isNotEmpty()) {
+                                                    val c = preview.conflicts.first()
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(
+                                                            R.string.h3_burst_err_number_conflict,
+                                                            c.projectName.ifBlank { context.getString(R.string.h3_burst_new_project_name) },
+                                                            BurstNumbering.format(c.segmentNumber)
+                                                        ),
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                } else if (preview.changes.isEmpty()) {
+                                                    scope.launch(Dispatchers.IO) {
+                                                        projectStore.moveToChapter(projectId, targetSeriesId, targetChapterId)
+                                                        refreshProjects()
+                                                    }
+                                                } else {
+                                                    pendingMove = PendingMove(
+                                                        projectId, targetSeriesId, targetChapterId, preview.changes
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                onSetStartNumber = { projectId, number ->
+                                    scope.launch(Dispatchers.IO) {
+                                        val proj = projectStore.loadProject(projectId) ?: return@launch
+                                        val updated = proj.copy(manualStartNumber = number?.takeIf { it >= 1 })
+                                        val conflicts = projectStore.conflictsFor(updated)
+                                        withContext(Dispatchers.Main) {
+                                            if (conflicts.isNotEmpty()) {
+                                                val c = conflicts.first()
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(
+                                                        R.string.h3_burst_err_number_conflict,
+                                                        c.projectName.ifBlank { context.getString(R.string.h3_burst_new_project_name) },
+                                                        BurstNumbering.format(c.segmentNumber)
+                                                    ),
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            } else {
+                                                scope.launch(Dispatchers.IO) {
+                                                    projectStore.saveProject(updated)
+                                                    refreshProjects()
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                                onUpdateSeriesConfig = { updated ->
+                                    scope.launch(Dispatchers.IO) {
+                                        projectStore.seriesStore().updateSeries(updated.id) {
+                                            it.copy(
+                                                workflowId = updated.workflowId,
+                                                defaultParams = updated.defaultParams,
+                                                assets = updated.assets,
+                                                publicAssetIds = updated.publicAssetIds,
+                                                audios = updated.audios,
+                                                publicAudioIds = updated.publicAudioIds,
+                                                loras = updated.loras,
+                                                extras = updated.extras
+                                            )
+                                        }
+                                        refreshProjects()
+                                    }
+                                },
+                                onUpdateChapterConfig = { seriesId, updated ->
+                                    scope.launch(Dispatchers.IO) {
+                                        projectStore.seriesStore().updateChapter(seriesId, updated.id) {
+                                            it.copy(
+                                                workflowId = updated.workflowId,
+                                                defaultParams = updated.defaultParams,
+                                                assets = updated.assets,
+                                                publicAssetIds = updated.publicAssetIds,
+                                                audios = updated.audios,
+                                                publicAudioIds = updated.publicAudioIds,
+                                                loras = updated.loras,
+                                                extras = updated.extras
+                                            )
+                                        }
+                                        refreshProjects()
+                                    }
                                 }
                             )
                         }
@@ -356,7 +557,8 @@ fun BurstWorkspaceModal(
                                                 client = client,
                                                 project = toSubmit,
                                                 taskStore = taskStore,
-                                                templateId = toSubmit.workflowId.ifBlank { workflowId }
+                                                templateId = toSubmit.workflowId.ifBlank { workflowId },
+                                                projectStore = projectStore
                                             )
                                             if (result.isSuccess) {
                                                 Toast.makeText(context, context.getString(R.string.h3_burst_submitted_toast), Toast.LENGTH_SHORT).show()
@@ -412,7 +614,8 @@ fun BurstWorkspaceModal(
                                                      project = snap,
                                                      taskStore = taskStore,
                                                      templateId = snap.workflowId.ifBlank { workflowId },
-                                                     chainId = if (old.status == "submitting" || old.status == "unknown") old.id else null
+                                                     chainId = if (old.status == "submitting" || old.status == "unknown") old.id else null,
+                                                     projectStore = projectStore
                                                  )
                                                  result.exceptionOrNull()?.let { error ->
                                                      Toast.makeText(context, error.message ?: context.getString(R.string.h3_burst_resubmit_failed), Toast.LENGTH_LONG).show()
@@ -584,11 +787,87 @@ fun BurstWorkspaceModal(
                      MediaViewerOverlay(
                          viewModel = burstViewerViewModel,
                          onUseAsSource = { target, media -> onUseAsSource?.invoke(target) { media } }
-                     )
+                         )
+                         pendingMove?.let { move ->
+                             BurstConfirmDialog(
+                                 title = stringResource(R.string.h3_burst_move_project_title),
+                                 message = stringResource(
+                                     R.string.h3_burst_move_changes,
+                                     move.changes.joinToString("、") { key ->
+                                         context.getString(
+                                             when (key) {
+                                                 "workflow" -> R.string.h3_burst_cfg_workflow
+                                                 "params" -> R.string.h3_burst_cfg_params
+                                                 "loras" -> R.string.h3_burst_cfg_loras
+                                                 "extras" -> R.string.h3_burst_cfg_extras
+                                                 "assets" -> R.string.h3_burst_cfg_assets
+                                                 "audios" -> R.string.h3_burst_cfg_audios
+                                                 else -> R.string.h3_burst_cfg_params
+                                             }
+                                         )
+                                     }
+                                 ),
+                                 confirmText = stringResource(R.string.h3_burst_move_confirm),
+                                 onConfirm = {
+                                     val target = move
+                                     pendingMove = null
+                                     scope.launch(Dispatchers.IO) {
+                                         projectStore.moveToChapter(target.projectId, target.targetSeriesId, target.targetChapterId)
+                                         refreshProjects()
+                                     }
+                                 },
+                                 onDismiss = { pendingMove = null }
+                             )
+                         }
                  }
             }
         }
     }
+}
+
+/** 项目中心用的一份派生视图：段号范围与三级进度。 */
+private data class HierarchyView(
+    val ranges: Map<String, Pair<Int, Int>>,
+    val projectCounts: Map<String, BurstProgress.Count>,
+    val chapterCounts: Map<String, BurstProgress.Count>,
+    val seriesCounts: Map<String, BurstProgress.Count>
+)
+
+private data class PendingMove(
+    val projectId: String,
+    val targetSeriesId: String,
+    val targetChapterId: String,
+    val changes: List<String>
+)
+
+private fun buildHierarchyView(
+    projects: List<BurstProject>,
+    tasks: List<BurstTaskSnapshot>,
+    series: List<BurstSeries>
+): HierarchyView {
+    val frozen = BurstNumbering.frozenNumbers(tasks)
+    val done = BurstProgress.completedSegmentIds(tasks)
+    val ranges = mutableMapOf<String, Pair<Int, Int>>()
+    val projectCounts = mutableMapOf<String, BurstProgress.Count>()
+    val chapterCounts = mutableMapOf<String, BurstProgress.Count>()
+    val seriesCounts = mutableMapOf<String, BurstProgress.Count>()
+    series.forEach { s ->
+        s.chapters.forEach { ch ->
+            val list = projects.filter { it.chapterId == ch.id }
+                .sortedWith(compareBy({ it.chapterOrder }, { it.createdAt }))
+            val result = BurstNumbering.numberChapter(list, frozen)
+            list.forEach { p ->
+                val nums = result.numbersFor(p.id)
+                val start = nums.values.minOrNull()
+                val end = nums.values.maxOrNull()
+                if (start != null && end != null) ranges[p.id] = start to end
+                projectCounts[p.id] = BurstProgress.projectCount(p, done)
+            }
+            chapterCounts[ch.id] = BurstProgress.chapterCount(list, done)
+        }
+        seriesCounts[s.id] = BurstProgress.seriesCount(s, projects, done)
+    }
+    return HierarchyView(ranges, projectCounts, chapterCounts, seriesCounts)
 }
 
 /**

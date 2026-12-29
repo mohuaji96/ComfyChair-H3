@@ -25,7 +25,12 @@ object SequenceStore {
         val chainId: String,
         val name: String,
         val position: Int,
-        val at: Long
+        val at: Long,
+        /** 提交那一刻的剧集与章节：图库按它分层，之后改名、移动都不动旧视频的位置。 */
+        val seriesId: String = "",
+        val chapterId: String = "",
+        val seriesName: String = "",
+        val chapterName: String = ""
     )
 
     /** One project's takes, in segment order. What the 连拍 tab shows as a folder. */
@@ -33,8 +38,15 @@ object SequenceStore {
         val chainId: String,
         val name: String,
         val at: Long,
-        val entries: List<Entry>
-    )
+        val entries: List<Entry>,
+        val seriesId: String = "",
+        val chapterId: String = "",
+        val seriesName: String = "",
+        val chapterName: String = ""
+    ) {
+        /** 记了剧集和章节的链才进分层；老记录与独立项目在第一层平列。 */
+        val grouped: Boolean get() = seriesId.isNotBlank() && chapterId.isNotBlank()
+    }
 
     private var loaded: MutableList<Entry>? = null
 
@@ -56,7 +68,15 @@ object SequenceStore {
                     // only key, so two same-named projects shared a folder. Reading it as the
                     // chain id keeps those entries visible instead of dropping them.
                     val chain = row.optString("chainId").takeIf { it.isNotBlank() } ?: name
-                    out.add(Entry(id, chain, name, row.optInt("position"), row.optLong("at")))
+                    out.add(
+                        Entry(
+                            id, chain, name, row.optInt("position"), row.optLong("at"),
+                            seriesId = row.optString("seriesId"),
+                            chapterId = row.optString("chapterId"),
+                            seriesName = row.optString("seriesName"),
+                            chapterName = row.optString("chapterName")
+                        )
+                    )
                 }
             }
         } catch (error: Exception) {
@@ -70,8 +90,13 @@ object SequenceStore {
         try {
             val array = JSONArray()
             entries.takeLast(MAX_ENTRIES).forEach {
-                array.put(JSONObject().put("promptId", it.promptId).put("chainId", it.chainId)
-                    .put("name", it.name).put("position", it.position).put("at", it.at))
+                val row = JSONObject().put("promptId", it.promptId).put("chainId", it.chainId)
+                    .put("name", it.name).put("position", it.position).put("at", it.at)
+                if (it.seriesId.isNotBlank()) row.put("seriesId", it.seriesId)
+                if (it.chapterId.isNotBlank()) row.put("chapterId", it.chapterId)
+                if (it.seriesName.isNotBlank()) row.put("seriesName", it.seriesName)
+                if (it.chapterName.isNotBlank()) row.put("chapterName", it.chapterName)
+                array.put(row)
             }
             file(context).writeText(array.toString())
         } catch (error: Exception) {
@@ -79,11 +104,27 @@ object SequenceStore {
         }
     }
 
-    fun record(context: Context, promptId: String, chainId: String, name: String, position: Int) {
+    fun record(
+        context: Context,
+        promptId: String,
+        chainId: String,
+        name: String,
+        position: Int,
+        seriesId: String = "",
+        chapterId: String = "",
+        seriesName: String = "",
+        chapterName: String = ""
+    ) {
         if (promptId.isBlank()) return
         val entries = all(context)
         entries.removeAll { it.promptId == promptId }
-        entries.add(Entry(promptId, chainId.ifBlank { name }, name, position, System.currentTimeMillis()))
+        entries.add(
+            Entry(
+                promptId, chainId.ifBlank { name }, name, position, System.currentTimeMillis(),
+                seriesId = seriesId, chapterId = chapterId,
+                seriesName = seriesName, chapterName = chapterName
+            )
+        )
         persist(context, entries)
     }
 
@@ -104,7 +145,11 @@ object SequenceStore {
                     chainId = chainId,
                     name = rows.lastOrNull { it.name.isNotBlank() }?.name.orEmpty(),
                     at = rows.maxOf { it.at },
-                    entries = rows.sortedBy { it.position }
+                    entries = rows.sortedBy { it.position },
+                    seriesId = rows.lastOrNull { it.seriesId.isNotBlank() }?.seriesId.orEmpty(),
+                    chapterId = rows.lastOrNull { it.chapterId.isNotBlank() }?.chapterId.orEmpty(),
+                    seriesName = rows.lastOrNull { it.seriesName.isNotBlank() }?.seriesName.orEmpty(),
+                    chapterName = rows.lastOrNull { it.chapterName.isNotBlank() }?.chapterName.orEmpty()
                 )
             }
             .sortedByDescending { it.at }

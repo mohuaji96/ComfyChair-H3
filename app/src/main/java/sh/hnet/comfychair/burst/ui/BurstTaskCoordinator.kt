@@ -3,6 +3,7 @@ package sh.hnet.comfychair.burst.ui
 import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import sh.hnet.comfychair.ComfyUIClient
@@ -11,6 +12,7 @@ import sh.hnet.comfychair.connection.ConnectionManager
 import sh.hnet.comfychair.burst.model.BurstAsset
 import sh.hnet.comfychair.burst.model.BurstAudio
 import sh.hnet.comfychair.burst.model.BurstChainPlan
+import sh.hnet.comfychair.burst.model.ContinuationMode
 import sh.hnet.comfychair.burst.model.DeclarationState
 import sh.hnet.comfychair.burst.model.BurstProject
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
@@ -28,6 +30,7 @@ import sh.hnet.comfychair.ui.components.H3SamplingPreviewState
 import sh.hnet.comfychair.queue.H3RelayChain
 import sh.hnet.comfychair.storage.LoraTriggerStore
 import sh.hnet.comfychair.util.LoraTriggerAssembly
+import sh.hnet.comfychair.util.VideoFrames
 import java.io.File
 import java.util.UUID
 
@@ -169,7 +172,7 @@ object BurstTaskCoordinator {
     private suspend fun buildAndSubmitProjectLocked(
         context: Context,
         client: ComfyUIClient,
-        project: BurstProject,
+        sourceProject: BurstProject,
         taskStore: BurstTaskStore,
         templateId: String = "",
         chainId: String? = null,
@@ -195,6 +198,28 @@ object BurstTaskCoordinator {
                 }
             }
         }
+
+        // 跨项目 / 跨章节自动衔接：首段要接上一段成片的末帧，提交前先取出来。
+        // 上一段没完成、视频丢了、抽不出尾帧都直接失败，不静默降级成独立生成。
+        val prepared = prepareCrossProjectTail(context, client, sourceProject, taskStore)
+        if (prepared.isFailure) {
+            return@withContext Result.failure(prepared.exceptionOrNull()!!)
+        }
+        val project = prepared.getOrThrow()
+
+        // 项目挂在剧集章节里时，把三层的名字带上：插件按它决定输出文件夹，快照按它进图库的分层。
+        // 独立项目、或剧集/章节已被删掉（对不上编号）时一律留空，插件就按一层项目文件夹走。
+        val owner = if (project.chapterId.isNotBlank()) {
+            (projectStore ?: BurstProjectStore(context)).loadSeries()
+                .firstOrNull { it.id == project.seriesId }
+                ?.let { series -> series to series.chapters.firstOrNull { it.id == project.chapterId } }
+        } else null
+        val ownerSeries = owner?.takeIf { it.second != null }?.first
+        val ownerChapter = owner?.second
+        val seriesId = ownerSeries?.id.orEmpty()
+        val chapterId = ownerChapter?.id.orEmpty()
+        val seriesName = ownerSeries?.name.orEmpty()
+        val chapterName = ownerChapter?.name.orEmpty()
 
         // 整图模式：项目选的工作流决定节点结构，每段自己画一份完整图再提交。
         // 模板模式只发数字，模型、LoRA、采样器都改不到；这里改什么都写进图里，插件原样执行。
@@ -471,7 +496,11 @@ object BurstTaskCoordinator {
             // 这一段交给队列时用手机自己的 WebSocket 号登记。ComfyUI 只把执行通知、进度
             // 与预览帧发给这个号的连接，插件用自己那个不存在的号提交，就等于没人看得到：
             // 卡片上只剩一个百分比。老插件不认识这个字段，收到也只是忽略。
-            notifyClientId = ConnectionManager.clientId.ifBlank { null }
+            notifyClientId = ConnectionManager.clientId.ifBlank { null },
+            seriesId = seriesId,
+            seriesName = seriesName,
+            chapterId = chapterId,
+            chapterName = chapterName
         )
 
         val pending = BurstTaskSnapshot(
@@ -487,9 +516,85 @@ object BurstTaskCoordinator {
             // The body is the request. Keeping it is what lets a retry be the *same*
             // request instead of a new rendering of the same intent.
             rawChainPayload = body.toString(),
-            snapshot = project
+            snapshot = project,
+            segmentStartNumber = if (project.chapterId.isNotBlank()) {
+                (projectStore ?: BurstProjectStore(context)).startNumberFor(project)
+            } else 1,
+            seriesId = seriesId,
+            chapterId = chapterId,
+            seriesName = seriesName,
+            chapterName = chapterName
         )
         deliver(context, client, taskStore, pending, body)
+    }
+
+    /**
+     * 首段选了「接上一段」时，把上一段成片的最后一帧取出来存成素材，改成本段的手动尾帧。
+     *
+     * 连拍插件只会在同一条链里替换尾帧占位符，跨项目接不上；这里在提交前把真实尾帧图
+     * 放进素材表，后面走的就是现成的手动尾帧通道，插件不用改。
+     */
+    private suspend fun prepareCrossProjectTail(
+        context: Context,
+        client: ComfyUIClient,
+        project: BurstProject,
+        taskStore: BurstTaskStore
+    ): Result<BurstProject> = withContext(Dispatchers.IO) {
+        val first = project.segments.firstOrNull() ?: return@withContext Result.success(project)
+        if (project.chapterId.isBlank() || first.continuationMode != ContinuationMode.AUTO_TAIL) {
+            return@withContext Result.success(project)
+        }
+        val store = BurstProjectStore(context)
+        val prev = store.previousSegmentOf(project)
+            ?: return@withContext Result.success(project)
+        val (prevProject, prevSegment) = prev
+        val prevName = prevProject.name.ifBlank { context.getString(R.string.h3_burst_untitled_chain) }
+
+        val prevTask = taskStore.listSnapshots()
+            .filter { it.projectId == prevProject.id && it.status in setOf("completed", "done") }
+            .maxByOrNull { it.submittedAt }
+            ?: return@withContext Result.failure(
+                Exception(context.getString(R.string.h3_burst_err_prev_not_ready, prevName))
+            )
+
+        val answer = H3RelayClient.results(client, prevTask.id)
+        val files = (answer as? H3RelayClient.Answer.Ok)?.value?.files
+            ?.filter { it.kind == "video" }
+            ?.sortedBy { it.index }
+            ?: emptyList()
+        val target = files.lastOrNull()
+            ?: return@withContext Result.failure(
+                Exception(context.getString(R.string.h3_burst_err_prev_video_missing, prevName))
+            )
+        val fileName = target.path.substringAfterLast('/')
+        val subfolder = target.path.substringBeforeLast('/', "")
+        val bytes = suspendCancellableCoroutine<ByteArray?> { cont ->
+            client.fetchVideo(fileName, subfolder, "output") { videoBytes, _ ->
+                if (cont.isActive) cont.resume(videoBytes, null)
+            }
+        } ?: return@withContext Result.failure(
+            Exception(context.getString(R.string.h3_burst_err_prev_video_missing, prevName))
+        )
+        val frame = VideoFrames.lastFrame(bytes)
+            ?: return@withContext Result.failure(
+                Exception(context.getString(R.string.h3_burst_err_prev_tail_failed, prevName))
+            )
+        val png = java.io.ByteArrayOutputStream().use { out ->
+            frame.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            out.toByteArray()
+        }
+        if (png.isEmpty()) {
+            return@withContext Result.failure(
+                Exception(context.getString(R.string.h3_burst_err_prev_tail_failed, prevName))
+            )
+        }
+        val asset = saveTailPng(context, png, prevSegment.id)
+        val updatedSegments = project.segments.mapIndexed { idx, seg ->
+            if (idx == 0) {
+                seg.copy(continuationMode = ContinuationMode.MANUAL_VIDEO, manualVideoUri = asset.id)
+            } else seg
+        }
+        Result.success(project.copy(assets = project.assets + asset, segments = updatedSegments))
     }
 
     /**
@@ -865,10 +970,18 @@ object BurstTaskCoordinator {
         name: String
     ): Int {
         val answer = H3RelayClient.results(client, chainId) as? H3RelayClient.Answer.Ok ?: return 0
+        // 提交那一刻的剧集与章节随快照存着，图库靠它把这条链放进对应剧集/章节。
+        val snapshot = BurstTaskStore(context).getSnapshot(chainId)
         var written = 0
         answer.value.files.filter { it.kind == "video" }.forEach { file ->
             file.promptId?.let { pid ->
-                SequenceStore.record(context, pid, chainId, name, file.index)
+                SequenceStore.record(
+                    context, pid, chainId, name, file.index,
+                    seriesId = snapshot?.seriesId.orEmpty(),
+                    chapterId = snapshot?.chapterId.orEmpty(),
+                    seriesName = snapshot?.seriesName.orEmpty(),
+                    chapterName = snapshot?.chapterName.orEmpty()
+                )
                 written += 1
             }
         }

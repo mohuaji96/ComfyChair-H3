@@ -48,7 +48,21 @@ data class BurstProject(
     val segments: List<BurstSegment> = emptyList(),
     // P1 预留
     val coverAssetId: String? = null,
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    // ---- 剧集 / 章节归属：旧独立项目都为空，行为与以前完全一样 ----
+    val seriesId: String = "",
+    val chapterId: String = "",
+    /** 在本章里的排列顺序，越小越靠前。 */
+    val chapterOrder: Int = 0,
+    /** 手动指定的起始段号；null 表示按上一项目自动接续。 */
+    val manualStartNumber: Int? = null,
+    /** 覆盖标记：为 true 时用本项目自己的值，否则跟随章节 → 剧集。 */
+    val ownWorkflow: Boolean = true,
+    val ownParamFields: Set<String> = emptySet(),
+    val ownLoras: Boolean = true,
+    val ownExtras: Boolean = true,
+    val inheritAssets: Boolean = false,
+    val inheritAudios: Boolean = false
 )
 
 /**
@@ -276,7 +290,17 @@ data class BurstTaskSnapshot(
      * `unknown_chain`，用户只能一条条试过去。记下来是为了让卡片自己说清楚，
      * 并把还能用的路（复制、重新提交快照）摆到明面上。
      */
-    val serverMissing: Boolean = false
+    val serverMissing: Boolean = false,
+    /** 提交时这条链第一段在全章里的段号；老记录没有，按 1 算。 */
+    val segmentStartNumber: Int = 1,
+    /**
+     * 提交那一刻所属的剧集与章节。图库按它分层、插件按它决定输出文件夹；
+     * 之后改名或移动项目都不改这几项，老记录是空串，留在第一层。
+     */
+    val seriesId: String = "",
+    val chapterId: String = "",
+    val seriesName: String = "",
+    val chapterName: String = ""
 ) {
     val taskId: String get() = id
     val projectName: String get() = name

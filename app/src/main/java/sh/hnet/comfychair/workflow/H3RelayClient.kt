@@ -367,7 +367,12 @@ object H3RelayClient {
          * watching: the phone saw a percentage and nothing else. `null` sends nothing, which
          * is what a plugin older than 1.3.13 does anyway.
          */
-        notifyClientId: String? = null
+        notifyClientId: String? = null,
+        /** 所属剧集与章节：插件 1.3.17 起按它把视频放进 剧集/章节/项目 三层文件夹，老插件忽略。 */
+        seriesId: String = "",
+        seriesName: String = "",
+        chapterId: String = "",
+        chapterName: String = ""
     ): JSONObject {
         val plan = JSONArray()
         segments.forEach { segment ->
@@ -390,7 +395,14 @@ object H3RelayClient {
             .put("templateId", templateId)
             .put("segments", segments.size)
             .put("plan", plan)
-            .put("numbering", JSONObject().put("prefix", project))
+            .put("numbering", JSONObject().put("prefix", project).apply {
+                if (seriesId.isNotBlank() && chapterId.isNotBlank()) {
+                    put("seriesId", seriesId)
+                    put("series", seriesName)
+                    put("chapterId", chapterId)
+                    put("chapter", chapterName)
+                }
+            })
             .apply {
                 // 单段最长等待由手机端发：插件按它掐掉卡住的段。不发就由插件用自己的默认值。
                 // 排队兜底同一个 policy，0 表示不限制；两个字段互不影响，插件分开计时。

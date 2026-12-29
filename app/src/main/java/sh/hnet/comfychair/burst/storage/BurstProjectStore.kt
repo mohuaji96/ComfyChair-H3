@@ -194,12 +194,21 @@ class BurstProjectStore(private val rootDir: File) {
         writeIndex(list)
     }
 
-    /** 这个文件是否还被别的项目或音频引用；换图后据此决定能不能删旧文件。 */
+    /** 这个文件是否还被别的项目、剧集或章节引用；换图后据此决定能不能删旧文件。 */
     fun isFileUsedByOtherProject(path: String, exceptProjectId: String): Boolean = synchronized(lock) {
-        val files = projectsDir.listFiles { f -> f.extension == "json" && f.name != "$exceptProjectId.json" } ?: return@synchronized false
-        files.any { f ->
+        val files = projectsDir.listFiles { f -> f.extension == "json" && f.name != "$exceptProjectId.json" }
+        val usedByProject = files?.any { f ->
             val p = runCatching { BurstProjectJson.parseProject(f.readText(Charsets.UTF_8)) }.getOrNull()
             p != null && (p.assets.any { it.localUri == path } || p.audios.any { it.localUri == path })
+        } == true
+        if (usedByProject) return@synchronized true
+        // 剧集/章节上的公共素材与音频同样在用这个文件，删项目时不能把它带走。
+        loadSeries().any { s ->
+            s.assets.any { it.localUri == path } ||
+                s.audios.any { it.localUri == path } ||
+                s.chapters.any { ch ->
+                    ch.assets.any { it.localUri == path } || ch.audios.any { it.localUri == path }
+                }
         }
     }
 
@@ -319,6 +328,11 @@ class BurstProjectStore(private val rootDir: File) {
             name = newName ?: "${original.name.ifBlank { fallbackName }}$copySuffix",
             createdAt = now,
             updatedAt = now,
+            // 副本排在本章末尾，起始号重新自动接续。
+            chapterOrder = if (original.chapterId.isNotBlank()) {
+                BurstNumbering.nextOrder(listProjects(), original.chapterId)
+            } else original.chapterOrder,
+            manualStartNumber = null,
             assets = newAssets,
             publicAssetIds = newPublicIds,
             audios = newAudios,
@@ -359,7 +373,7 @@ class BurstProjectStore(private val rootDir: File) {
         val known = project.assets.map { it.id }.toSet()
         val cleaned = assetIds.filter { it in known }.distinct().take(capacity.coerceAtLeast(0))
         val updated = project.copy(publicAssetIds = cleaned)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
     }
 
@@ -370,9 +384,31 @@ class BurstProjectStore(private val rootDir: File) {
      */
     fun detachPublicAsset(project: BurstProject, assetId: String): BurstProject {
         val updated = project.copy(publicAssetIds = project.publicAssetIds - assetId)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
     }
+
+    /** 只改内存里的名单，不落盘：剧集 / 章节配置页复用编辑器时用，存盘由调用方接手。 */
+    fun withoutPublicAsset(project: BurstProject, assetId: String): BurstProject =
+        project.copy(publicAssetIds = project.publicAssetIds - assetId)
+
+    /** 只改内存里的素材库，不落盘；规则与 removeAsset 一致，但不删文件。 */
+    fun withoutAsset(project: BurstProject, assetId: String): BurstProject = project.copy(
+        assets = project.assets.filter { it.id != assetId },
+        publicAssetIds = project.publicAssetIds - assetId,
+        segments = project.segments.map { seg ->
+            if (seg.ownAssetIds.contains(assetId) ||
+                seg.referencedAssetIds.contains(assetId) ||
+                seg.manualVideoUri == assetId
+            ) {
+                seg.copy(
+                    ownAssetIds = seg.ownAssetIds - assetId,
+                    referencedAssetIds = seg.referencedAssetIds - assetId,
+                    manualVideoUri = if (seg.manualVideoUri == assetId) null else seg.manualVideoUri
+                )
+            } else seg
+        }
+    )
 
     // ---- 素材库与引用维护 -------------------------------------------------------
 
@@ -384,7 +420,7 @@ class BurstProjectStore(private val rootDir: File) {
             addedAt = System.currentTimeMillis()
         )
         val updated = project.copy(assets = project.assets + asset)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated to asset
     }
 
@@ -410,7 +446,7 @@ class BurstProjectStore(private val rootDir: File) {
             } else asset
         }
         val updated = project.copy(assets = updatedAssets)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
     }
 
@@ -459,7 +495,7 @@ class BurstProjectStore(private val rootDir: File) {
                 } else seg
             }
         )
-        saveProject(updated)
+        saveEditedProject(updated)
         cleanupIfUnreferenced(target?.localUri, project.id)
         return updated
     }
@@ -486,7 +522,7 @@ class BurstProjectStore(private val rootDir: File) {
             addedAt = System.currentTimeMillis()
         )
         val updated = project.copy(audios = project.audios + audio)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated to audio
     }
 
@@ -499,16 +535,20 @@ class BurstProjectStore(private val rootDir: File) {
         val known = project.audios.map { it.id }.toSet()
         val cleaned = audioIds.filter { it in known }.distinct().take(capacity.coerceAtLeast(0))
         val updated = project.copy(publicAudioIds = cleaned)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
     }
 
     /** 从公共音频里去掉一条；分段仍可能引用它，所以文件不删。 */
     fun detachPublicAudio(project: BurstProject, audioId: String): BurstProject {
         val updated = project.copy(publicAudioIds = project.publicAudioIds - audioId)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
     }
+
+    /** 只改内存里的公共音频名单，不落盘：配置页复用编辑器时用。 */
+    fun withoutPublicAudio(project: BurstProject, audioId: String): BurstProject =
+        project.copy(publicAudioIds = project.publicAudioIds - audioId)
 
     /** 换掉一条音频：ID 不变，引用它的分段跟着换。 */
     fun replaceAudio(
@@ -529,7 +569,7 @@ class BurstProjectStore(private val rootDir: File) {
                 ) else audio
             }
         )
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
     }
 
@@ -556,7 +596,7 @@ class BurstProjectStore(private val rootDir: File) {
                 else seg
             }
         )
-        saveProject(updated)
+        saveEditedProject(updated)
         // 同一段音频可能被别的项目（或副本）引用：还有人用就只从本项目移除，不删磁盘文件。
         cleanupIfUnreferenced(target?.localUri, project.id)
         return updated
@@ -601,7 +641,9 @@ class BurstProjectStore(private val rootDir: File) {
                 name = "",
                 prompt = "",
                 durationSeconds = project.defaultParams.durationSeconds,
-                continuationMode = ContinuationMode.AUTO_TAIL,
+                // 有上一项目可接时，首段默认独立生成；要接上一段由用户自己选。
+                continuationMode = if (hasPredecessor(project)) ContinuationMode.NO_TAIL
+                else ContinuationMode.AUTO_TAIL,
                 manualVideoUri = null,
                 usePublicAssets = true,
                 ownAssetIds = emptyList(),
@@ -610,21 +652,21 @@ class BurstProjectStore(private val rootDir: File) {
         }
 
         val updated = project.copy(segments = project.segments + segment)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated to segment
     }
 
     fun updateSegment(project: BurstProject, segment: BurstSegment): BurstProject {
         val updatedSegs = project.segments.map { if (it.id == segment.id) segment else it }
         val updated = project.copy(segments = updatedSegs)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
     }
 
     fun removeSegment(project: BurstProject, segmentId: String): BurstProject {
         val updatedSegs = project.segments.filter { it.id != segmentId }
         val updated = project.copy(segments = updatedSegs)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
     }
 
@@ -634,7 +676,7 @@ class BurstProjectStore(private val rootDir: File) {
         val item = mutable.removeAt(fromIndex)
         mutable.add(toIndex, item)
         val updated = project.copy(segments = mutable)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
     }
 
@@ -660,8 +702,362 @@ class BurstProjectStore(private val rootDir: File) {
             } else seg
         }
         val updated = project.copy(segments = updatedSegs)
-        saveProject(updated)
+        saveEditedProject(updated)
         return updated
+    }
+
+    // ---- 剧集 / 章节 ------------------------------------------------------------
+
+    private fun seriesDir() = File(rootDir.parentFile ?: rootDir, "burst_series")
+
+    private fun tasksDir() = File(rootDir.parentFile ?: rootDir, "burst_tasks")
+
+    fun seriesStore(): BurstSeriesStore = BurstSeriesStore(seriesDir())
+
+    fun loadSeries(): List<BurstSeries> = seriesStore().loadAll()
+
+    /** 当前服务器之外不关心；任务快照只用来读已冻结段号与进度。 */
+    private fun allTaskSnapshots(): List<BurstTaskSnapshot> =
+        runCatching { BurstTaskStore(tasksDir()).listSnapshots() }.getOrDefault(emptyList())
+
+    /** 打开编辑器前把继承结果合成一份普通项目。 */
+    fun resolveForEdit(project: BurstProject): BurstProject =
+        BurstResolver.resolve(project, loadSeries())
+
+    /**
+     * 编辑器保存的是「合成后的有效项目」。这里把改动折回存储形态：
+     * 与上次有效值不同的配置才记成本项目覆盖，上级素材不重复写进项目自己的素材表。
+     */
+    fun saveEditedProject(incoming: BurstProject): Boolean = synchronized(lock) {
+        val stored = loadProject(incoming.id)
+        if (stored == null || stored.chapterId.isBlank() || stored.seriesId.isBlank()) {
+            saveProject(incoming)
+            return true
+        }
+        val seriesList = loadSeries()
+        val s = BurstResolver.findSeries(seriesList, stored.seriesId)
+        val c = BurstResolver.findChapter(s, stored.chapterId)
+        if (s == null || c == null) {
+            saveProject(incoming)
+            return true
+        }
+        val parent = BurstResolver.parentOf(s, c)
+        val old = BurstResolver.resolve(stored, seriesList)
+
+        var next = stored.copy(
+            name = incoming.name,
+            segments = incoming.segments,
+            declarationAuto = incoming.declarationAuto,
+            archived = incoming.archived,
+            coverAssetId = incoming.coverAssetId,
+            chapterOrder = incoming.chapterOrder,
+            manualStartNumber = incoming.manualStartNumber
+        )
+
+        if (incoming.workflowId != old.workflowId) {
+            next = next.copy(ownWorkflow = true, workflowId = incoming.workflowId)
+        }
+
+        val ownFields = next.ownParamFields.toMutableSet()
+        var params = next.defaultParams
+        if (incoming.defaultParams.durationSeconds != old.defaultParams.durationSeconds) {
+            ownFields.add(BurstResolver.PARAM_DURATION)
+            params = params.copy(durationSeconds = incoming.defaultParams.durationSeconds)
+        }
+        if (incoming.defaultParams.steps != old.defaultParams.steps) {
+            ownFields.add(BurstResolver.PARAM_STEPS)
+            params = params.copy(steps = incoming.defaultParams.steps)
+        }
+        if (incoming.defaultParams.aspect != old.defaultParams.aspect) {
+            ownFields.add(BurstResolver.PARAM_ASPECT)
+            params = params.copy(aspect = incoming.defaultParams.aspect)
+        }
+        if (incoming.defaultParams.resolution != old.defaultParams.resolution) {
+            ownFields.add(BurstResolver.PARAM_RESOLUTION)
+            params = params.copy(resolution = incoming.defaultParams.resolution)
+        }
+        next = next.copy(defaultParams = params, ownParamFields = ownFields)
+
+        if (incoming.loras != old.loras) {
+            next = next.copy(ownLoras = true, loras = incoming.loras)
+        }
+        if (incoming.extras != old.extras) {
+            next = next.copy(ownExtras = true, extras = incoming.extras)
+        }
+
+        // 上级素材只借用，不写进项目自己的素材表；项目自己加的图仍留在项目里。
+        val inheritedAssetIds = if (stored.inheritAssets) parent.assets.map { it.id }.toSet() else emptySet()
+        next = next.copy(
+            assets = incoming.assets.filterNot { it.id in inheritedAssetIds },
+            publicAssetIds = incoming.publicAssetIds.filterNot { it in inheritedAssetIds }
+        )
+        val inheritedAudioIds = if (stored.inheritAudios) parent.audios.map { it.id }.toSet() else emptySet()
+        next = next.copy(
+            audios = incoming.audios.filterNot { it.id in inheritedAudioIds },
+            publicAudioIds = incoming.publicAudioIds.filterNot { it in inheritedAudioIds }
+        )
+
+        saveProject(next)
+        true
+    }
+
+    /** 一章内按顺序排好的项目。 */
+    fun chapterProjects(chapterId: String): List<BurstProject> =
+        listProjects()
+            .filter { it.chapterId == chapterId }
+            .sortedWith(compareBy({ it.chapterOrder }, { it.createdAt }))
+
+    /** 一章的段号分配。 */
+    fun numberingForChapter(
+        chapterId: String,
+        projectsOverride: List<BurstProject>? = null
+    ): BurstNumbering.Result {
+        val projects = projectsOverride ?: chapterProjects(chapterId)
+        val frozen = BurstNumbering.frozenNumbers(allTaskSnapshots())
+        return BurstNumbering.numberChapter(projects, frozen)
+    }
+
+    /** 某个项目当前的段号表：分段 id → 全章段号。 */
+    fun numbersFor(project: BurstProject): Map<String, Int> {
+        if (project.chapterId.isBlank()) {
+            return project.segments.mapIndexed { i, s -> s.id to (i + 1) }.toMap()
+        }
+        val list = chapterProjects(project.chapterId)
+        val merged = if (list.any { it.id == project.id }) {
+            list.map { if (it.id == project.id) project else it }
+        } else {
+            list + project
+        }
+        return numberingForChapter(project.chapterId, merged).numbersFor(project.id)
+    }
+
+    fun startNumberFor(project: BurstProject): Int =
+        numbersFor(project).values.minOrNull() ?: 1
+
+    /** 拿某个项目改动后的样子去算，会不会撞上别的项目的段号。 */
+    fun conflictsFor(project: BurstProject): List<BurstNumbering.Conflict> {
+        if (project.chapterId.isBlank()) return emptyList()
+        val list = chapterProjects(project.chapterId)
+        val merged = if (list.any { it.id == project.id }) {
+            list.map { if (it.id == project.id) project else it }
+        } else {
+            list + project
+        }
+        return numberingForChapter(project.chapterId, merged).conflicts
+    }
+
+    /** 上一个有分段的项目（同章上一个，或上一章最后一个）；没有就返回 null。 */
+    fun previousSegmentOf(project: BurstProject): Pair<BurstProject, BurstSegment>? {
+        // 空项目没有分段可接，继续往前找真正有内容的那个。
+        var cur = predecessorProject(project)
+        val seen = mutableSetOf<String>()
+        while (cur != null && seen.add(cur.id)) {
+            val last = cur.segments.lastOrNull()
+            if (last != null) return cur to last
+            cur = predecessorProject(cur)
+        }
+        return null
+    }
+
+    fun hasPredecessor(project: BurstProject): Boolean = previousSegmentOf(project) != null
+
+    fun predecessorProject(project: BurstProject): BurstProject? {
+        if (project.chapterId.isBlank() || project.seriesId.isBlank()) return null
+        val s = BurstResolver.findSeries(loadSeries(), project.seriesId) ?: return null
+        val chapterIdx = s.chapters.indexOfFirst { it.id == project.chapterId }
+        if (chapterIdx < 0) return null
+        val same = chapterProjects(project.chapterId).filter { it.id != project.id }
+        val earlier = same.filter {
+            it.chapterOrder < project.chapterOrder ||
+                (it.chapterOrder == project.chapterOrder && it.createdAt < project.createdAt)
+        }
+        earlier.maxWithOrNull(compareBy({ it.chapterOrder }, { it.createdAt }))?.let { return it }
+        for (i in chapterIdx - 1 downTo 0) {
+            val list = chapterProjects(s.chapters[i].id)
+            list.lastOrNull()?.let { return it }
+        }
+        return null
+    }
+
+    /** 在章节里新建项目：默认全部跟随上级，排在章节末尾。 */
+    fun createProjectInChapter(
+        seriesId: String,
+        chapterId: String,
+        name: String = "",
+        defaultParams: BurstDefaultParams = BurstDefaultParams(),
+        workflowId: String = ""
+    ): BurstProject = synchronized(lock) {
+        val order = BurstNumbering.nextOrder(listProjects(), chapterId)
+        val created = createBlankProject(name = name, defaultParams = defaultParams, workflowId = workflowId)
+        val updated = BurstResolver.inheritingDefaults(created).copy(
+            seriesId = seriesId,
+            chapterId = chapterId,
+            chapterOrder = order
+        )
+        saveProject(updated)
+        updated
+    }
+
+    /**
+     * 老项目加入章节：原有配置与素材全部算项目自己的覆盖，不自动插入上级素材；
+     * 首段原来的自动尾帧在独立项目里等于独立生成，迁入后改成独立，保持原有效果。
+     */
+    fun joinChapter(projectId: String, seriesId: String, chapterId: String): BurstProject? = synchronized(lock) {
+        val p = loadProject(projectId) ?: return null
+        val order = BurstNumbering.nextOrder(listProjects(), chapterId)
+        val normalizedSegments = p.segments.mapIndexed { idx, seg ->
+            if (idx == 0 && seg.continuationMode == ContinuationMode.AUTO_TAIL) {
+                seg.copy(continuationMode = ContinuationMode.NO_TAIL)
+            } else seg
+        }
+        val updated = BurstResolver.ownEverything(p).copy(
+            seriesId = seriesId,
+            chapterId = chapterId,
+            chapterOrder = order,
+            manualStartNumber = null,
+            segments = normalizedSegments
+        )
+        saveProject(updated)
+        updated
+    }
+
+    data class MovePreview(
+        val targetSeriesId: String,
+        val targetChapterId: String,
+        /** 未覆盖的配置会跟着新章节变；空表示有效配置不变。 */
+        val changes: List<String>,
+        val conflicts: List<BurstNumbering.Conflict>
+    )
+
+    /**
+     * 移动后的候选项目：从独立项目迁入章节时，原有配置全部算项目自己的覆盖、
+     * 首段原自动尾帧改独立；本来就在章节里的项目只换归属，保留原有覆盖标记。
+     */
+    private fun movedCandidate(
+        p: BurstProject,
+        targetSeriesId: String,
+        targetChapterId: String,
+        order: Int
+    ): BurstProject {
+        val base = if (p.chapterId.isBlank()) {
+            val normalized = p.segments.mapIndexed { idx, seg ->
+                if (idx == 0 && seg.continuationMode == ContinuationMode.AUTO_TAIL) {
+                    seg.copy(continuationMode = ContinuationMode.NO_TAIL)
+                } else seg
+            }
+            BurstResolver.ownEverything(p).copy(segments = normalized, manualStartNumber = null)
+        } else p
+        return base.copy(
+            seriesId = targetSeriesId,
+            chapterId = targetChapterId,
+            chapterOrder = order
+        )
+    }
+
+    /** 移动前预览：继承配置会变哪几项、段号会不会撞。 */
+    fun previewMove(projectId: String, targetSeriesId: String, targetChapterId: String): MovePreview? {
+        val p = loadProject(projectId) ?: return null
+        val seriesList = loadSeries()
+        val old = BurstResolver.resolve(p, seriesList)
+        val moved = movedCandidate(
+            p, targetSeriesId, targetChapterId,
+            BurstNumbering.nextOrder(listProjects(), targetChapterId)
+        )
+        val newResolved = BurstResolver.resolve(moved, seriesList)
+        val changes = mutableListOf<String>()
+        if (newResolved.workflowId != old.workflowId) changes.add("workflow")
+        if (newResolved.defaultParams != old.defaultParams) changes.add("params")
+        if (newResolved.loras != old.loras) changes.add("loras")
+        if (newResolved.extras != old.extras) changes.add("extras")
+        if (newResolved.assets.map { it.id } != old.assets.map { it.id } ||
+            newResolved.publicAssetIds != old.publicAssetIds
+        ) changes.add("assets")
+        if (newResolved.audios.map { it.id } != old.audios.map { it.id } ||
+            newResolved.publicAudioIds != old.publicAudioIds
+        ) changes.add("audios")
+        val target = chapterProjects(targetChapterId).filter { it.id != projectId } + moved
+        val frozen = BurstNumbering.frozenNumbers(allTaskSnapshots())
+        val conflicts = BurstNumbering.numberChapter(target, frozen).conflicts
+        return MovePreview(targetSeriesId, targetChapterId, changes, conflicts)
+    }
+
+    /** 把项目移到另一章节；撞号时不移动并返回冲突。 */
+    fun moveToChapter(projectId: String, targetSeriesId: String, targetChapterId: String): MoveResult = synchronized(lock) {
+        val preview = previewMove(projectId, targetSeriesId, targetChapterId)
+            ?: return MoveResult.Missing
+        if (preview.conflicts.isNotEmpty()) return MoveResult.Conflicts(preview.conflicts)
+        val p = loadProject(projectId) ?: return MoveResult.Missing
+        val moved = movedCandidate(
+            p, targetSeriesId, targetChapterId,
+            BurstNumbering.nextOrder(listProjects(), targetChapterId)
+        )
+        saveProject(moved)
+        MoveResult.Moved(moved, preview.changes)
+    }
+
+    sealed interface MoveResult {
+        data class Moved(val project: BurstProject, val changes: List<String>) : MoveResult
+        data class Conflicts(val conflicts: List<BurstNumbering.Conflict>) : MoveResult
+        data object Missing : MoveResult
+    }
+
+    /**
+     * 解除章节归属：先把继承到的有效配置固定进项目，再删组织关系。
+     * 项目内容、任务记录、生成结果都不动。
+     */
+    /** 单个项目移出剧集：先把有效配置固定进项目，再清归属，生成效果不变。 */
+    fun detachProject(projectId: String): BurstProject? = synchronized(lock) {
+        val p = loadProject(projectId) ?: return null
+        val updated = BurstResolver.materialize(p, loadSeries())
+        saveProject(updated)
+        updated
+    }
+
+    /** 这个项目有没有已提交过的分段（段号已冻结）。 */
+    fun hasFrozenSegments(project: BurstProject): Boolean {
+        val frozen = BurstNumbering.frozenNumbers(allTaskSnapshots())
+        return project.segments.any { it.id in frozen }
+    }
+
+    /** 这张图是不是从剧集/章节继承来的：继承素材在项目里不能单独删改。 */
+    fun isInheritedAsset(project: BurstProject, assetId: String): Boolean {
+        if (project.chapterId.isBlank() || !project.inheritAssets) return false
+        val s = BurstResolver.findSeries(loadSeries(), project.seriesId) ?: return false
+        val c = BurstResolver.findChapter(s, project.chapterId) ?: return false
+        return BurstResolver.parentOf(s, c).assets.any { it.id == assetId }
+    }
+
+    /** 这条音频是不是从剧集/章节继承来的。 */
+    fun isInheritedAudio(project: BurstProject, audioId: String): Boolean {
+        if (project.chapterId.isBlank() || !project.inheritAudios) return false
+        val s = BurstResolver.findSeries(loadSeries(), project.seriesId) ?: return false
+        val c = BurstResolver.findChapter(s, project.chapterId) ?: return false
+        return BurstResolver.parentOf(s, c).audios.any { it.id == audioId }
+    }
+
+    fun detachChapter(seriesId: String, chapterId: String) = synchronized(lock) {
+        val seriesList = loadSeries()
+        listProjects()
+            .filter { it.seriesId == seriesId && it.chapterId == chapterId }
+            .forEach { p -> saveProject(BurstResolver.materialize(p, seriesList)) }
+        seriesStore().deleteChapter(seriesId, chapterId)
+    }
+
+    fun detachSeries(seriesId: String) = synchronized(lock) {
+        val seriesList = loadSeries()
+        listProjects()
+            .filter { it.seriesId == seriesId }
+            .forEach { p -> saveProject(BurstResolver.materialize(p, seriesList)) }
+        seriesStore().deleteSeries(seriesId)
+    }
+
+    /** 编辑器里「恢复跟随上级」：重置覆盖标记，重新合成有效项目。 */
+    fun restoreFollowParent(projectId: String): BurstProject? = synchronized(lock) {
+        val p = loadProject(projectId) ?: return null
+        if (p.chapterId.isBlank()) return p
+        val updated = BurstResolver.followParent(p)
+        saveProject(updated)
+        BurstResolver.resolve(updated, loadSeries())
     }
 
     private fun BurstProject.toSummary() = BurstProjectSummary(

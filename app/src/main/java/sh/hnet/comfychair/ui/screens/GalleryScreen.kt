@@ -127,6 +127,9 @@ import sh.hnet.comfychair.util.GalleryColumns
 import sh.hnet.comfychair.util.PinchSteps
 import sh.hnet.comfychair.util.showsMissingPlaceholder
 import sh.hnet.comfychair.ui.navigation.GalleryBackStep
+import sh.hnet.comfychair.ui.navigation.GalleryFirstRow
+import sh.hnet.comfychair.ui.navigation.GallerySequenceFolder
+import sh.hnet.comfychair.ui.navigation.GalleryTree
 import sh.hnet.comfychair.ui.navigation.GalleryHistory
 import sh.hnet.comfychair.ui.navigation.GallerySpot
 import sh.hnet.comfychair.ui.navigation.galleryBackStep
@@ -197,8 +200,10 @@ fun GalleryScreen(
     val sequenceIds by galleryViewModel.sequenceIds.collectAsState()
     LaunchedEffect(Unit) { galleryViewModel.reloadSequences(context) }
 
-    // 连拍页先进「项目文件夹」，点开某一个才看它的分段。空串代表还在文件夹层。
-    // 换分类时收起（见分类按钮）；页面重建后回来还停在原来打开的文件夹
+    // 连拍页按 剧集 → 章节 → 项目文件夹 → 分段 逐级进入：三个空串代表还在第一层。
+    // 换分类时收起（见分类按钮）；页面重建后回来还停在原来打开的那一层
+    var openSeriesId by rememberSaveable { mutableStateOf("") }
+    var openChapterId by rememberSaveable { mutableStateOf("") }
     var openChainId by rememberSaveable { mutableStateOf("") }
     // 换分类也算一步：记下换之前停的那一屏（分类与打开的文件夹），返回时原样放回
     var categoryHistory by rememberSaveable(stateSaver = galleryHistorySaver) { mutableStateOf(GalleryHistory()) }
@@ -208,12 +213,16 @@ fun GalleryScreen(
         val chainOf = HashMap<String, String>()
         val folders = SequenceStore.groups(context).map { group ->
             group.entries.forEach { chainOf[it.promptId] = group.chainId }
-            SequenceFolder(
+            GallerySequenceFolder(
                 chainId = group.chainId,
                 name = group.name,
                 at = group.at,
                 count = group.entries.size,
-                lastPosition = group.entries.maxOfOrNull { it.position } ?: group.entries.size
+                lastPosition = group.entries.maxOfOrNull { it.position } ?: group.entries.size,
+                seriesId = group.seriesId,
+                chapterId = group.chapterId,
+                seriesName = group.seriesName,
+                chapterName = group.chapterName
             )
         }
         chainOf to folders
@@ -240,22 +249,31 @@ fun GalleryScreen(
         }
     }
 
-    // 文件夹层：连拍页还没点进某一个项目。
+    // 文件夹层：连拍页还没点进某一个项目（停在剧集、章节、项目列表上都算）。
     val showingFolders = category == GalleryCategory.SEQUENCE && openChainId.isEmpty()
-    val inFolder = category == GalleryCategory.SEQUENCE && openChainId.isNotEmpty()
+    val inFolder = category == GalleryCategory.SEQUENCE &&
+        (openChainId.isNotEmpty() || openChapterId.isNotEmpty() || openSeriesId.isNotEmpty())
 
     // 返回一步步收：先退出多选，再退出连拍文件夹，再退回上一个分类；都没有才交给外层（回起始页签或退出主界面）。
     // 左上角的叉、文件夹的返回按钮和系统返回走的是同一条
     val backAStep: () -> Unit = {
         when (galleryBackStep(uiState.isSelectionMode, inFolder, categoryHistory.canReturn)) {
             GalleryBackStep.CLEAR_SELECTION -> galleryViewModel.clearSelection()
-            GalleryBackStep.LEAVE_FOLDER -> openChainId = ""
+            GalleryBackStep.LEAVE_FOLDER -> when {
+                // 一次退一层：项目 → 章节 → 剧集 → 第一层
+                openChainId.isNotEmpty() -> openChainId = ""
+                openChapterId.isNotEmpty() -> openChapterId = ""
+                else -> openSeriesId = ""
+            }
             GalleryBackStep.PREVIOUS_CATEGORY -> {
                 val previous = categoryHistory.previous()
                 if (previous != null) {
                     categoryHistory = categoryHistory.dropLast()
                     categoryName = previous.category
-                    openChainId = previous.folder
+                    val (series, chapter, chain) = GalleryTree.decodePath(previous.folder)
+                    openSeriesId = series
+                    openChapterId = chapter
+                    openChainId = chain
                 }
             }
             GalleryBackStep.PASS_TO_HOST -> Unit
@@ -663,10 +681,14 @@ fun GalleryScreen(
                     selected = category == option,
                     onClick = {
                         if (categoryName != option.name) {
-                            // 先把换之前停的那一屏记下来，返回能一步步退回上一个分类
-                            categoryHistory = categoryHistory.push(GallerySpot(categoryName, openChainId))
+                            // 先把换之前停的那一屏记下来（连拍要记住停在哪剧集、哪章、哪个项目）
+                            categoryHistory = categoryHistory.push(
+                                GallerySpot(categoryName, GalleryTree.encodePath(openSeriesId, openChapterId, openChainId))
+                            )
                             categoryName = option.name
                             // 真的换了分类才收起连拍文件夹
+                            openSeriesId = ""
+                            openChapterId = ""
                             openChainId = ""
                         }
                         // Selection is invisible once it is filtered out, and deleting what the
@@ -706,12 +728,14 @@ fun GalleryScreen(
             }
             NoOverscrollContainer(modifier = Modifier.fillMaxSize()) {
                 if (showingFolders) {
-                    SequenceFolderList(
+                    SequenceBrowser(
                         folders = sequenceFolders,
-                        totalByChain = remember(sequenceFolders) {
-                            sequenceFolders.associate { it.chainId to it.count }
-                        },
-                        onOpen = { openChainId = it },
+                        openSeriesId = openSeriesId,
+                        openChapterId = openChapterId,
+                        onOpenSeries = { openSeriesId = it },
+                        onOpenChapter = { openChapterId = it },
+                        onOpenProject = { openChainId = it },
+                        onBack = backAStep,
                         modifier = Modifier.fillMaxSize()
                     )
                     return@NoOverscrollContainer
@@ -744,7 +768,7 @@ fun GalleryScreen(
                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                             ) {
                                 Text(
-                                    text = "‹ " + stringResource(R.string.gallery_sequence_back),
+                                    text = "‹ " + stringResource(R.string.gallery_sequence_back_parent),
                                     style = MaterialTheme.typography.labelLarge
                                 )
                             }
@@ -1249,29 +1273,129 @@ private fun formatPlaybackTime(ms: Long, roundUp: Boolean = false): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
 }
 
-/** 连拍页文件夹层用的摘要：一条链一行。 */
-private data class SequenceFolder(
-    val chainId: String,
-    val name: String,
-    val at: Long,
-    val count: Int,
-    val lastPosition: Int
+/** 连拍页一层里的一张卡：剧集、章节、项目文件夹长得一样，只是图标与副标题不同。 */
+private data class SequenceCard(
+    val key: String,
+    val icon: String,
+    val title: String,
+    val detail: String,
+    val warn: Boolean = false,
+    val onClick: () -> Unit
 )
 
 /**
- * 连拍页的第一层：按项目分组。
+ * 连拍页的三层浏览：第一层是剧集与独立项目平列，点进剧集看章节，点进章节看项目文件夹；
+ * 点开项目文件夹才进原来的分段网格。
  *
- * 以前这一页直接把所有连拍视频平铺，几个项目的分段混在一起，分不出哪几段属于同一次连拍。
- * 现在一条链一行，点进去才看分段；缺段数按「已登记的最大段号 - 已有段数」算。
+ * 没有剧集章节信息的老链与独立项目留在第一层，和剧集卡排在同一列里，避免老视频找不到。
  */
 @Composable
-private fun SequenceFolderList(
-    folders: List<SequenceFolder>,
-    totalByChain: Map<String, Int>,
-    onOpen: (String) -> Unit,
+private fun SequenceBrowser(
+    folders: List<GallerySequenceFolder>,
+    openSeriesId: String,
+    openChapterId: String,
+    onOpenSeries: (String) -> Unit,
+    onOpenChapter: (String) -> Unit,
+    onOpenProject: (String) -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (folders.isEmpty()) {
+    when {
+        openSeriesId.isEmpty() -> {
+            val cards = GalleryTree.firstLevelOf(folders).map { row ->
+                when (row) {
+                    is GalleryFirstRow.Series -> SequenceCard(
+                        key = "series:" + row.group.id,
+                        icon = "🎞",
+                        title = row.group.name.ifBlank { stringResource(R.string.gallery_sequence_series_default) },
+                        detail = stringResource(
+                            R.string.gallery_sequence_series_summary,
+                            row.group.chapterCount,
+                            row.group.projectCount,
+                            row.group.videoCount
+                        ),
+                        onClick = { onOpenSeries(row.group.id) }
+                    )
+                    is GalleryFirstRow.Project -> projectFolderCard(row.folder) { onOpenProject(row.folder.chainId) }
+                }
+            }
+            SequenceCardList(
+                cards = cards,
+                heading = null,
+                onBack = null,
+                empty = stringResource(R.string.gallery_sequence_projects_empty),
+                modifier = modifier
+            )
+        }
+        openChapterId.isEmpty() -> {
+            val cards = GalleryTree.chaptersOf(folders, openSeriesId).map { chapter ->
+                SequenceCard(
+                    key = "chapter:" + chapter.id,
+                    icon = "📁",
+                    title = chapter.name.ifBlank { stringResource(R.string.gallery_sequence_chapter_default) },
+                    detail = stringResource(
+                        R.string.gallery_sequence_chapter_summary,
+                        chapter.projectCount,
+                        chapter.videoCount
+                    ),
+                    onClick = { onOpenChapter(chapter.id) }
+                )
+            }
+            val heading = folders.firstOrNull { it.seriesId == openSeriesId }?.seriesName.orEmpty()
+            SequenceCardList(
+                cards = cards,
+                heading = heading.takeIf { it.isNotBlank() },
+                onBack = onBack,
+                empty = stringResource(R.string.gallery_sequence_chapters_empty),
+                modifier = modifier
+            )
+        }
+        else -> {
+            val cards = GalleryTree.projectsOf(folders, openSeriesId, openChapterId)
+                .map { projectFolderCard(it) { onOpenProject(it.chainId) } }
+            val heading = folders
+                .firstOrNull { it.seriesId == openSeriesId && it.chapterId == openChapterId }
+                ?.chapterName.orEmpty()
+            SequenceCardList(
+                cards = cards,
+                heading = heading.takeIf { it.isNotBlank() },
+                onBack = onBack,
+                empty = stringResource(R.string.gallery_sequence_projects_empty),
+                modifier = modifier
+            )
+        }
+    }
+}
+
+@Composable
+private fun projectFolderCard(folder: GallerySequenceFolder, onClick: () -> Unit): SequenceCard {
+    val missing = (folder.lastPosition - folder.count).coerceAtLeast(0)
+    val detail = buildString {
+        append(stringResource(R.string.gallery_sequence_project_count, folder.count))
+        if (missing > 0) {
+            append(" · ")
+            append(stringResource(R.string.gallery_sequence_missing, missing))
+        }
+    }
+    return SequenceCard(
+        key = "project:" + folder.chainId,
+        icon = "🎬",
+        title = folder.name.ifBlank { folder.chainId },
+        detail = detail,
+        warn = missing > 0,
+        onClick = onClick
+    )
+}
+
+@Composable
+private fun SequenceCardList(
+    cards: List<SequenceCard>,
+    heading: String?,
+    onBack: (() -> Unit)?,
+    empty: String,
+    modifier: Modifier = Modifier
+) {
+    if (cards.isEmpty() && onBack == null) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
@@ -1282,7 +1406,7 @@ private fun SequenceFolderList(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = stringResource(R.string.gallery_sequence_projects_empty),
+                    text = empty,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1296,11 +1420,56 @@ private fun SequenceFolderList(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        lazyItems(folders, key = { it.chainId }) { folder ->
+        if (onBack != null) {
+            item(key = "back") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onBack,
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                    ) {
+                        Text(
+                            text = "‹ " + stringResource(R.string.gallery_sequence_back_parent),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    if (!heading.isNullOrBlank()) {
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = heading,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+        if (cards.isEmpty()) {
+            item(key = "empty") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 40.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = empty,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        lazyItems(cards, key = { it.key }) { card ->
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOpen(folder.chainId) },
+                    .clickable { card.onClick() },
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
@@ -1309,29 +1478,21 @@ private fun SequenceFolderList(
                     modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = "🎬", fontSize = 22.sp)
+                    Text(text = card.icon, fontSize = 22.sp)
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = folder.name.ifBlank { folder.chainId },
+                            text = card.title,
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(2.dp))
-                        val have = totalByChain[folder.chainId] ?: folder.count
-                        val missing = (folder.lastPosition - have).coerceAtLeast(0)
                         Text(
-                            text = buildString {
-                                append(stringResource(R.string.gallery_sequence_project_count, have))
-                                if (missing > 0) {
-                                    append(" · ")
-                                    append(stringResource(R.string.gallery_sequence_missing, missing))
-                                }
-                            },
+                            text = card.detail,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (missing > 0) MaterialTheme.colorScheme.error
+                            color = if (card.warn) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

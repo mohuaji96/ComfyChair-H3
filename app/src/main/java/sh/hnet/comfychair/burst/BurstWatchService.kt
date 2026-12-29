@@ -27,6 +27,7 @@ import kotlin.coroutines.resume
 import sh.hnet.comfychair.ComfyUIClient
 import sh.hnet.comfychair.MainContainerActivity
 import sh.hnet.comfychair.R
+import sh.hnet.comfychair.burst.model.BurstNumbering
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.burst.storage.BurstTaskStore
 import sh.hnet.comfychair.burst.ui.BurstTaskCoordinator
@@ -266,11 +267,12 @@ class BurstWatchService : Service() {
         val head = liveBursts.firstOrNull { it.status == "running" || it.status == "stopping" }
             ?: liveBursts.firstOrNull()
         if (head != null) {
+            val startNumber = head.segmentStartNumber.coerceAtLeast(1)
             val base = getString(
-                R.string.h3_burst_watch_progress,
+                R.string.h3_burst_watch_progress_g,
                 head.name,
-                head.currentSegment.coerceAtLeast(1),
-                head.totalSegments.coerceAtLeast(1)
+                BurstNumbering.format(startNumber + head.currentSegment.coerceAtLeast(1) - 1),
+                BurstNumbering.format(startNumber + head.totalSegments.coerceAtLeast(1) - 1)
             )
             val extra = (liveBursts.size - 1) + activeGeneralCount
             return if (extra > 0) base + " " + getString(R.string.h3_burst_watch_more, extra) else base

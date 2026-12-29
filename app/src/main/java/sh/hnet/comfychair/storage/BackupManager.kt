@@ -14,6 +14,7 @@ import sh.hnet.comfychair.R
 import sh.hnet.comfychair.burst.model.BurstProject
 import sh.hnet.comfychair.burst.model.BurstTaskSnapshot
 import sh.hnet.comfychair.burst.storage.BurstProjectJson
+import sh.hnet.comfychair.burst.storage.BurstSeriesJson
 import sh.hnet.comfychair.model.Server
 import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.util.GalleryColumns
@@ -998,6 +999,7 @@ class BackupManager(private val context: Context) {
     private fun readBurst(): JSONObject = JSONObject().apply {
         put("projects", readJsonTree("burst_projects"))
         put("tasks", readJsonTree("burst_tasks"))
+        put("series", readJsonTree("burst_series"))
         val assets = JSONArray()
         val skipped = JSONArray()
         var budget = BURST_ASSET_BUDGET_BYTES
@@ -1115,6 +1117,11 @@ class BackupManager(private val context: Context) {
                     serverIdMapping
                 )
             )
+        }
+        writeBurstTree("burst_series", burst.optJSONArray("series"), skippedProjects) { text ->
+            val list = runCatching { BurstSeriesJson.parseAll(text) }.getOrNull() ?: return@writeBurstTree null
+            val scrubbed = list.map { BurstRestoreRules.scrubSeriesAssets(it, folder, kept) }
+            BurstSeriesJson.serializeAll(scrubbed)
         }
         // 恢复完项目文件后重建列表（索引不随备份走）：新恢复出来的项目才会出现在项目中心。
         sh.hnet.comfychair.burst.storage.BurstProjectStore(context).let { it.invalidateSummaries(); it.listSummaries() }
