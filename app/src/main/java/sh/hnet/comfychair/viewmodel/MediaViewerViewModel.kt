@@ -337,7 +337,14 @@ class MediaViewerViewModel : ViewModel() {
             val requestedIndex = index
             viewModelScope.launch {
                 MediaCache.awaitPrefetchCompletion(key)
-                showFromCache(requestedIndex, item, key)
+                val stillShowing = isStillShowing(requestedIndex, key.keyString)
+                val cached = if (item.isVideo) MediaCache.getCachedVideoUri(key) != null else MediaCache.getBitmap(key) != null
+                if (stillShowing && cached) {
+                    showFromCache(requestedIndex, item, key)
+                } else if (stillShowing) {
+                    // The prefetch ended without producing bytes (failed, cancelled or cache cleared).
+                    loadCurrentItem()
+                }
             }
         } else {
             // Content not cached - load from server

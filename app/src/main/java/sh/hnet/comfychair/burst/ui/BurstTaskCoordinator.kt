@@ -31,6 +31,24 @@ import sh.hnet.comfychair.util.LoraTriggerAssembly
 import java.io.File
 import java.util.UUID
 
+/** Process-wide guard so rapid double taps on Submit only start one submission per project. */
+object BurstSubmitGate {
+    private val _active = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    val active: kotlinx.coroutines.flow.StateFlow<Set<String>> = _active
+
+    @Synchronized
+    fun tryBegin(key: String): Boolean {
+        if (key in _active.value) return false
+        _active.value = _active.value + key
+        return true
+    }
+
+    @Synchronized
+    fun end(key: String) {
+        _active.value = _active.value - key
+    }
+}
+
 /**
  * 连拍任务提交通讯与状态协调器
  */
@@ -120,11 +138,35 @@ object BurstTaskCoordinator {
     }
 
     /**
+     * Public entry: one in-flight submission per project at a time. A second tap returns a
+     * failure immediately instead of uploading everything and creating another chain.
+     */
+    suspend fun buildAndSubmitProject(
+        context: Context,
+        client: ComfyUIClient,
+        project: BurstProject,
+        taskStore: BurstTaskStore,
+        templateId: String = "",
+        chainId: String? = null,
+        projectStore: BurstProjectStore? = null
+    ): Result<BurstTaskSnapshot> {
+        val key = project.id
+        if (!BurstSubmitGate.tryBegin(key)) {
+            return Result.failure(Exception(context.getString(R.string.h3_burst_submitting_toast)))
+        }
+        return try {
+            buildAndSubmitProjectLocked(context, client, project, taskStore, templateId, chainId, projectStore)
+        } finally {
+            BurstSubmitGate.end(key)
+        }
+    }
+
+    /**
      * @param chainId the id an earlier attempt used, when this is a retry. Reusing it is what
      *   keeps a retry from becoming a second chain: the server already knows the first one,
      *   and answers `duplicate_chain` instead of rendering the same segments again.
      */
-    suspend fun buildAndSubmitProject(
+    private suspend fun buildAndSubmitProjectLocked(
         context: Context,
         client: ComfyUIClient,
         project: BurstProject,

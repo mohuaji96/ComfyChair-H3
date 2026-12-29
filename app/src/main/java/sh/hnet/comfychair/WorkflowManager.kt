@@ -1591,9 +1591,10 @@ object WorkflowManager {
      */
     private fun extractPlaceholdersFromJson(jsonContent: String): Set<String> {
         val placeholderRegex = """\{\{(\w+)\}\}""".toRegex()
-        return placeholderRegex.findAll(jsonContent)
-            .map { it.groupValues[1] }
-            .toSet()
+        val legacyMarker = """reference_image_(\d+)\.png \[input]""".toRegex()
+        val named = placeholderRegex.findAll(jsonContent).map { it.groupValues[1] }
+        val legacy = legacyMarker.findAll(jsonContent).map { "reference_image_${it.groupValues[1]}" }
+        return (named + legacy).toSet()
     }
 
     /**

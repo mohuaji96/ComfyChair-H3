@@ -35,9 +35,12 @@ object H3PendingPolicy {
         endpoint: String,
         queuedIds: Set<String>?,
         inHistory: Boolean,
-        now: Long
+        now: Long,
+        currentServerId: String = ""
     ): PendingVerdict {
-        if (job.serverId.isNotEmpty() && job.serverId != endpoint) return PendingVerdict.DROP
+        if (job.serverId.isNotEmpty() && job.serverId != endpoint && job.serverId != currentServerId) {
+            return PendingVerdict.DROP
+        }
         if (inHistory) return PendingVerdict.FINISHED
         val age = now - job.submittedAt
         if (job.submittedAt > 0 && age in 0..FRESH_GRACE_MS) return PendingVerdict.LIVE

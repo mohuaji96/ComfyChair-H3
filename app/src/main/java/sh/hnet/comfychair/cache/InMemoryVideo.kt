@@ -59,6 +59,11 @@ object InMemoryVideo {
         return context.contentResolver.openInputStream(uri)
     }
 
+    /** Points a MediaMetadataRetriever at bytes already held in RAM. */
+    fun setDataSource(retriever: MediaMetadataRetriever, bytes: ByteArray) {
+        retriever.setDataSource(ByteArrayMediaDataSource(bytes))
+    }
+
     /** Points a MediaMetadataRetriever at any video URI; in-memory URIs are read from RAM. */
     fun setDataSource(retriever: MediaMetadataRetriever, context: Context, uri: Uri) {
         if (isInMemory(uri)) {

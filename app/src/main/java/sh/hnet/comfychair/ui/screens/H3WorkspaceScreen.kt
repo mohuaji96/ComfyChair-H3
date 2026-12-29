@@ -141,11 +141,10 @@ fun H3WorkspaceScreen(
             if (live == null) kotlinx.coroutines.delay(1500)
         }
         val endpoint = live.getBaseUrl().orEmpty()
+        val currentServerId = sh.hnet.comfychair.connection.ConnectionManager.currentServerId.orEmpty()
         pendingStore.pending().forEach { job ->
-            // 任务只在它提交时那台服务器上找：换了服务器就不拿旧编号去新服务器查，
-            // 这条记录也不会再有任何结果，直接删掉，免得被后台通知当成还在跑的任务。
-            if (job.serverId.isNotEmpty() && job.serverId != endpoint) {
-                runCatching { pendingStore.remove(job.promptId) }
+            // 任务只在它提交时那台服务器上找；其他服务器的记录保留下来，切回去还能看到。
+            if (job.serverId.isNotEmpty() && job.serverId != endpoint && job.serverId != currentServerId) {
                 return@forEach
             }
             live.fetchHistory(job.promptId) { json ->

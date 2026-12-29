@@ -281,6 +281,11 @@ class StoryLibraryStore private constructor(
         markTemp.writeText(incoming.version, Charsets.UTF_8)
         steps += markTemp to importMark
         AtomicSwap.commit(steps)
+        // Whole-library replacement: old-base deletion/exclusion marks must not suppress
+        // words from the new library; custom words added by the user are kept.
+        excluded.clear()
+        removed.clear()
+        writeOverrides()
         republish(incoming)
         incoming
     }
@@ -318,7 +323,6 @@ class StoryLibraryStore private constructor(
             .getOrElse { return _library.value }
         if (workingFile.exists()) {
             runCatching { backupFile.writeText(workingFile.readText(Charsets.UTF_8), Charsets.UTF_8) }
-            workingFile.delete()
         }
         writeAtomic(workingFile, StoryLibraryJson.write(bundled))
         runCatching { importMark.delete() }

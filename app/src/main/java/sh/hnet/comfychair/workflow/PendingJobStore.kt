@@ -24,20 +24,20 @@ class PendingJobStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("h3_pending_jobs", Context.MODE_PRIVATE)
 
-    fun save(job: PendingJob) {
+    fun save(job: PendingJob) = synchronized(LOCK) {
         val all = load().toMutableMap()
         all[job.promptId] = job
         write(prune(all.values, System.currentTimeMillis(), job.promptId))
     }
 
-    fun updateState(promptId: String, state: String) {
+    fun updateState(promptId: String, state: String) = synchronized(LOCK) {
         val all = load().toMutableMap()
-        val existing = all[promptId] ?: return
+        val existing = all[promptId] ?: return@synchronized
         all[promptId] = existing.copy(state = state)
         write(all.values)
     }
 
-    fun remove(promptId: String) {
+    fun remove(promptId: String) = synchronized(LOCK) {
         val all = load().toMutableMap()
         all.remove(promptId)
         write(all.values)
@@ -86,10 +86,11 @@ class PendingJobStore(context: Context) {
                     .put("state", job.state)
             )
         }
-        prefs.edit().putString(KEY, arr.toString()).apply()
+        prefs.edit().putString(KEY, arr.toString()).commit()
     }
 
     companion object {
+        private val LOCK = Any()
         private const val KEY = "jobs"
 
         /** 还在等结果的两种状态；其余都是终态，留着没有用处。 */

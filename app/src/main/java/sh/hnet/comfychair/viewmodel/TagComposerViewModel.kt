@@ -695,7 +695,7 @@ class TagComposerViewModel(application: Application) : AndroidViewModel(applicat
                     // Keep both sheets as they are; only re-check keys that may have disappeared.
                     pruneOrRoll()
                 } else {
-                    stateStore.clear()
+                    stateStore.clearPicks()
                     stored[TagComposerState.MODE_SOLO] = emptyMap()
                     stored[TagComposerState.MODE_MULTI] = emptyMap()
                     picks = emptyMap()

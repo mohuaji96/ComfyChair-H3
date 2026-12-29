@@ -161,17 +161,15 @@ object MediaCache {
             videoDimensionsCache.clear()
             prefetchQueue.clear()
             inProgressKeys.clear()
+            // Wake viewers waiting on a prefetch instead of leaving them suspended forever.
+            val waiters = completionCallbacks.values.flatten()
             completionCallbacks.clear()
+            waiters.forEach { runCatching { it.invoke() } }
         } else {
-            // Switching TO memory-first (privacy mode): clear disk cache
-            // This ensures no gallery data persists on disk when user chooses memory-first
-            applicationContext?.let { context ->
-                try {
-                    getDiskCacheDir(context).deleteRecursively()
-                } catch (_: Exception) {
-                    // Ignore deletion failures
-                }
-            }
+            // Memory-first (persistent) and memory-only share the in-memory cache path; only
+            // MEMORY_ONLY may clear originals from disk, and its caller does that explicitly
+            // (MediaStoragePolicy.clearsResidualImageCache / MediaCache.deleteDiskCache).
+            // Deleting here wiped the disk cache every time persistent memory-first was chosen.
         }
 
         isMemoryFirstMode = enabled
@@ -651,7 +649,7 @@ object MediaCache {
         BitmapFactory.decodeFile(path, bounds)
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (bounds.outWidth / (sample * 2) >= maxPx && bounds.outHeight / (sample * 2) >= maxPx) {
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxPx) {
             sample *= 2
         }
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -1341,23 +1339,13 @@ object MediaCache {
             // Memory-first: return cached URI if available
             videoUriCache[keyStr]?.let { return it }
 
-            val bytes = videoCache.get(keyStr) ?: return null
+            videoCache.get(keyStr) ?: return null
 
-            return withContext(Dispatchers.IO) {
-                try {
-                    // Create temp file for playback, in the one folder the provider exposes
-                    val tempFile = ShareFiles.file(context, "playback_${keyStr.hashCode()}.mp4")
-                    tempFile.writeBytes(bytes)
-
-                    val uri = ShareFiles.uri(context, tempFile)
-
-                    // Cache the URI for future use
-                    videoUriCache[keyStr] = uri
-                    uri
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            // Memory-first playback reads straight from the RAM cache through InMemoryVideo;
+            // no playback_*.mp4 is written to ShareFiles.
+            val uri = InMemoryVideo.uriFor(keyStr) { videoCache.get(keyStr) }
+            videoUriCache[keyStr] = uri
+            return uri
         } else {
             // Disk-first: return URI directly to the cached file
             return withContext(Dispatchers.IO) {
@@ -1710,16 +1698,24 @@ object MediaCache {
      * @param context Android context for cache directory access
      */
     private fun extractVideoData(keyStr: String, videoBytes: ByteArray, context: Context): Pair<VideoDimensions?, Bitmap?> {
-        // Memory-first callers still supply bytes; write a temporary file and share the file-based
-        // extractor used by disk-first mode.
-        val tempFile = File.createTempFile("temp_meta_${keyStr.hashCode()}_", ".video", context.cacheDir)
+        // Memory-first callers supply bytes; read them through a MediaDataSource so nothing is
+        // written to cacheDir for extraction.
         return try {
-            writeAtomically(tempFile) { out -> out.write(videoBytes) }
-            extractVideoDataFromFile(tempFile)
+            val retriever = MediaMetadataRetriever()
+            try {
+                InMemoryVideo.setDataSource(retriever, videoBytes)
+                val thumbnail = retriever.getFrameAtTime(0)
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
+                    ?: thumbnail?.width ?: 0
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
+                    ?: thumbnail?.height ?: 0
+                val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+                Pair(VideoDimensions(width, height, durationMs), thumbnail)
+            } finally {
+                retriever.release()
+            }
         } catch (_: Exception) {
             Pair(null, null)
-        } finally {
-            tempFile.delete()
         }
     }
 

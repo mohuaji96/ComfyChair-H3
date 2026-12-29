@@ -266,6 +266,8 @@ fun MainNavHost(
                         .edit()
                         .putString("sourceSlot", slot)
                         .putString("sourceFile", uploaded)
+                        .putString("sourceServer", sh.hnet.comfychair.connection.ConnectionManager.currentServerId.orEmpty())
+                        .putLong("sourceAt", System.currentTimeMillis())
                         .apply()
                     MainRoute.H3Workspace
                 }

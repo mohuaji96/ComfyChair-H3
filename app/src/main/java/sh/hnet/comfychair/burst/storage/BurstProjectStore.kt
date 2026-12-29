@@ -248,12 +248,15 @@ class BurstProjectStore(private val rootDir: File) {
      * （素材库里存的是同一个本地路径），中途失败重交或等待重试都要靠它把图重新传一遍。
      * 只查「进行中」的快照；结束了的任务不会再读这些文件。
      */
-    private fun isFileUsedByActiveTask(path: String): Boolean {
+    fun isFileUsedByActiveTask(path: String): Boolean {
         val tasksDir = File(rootDir.parentFile ?: rootDir, "burst_tasks")
         if (!tasksDir.isDirectory) return false
         val snapshots = runCatching { BurstTaskStore(tasksDir).listSnapshots() }.getOrDefault(emptyList())
         return snapshots.any { snapshot ->
-            snapshot.status in BurstTaskSnapshot.LIVE_STATUSES && snapshot.snapshot?.let { project ->
+            // Protect any snapshot that can still be retried/resumed and needs local assets:
+            // live, paused, failed, unknown, stopped, needsReview, or completed+serverMissing.
+            val stillNeedsAssets = snapshot.status !in setOf("completed", "done") || snapshot.serverMissing
+            stillNeedsAssets && snapshot.snapshot?.let { project ->
                 project.assets.any { it.localUri == path } || project.audios.any { it.localUri == path }
             } == true
         }
@@ -579,7 +582,9 @@ class BurstProjectStore(private val rootDir: File) {
                 name = "",
                 prompt = "", // 提示词必须留空
                 durationSeconds = lastSeg.durationSeconds,
-                continuationMode = lastSeg.continuationMode,
+                // Never inherit MANUAL_VIDEO without its tail video; fall back to auto tail.
+                continuationMode = if (lastSeg.continuationMode == ContinuationMode.MANUAL_VIDEO)
+                    ContinuationMode.AUTO_TAIL else lastSeg.continuationMode,
                 manualVideoUri = null,
                 // 新建段默认跟随公共素材；自己加的图不继承，跟着上一段走的只有时长、衔接与 LoRA。
                 usePublicAssets = true,

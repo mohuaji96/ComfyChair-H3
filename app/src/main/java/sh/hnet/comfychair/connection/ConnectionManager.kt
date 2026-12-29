@@ -556,7 +556,6 @@ object ConnectionManager {
                 // Ignore stale callback if another reconnection started
                 if (!isSessionValid(sessionId)) {
                     DebugLogger.d(TAG, "ensureConnection: ignoring stale callback (session $sessionId)")
-                    _isConnecting.value = false
                     return@launch
                 }
 
@@ -626,6 +625,7 @@ object ConnectionManager {
                 // Ignore stale callback if session has changed
                 if (!isSessionValid(sessionId)) {
                     DebugLogger.d(TAG, "retrySingleAttempt: ignoring stale callback (session $sessionId)")
+                    _isReconnecting.value = false
                     return@launch
                 }
 
@@ -671,7 +671,12 @@ object ConnectionManager {
     fun attemptSilentReconnect(onConnected: (() -> Unit)? = null) {
         val state = _webSocketState.value
         if (state is WebSocketState.Connecting) {
-            DebugLogger.d(TAG, "attemptSilentReconnect: state=$state, skipping")
+            DebugLogger.d(TAG, "attemptSilentReconnect: state=$state, waiting for the active attempt")
+            // Do not swallow the foreground resync callback: fire it once this attempt settles.
+            scope.launch {
+                val settled = _webSocketState.first { it is WebSocketState.Connected || it is WebSocketState.Failed }
+                if (settled is WebSocketState.Connected) onConnected?.invoke()
+            }
             return
         }
 

@@ -6,6 +6,7 @@ import org.json.JSONObject
 import sh.hnet.comfychair.util.DebugLogger
 import sh.hnet.comfychair.viewmodel.GalleryItem
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Disk cache for gallery metadata (list of gallery items).
@@ -19,6 +20,9 @@ object GalleryMetadataCache {
     private const val CACHE_SUFFIX = ".json"
     private const val PREFS = "gallery_meta_prefs"
     private const val KEY_LAST_SERVER = "last_server"
+    private val serverLocks = ConcurrentHashMap<String, Any>()
+
+    private fun lockFor(serverId: String): Any = serverLocks.getOrPut(serverId) { Any() }
 
     /**
      * Save gallery items to disk cache for a specific server.
@@ -54,8 +58,21 @@ object GalleryMetadataCache {
                 jsonArray.put(jsonItem)
             }
 
-            // Write to file
-            cacheFile.writeText(jsonArray.toString())
+            // Atomic write with one previous generation kept as .bak: readers never observe a
+            // half-written file, and a corrupt file can fall back to the last good copy.
+            val text = jsonArray.toString()
+            synchronized(lockFor(serverId)) {
+                val tmp = File(cacheFile.parentFile, cacheFile.name + ".tmp")
+                val bak = File(cacheFile.parentFile, cacheFile.name + ".bak")
+                tmp.writeText(text)
+                if (cacheFile.exists()) {
+                    runCatching { cacheFile.copyTo(bak, overwrite = true) }
+                }
+                if (!tmp.renameTo(cacheFile)) {
+                    cacheFile.writeText(text)
+                    tmp.delete()
+                }
+            }
             DebugLogger.i(TAG, "Gallery metadata cached for server $serverId: ${items.size} items, ${cacheFile.length()} bytes")
         } catch (e: Exception) {
             DebugLogger.e(TAG, "Failed to save gallery metadata for server $serverId: ${e.message}")
@@ -72,13 +89,25 @@ object GalleryMetadataCache {
     fun loadMetadata(context: Context, serverId: String): List<GalleryItem>? {
         try {
             val cacheFile = getCacheFile(context, serverId)
-            if (!cacheFile.exists()) {
+            val bakFile = File(cacheFile.parentFile, cacheFile.name + ".bak")
+            if (!cacheFile.exists() && !bakFile.exists()) {
                 DebugLogger.d(TAG, "No gallery metadata cache found for server $serverId")
                 return null
             }
 
-            val jsonText = cacheFile.readText()
-            val jsonArray = JSONArray(jsonText)
+            val jsonText = try {
+                cacheFile.readText()
+            } catch (_: Exception) {
+                if (bakFile.exists()) bakFile.readText() else throw IllegalStateException("metadata unreadable")
+            }
+            val jsonArray = try {
+                JSONArray(jsonText)
+            } catch (e: Exception) {
+                if (bakFile.exists()) {
+                    DebugLogger.e(TAG, "Metadata corrupt for $serverId, falling back to backup")
+                    JSONArray(bakFile.readText())
+                } else throw e
+            }
 
             val items = mutableListOf<GalleryItem>()
             for (i in 0 until jsonArray.length()) {
@@ -141,9 +170,13 @@ object GalleryMetadataCache {
     fun clearCache(context: Context, serverId: String) {
         try {
             val cacheFile = getCacheFile(context, serverId)
-            if (cacheFile.exists()) {
-                cacheFile.delete()
-                DebugLogger.d(TAG, "Gallery metadata cache cleared for server $serverId")
+            synchronized(lockFor(serverId)) {
+                File(cacheFile.parentFile, cacheFile.name + ".bak").delete()
+                File(cacheFile.parentFile, cacheFile.name + ".tmp").delete()
+                if (cacheFile.exists()) {
+                    cacheFile.delete()
+                    DebugLogger.d(TAG, "Gallery metadata cache cleared for server $serverId")
+                }
             }
         } catch (e: Exception) {
             DebugLogger.e(TAG, "Failed to clear gallery metadata cache for server $serverId: ${e.message}")

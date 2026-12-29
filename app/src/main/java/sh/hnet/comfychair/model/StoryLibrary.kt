@@ -229,7 +229,8 @@ object StoryLibraryJson {
             if (entry is String) {
                 StoryWord(entry)
             } else {
-                val obj = entry as JSONObject
+                val obj = entry as? JSONObject
+                    ?: throw IllegalArgumentException("Invalid story library entry at index $index")
                 StoryWord(
                     text = obj.optString("text"),
                     groups = readStrings(obj.optJSONArray("groups")) +

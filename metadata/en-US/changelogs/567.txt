@@ -1,0 +1,27 @@
+v0.10.3-h3
+Fixes:
+- Burst submission now guards against double taps, so rapid taps no longer submit the same batch of segments twice
+- Retrying a burst task that definitely failed now starts a fresh chain instead of resending the old request, which the server rejected as a duplicate
+- A failed cancel request no longer clears the state of a task that is still running, and a late stop result cannot affect a newer task
+- Background checks now distinguish paused, failed and stopped tasks more accurately and no longer report a paused task as completed
+- The same task is no longer counted twice in background task counts
+- Switching storage to memory-first (persistent) no longer clears the gallery disk cache
+- Gallery metadata is now written atomically with a backup, so an interrupted write cannot make the history look empty and overwrite it
+- Watching videos and extracting frames in memory-first mode no longer writes video files to disk
+- Reference-image workflows now also recognise the legacy fixed marker format, so old templates show and submit their reference slots correctly
+- A missing reference image or a failed upload now stops the submission with a message, and editing references during upload no longer mismatches slots and images
+- Inpainting mask computation now runs off the main thread and releases intermediate bitmaps, so large images no longer freeze the UI
+- Thumbnails now downsample correctly by the longest edge, making wide and tall image lists smoother
+- Media URLs are now built with proper query encoding, so filenames with spaces, Chinese characters or special symbols load correctly
+- Adding a new burst segment after a manual-tail segment no longer inherits manual-tail mode without a tail video
+- Clearing cache in Settings now also updates the cached state shown in the gallery
+- Restoring the built-in story library now runs on a background thread and no longer damages the existing library if writing fails
+- Importing a story library with malformed entries now shows an error instead of crashing
+- Switching story profiles no longer carries detail, dialogue or first-person switches over from the previous profile
+- Pending task records from another server are kept when switching servers and expire after 7 days
+- Gallery images marked for use as material only apply on the same server and matching mode and expire after 30 minutes
+- Replacing the tag library no longer resets strict mode or section locks
+- Replacing the whole story library keeps custom words and clears old deletion/exclusion marks
+- Backup restore only clears derived caches after success, keeping existing media on failure
+- A stale manual reconnect callback no longer leaves the reconnect state stuck, and returning to foreground during a connection no longer drops the task sync
+- Clearing cache wakes viewers waiting for a prefetch instead of leaving them loading

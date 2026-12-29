@@ -387,6 +387,8 @@ class SettingsViewModel : ViewModel() {
             // Clear in-memory media caches
             MediaCache.clearAll()
             MediaStateHolder.clearAll()
+            // Keep the gallery's cached badges/records in sync with what is actually on disk.
+            sh.hnet.comfychair.repository.GalleryRepository.getInstance().afterCacheCleared()
 
             _events.emit(SettingsEvent.ShowToast(sh.hnet.comfychair.R.string.msg_cache_cleared_success))
             _events.emit(SettingsEvent.MediaCleared)

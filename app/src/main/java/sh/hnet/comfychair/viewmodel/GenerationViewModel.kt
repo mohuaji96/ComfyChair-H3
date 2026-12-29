@@ -861,15 +861,24 @@ class GenerationViewModel : ViewModel() {
         }
 
         val mainHandler = Handler(Looper.getMainLooper())
+        val targetId = promptId ?: _generationState.value.promptId
         client.interruptExecution(promptId) { success ->
-            if (success) {
-                DebugLogger.i(TAG, "Generation cancelled successfully")
-            } else {
-                DebugLogger.w(TAG, "Failed to cancel generation")
+            mainHandler.post {
+                // A cancel can finish after another task has started (or the server changed).
+                // Only clear the state that actually belonged to this request; a failed request
+                // must leave the running task alone.
+                val stillCurrent = comfyUIClient === client &&
+                    (targetId == null || _generationState.value.promptId == targetId)
+                if (success && stillCurrent) {
+                    DebugLogger.i(TAG, "Generation cancelled successfully")
+                    resetGenerationState()
+                    dispatchEvent(GenerationEvent.GenerationCancelled)
+                    onResult(true)
+                } else {
+                    if (!success) DebugLogger.w(TAG, "Failed to cancel generation")
+                    onResult(false)
+                }
             }
-            resetGenerationState()
-            dispatchEvent(GenerationEvent.GenerationCancelled)
-            mainHandler.post { onResult(success) }
         }
     }
 
@@ -924,7 +933,12 @@ class GenerationViewModel : ViewModel() {
                 if (!deleted) return@deleteFromQueue done(false)
                 client.fetchQueue { after ->
                     val snapshot = after?.let { QueueSnapshot.parse(it) }
-                    if (snapshot != null && promptId in snapshot) {
+                    if (snapshot == null) {
+                        // The queue could not be read after deleting: the old job may still be
+                        // running. Never resubmit blindly (that would run it twice).
+                        return@fetchQueue done(false)
+                    }
+                    if (promptId in snapshot) {
                         // Started (or stayed) before it could be removed: nothing to resubmit
                         return@fetchQueue done(false)
                     }

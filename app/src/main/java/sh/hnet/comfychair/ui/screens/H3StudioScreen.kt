@@ -220,9 +220,14 @@ fun H3StudioContent(
         val slot = pendingPrefs.getString("sourceSlot", null)
         val file = pendingPrefs.getString("sourceFile", null)
         if (slot != null && !file.isNullOrBlank()) {
+            val owner = pendingPrefs.getString("sourceServer", "").orEmpty()
+            val current = ConnectionManager.currentServerId.orEmpty()
+            val age = System.currentTimeMillis() - pendingPrefs.getLong("sourceAt", 0L)
+            val fresh = pendingPrefs.getLong("sourceAt", 0L) == 0L || (age in 0..30 * 60_000L)
+            val sameServer = owner.isEmpty() || owner == current
             val matchesArea = (slot == "ref" && area == H3Plan.Area.R2V) ||
                 ((slot == "first" || slot == "last") && area == H3Plan.Area.FRAMES)
-            if (matchesArea) {
+            if (matchesArea && sameServer && fresh) {
                 pendingPrefs.edit().remove("sourceSlot").remove("sourceFile").apply()
                 val nextDraft = when (slot) {
                     "first" -> draft.copy(first = file)
@@ -702,11 +707,15 @@ fun H3StudioContent(
             main.post {
                 message = if (ok) context.getString(R.string.h3_msg_aborted) else context.getString(R.string.h3_msg_abort_failed)
                 if (ok) {
-                    lastPromptId = null
-                    resultLoading = false
                     // 已叫停的任务不会再出现在历史里（排队中被停的尤其如此），不删掉这条记录它就会被
                     // 后台通知当成还在跑的任务一直计数、还让看护一直醒着。
                     runCatching { pendingStore.remove(targetPromptId) }
+                    // A late answer must not clear a newer task started on this page/server.
+                    if (live === ConnectionManager.clientOrNull &&
+                        (lastPromptId == null || lastPromptId == targetPromptId)) {
+                        lastPromptId = null
+                        resultLoading = false
+                    }
                 }
             }
         }
@@ -1051,7 +1060,7 @@ fun H3StudioContent(
         // queries. Back off to 30 s after the first minute, capped at ten minutes of watching.
         var elapsed = 0L
         var interval = 5_000L
-        while (elapsed < 10 * 60_000L) {
+        while (lastPromptId == id) {
             if (JobRegistry.queueState.value.lastFailure?.promptId == id) break
             val fetched = withContext(Dispatchers.IO) { loadH3Result(context, live, id) }
             if (fetched != null) {
@@ -1060,6 +1069,9 @@ fun H3StudioContent(
                 resultLoading = false
                 return@LaunchedEffect
             }
+            val stillTracked = pendingStore.pending().any { it.promptId == id } ||
+                JobRegistry.queueState.value.ownJobs.containsKey(id)
+            if (!stillTracked && elapsed > 30_000L) break
             delay(interval)
             elapsed += interval
             interval = (interval * 2).coerceAtMost(30_000L)
@@ -1327,7 +1339,7 @@ fun H3StudioContent(
                     if (live !== ConnectionManager.clientOrNull) return@post
                     if (ok && id != null) {
                         pendingStore.save(PendingJobStore.PendingJob(
-                            id, live.getBaseUrl().orEmpty(), "H3 ${context.getString(mode.labelRes)}",
+                            id, ConnectionManager.currentServerId ?: live.getBaseUrl().orEmpty(), "H3 ${context.getString(mode.labelRes)}",
                             System.currentTimeMillis(), "QUEUED"))
                         sh.hnet.comfychair.burst.BurstWatchService.sync(context)
                         sh.hnet.comfychair.queue.JobRegistry.clearFailure()

@@ -1491,7 +1491,7 @@ class ComfyUIClient(
             return
         }
 
-        val url = "$baseUrl/view?filename=$filename&subfolder=$subfolder&type=$type"
+        val url = viewUrl(baseUrl, filename, subfolder, type)
 
         val request = Request.Builder()
             .url(url)
@@ -1547,7 +1547,7 @@ class ComfyUIClient(
             return
         }
 
-        val url = "$baseUrl/view?filename=$filename&subfolder=$subfolder&type=$type"
+        val url = viewUrl(baseUrl, filename, subfolder, type)
 
         val request = Request.Builder()
             .url(url)
@@ -1603,7 +1603,7 @@ class ComfyUIClient(
             return
         }
 
-        val url = "$baseUrl/view?filename=$filename&subfolder=$subfolder&type=$type"
+        val url = viewUrl(baseUrl, filename, subfolder, type)
 
         val request = Request.Builder()
             .url(url)
@@ -1652,7 +1652,7 @@ class ComfyUIClient(
             callback(null, ConnectionFailure.NETWORK)
             return
         }
-        val url = "$baseUrl/view?filename=$filename&subfolder=$subfolder&type=$type"
+        val url = viewUrl(baseUrl, filename, subfolder, type)
         val request = Request.Builder().url(url).get().build()
         val call = transferClient.newCall(request)
         call.enqueue(object : okhttp3.Callback {
@@ -2320,4 +2320,11 @@ class ComfyUIClient(
         // In a real app, you might want to manage the client lifecycle differently
     }
 }
+
+private fun viewUrl(baseUrl: String, filename: String, subfolder: String, type: String): String =
+    "$baseUrl/view".toHttpUrl().newBuilder()
+        .addQueryParameter("filename", filename)
+        .addQueryParameter("subfolder", subfolder)
+        .addQueryParameter("type", type)
+        .build().toString()
 

@@ -162,9 +162,11 @@ class BackupManager(private val context: Context) {
         }
 
         return try {
-            // Clear cached media files before restoring
+            // Restore configuration first; only clear derived media after it succeeded, so a
+            // failed restore leaves the existing previews and videos untouched.
+            val result = restoreBackupV4(json!!)
             clearCacheFiles()
-            restoreBackupV4(json!!)
+            result
         } catch (e: Exception) {
             DebugLogger.e(TAG, "Restore failed: ${Obfuscator.error(e)}")
             RestoreResult.Crashed(e.message)

@@ -412,7 +412,7 @@ fun BurstWorkspaceModal(
                                                      project = snap,
                                                      taskStore = taskStore,
                                                      templateId = snap.workflowId.ifBlank { workflowId },
-                                                     chainId = old.id
+                                                     chainId = if (old.status == "submitting" || old.status == "unknown") old.id else null
                                                  )
                                                  result.exceptionOrNull()?.let { error ->
                                                      Toast.makeText(context, error.message ?: context.getString(R.string.h3_burst_resubmit_failed), Toast.LENGTH_LONG).show()

@@ -407,6 +407,12 @@ object BurstProjectJson {
             snapshot.totalSteps?.let { put("totalSteps", it) }
             if (snapshot.archived) put("archived", true)
             if (snapshot.serverMissing) put("serverMissing", true)
+            put("lastSyncAt", snapshot.lastSyncAt)
+            snapshot.spot?.let { put("spot", it) }
+            put("queuedSec", snapshot.queuedSec)
+            put("runningSec", snapshot.runningSec)
+            put("staleSegments", snapshot.staleSegments)
+            snapshot.errorCode?.let { put("errorCode", it) }
             // 重新提交要用的整份项目：素材、参数、每段提示词都在里面，分段表也随之回来。
             // 以前不存，于是「重新提交快照」永远只能说「这条记录里没有快照」。
             snapshot.snapshot?.let { project ->
@@ -441,6 +447,12 @@ object BurstProjectJson {
             totalSteps = if (obj.has("totalSteps")) obj.optInt("totalSteps") else null,
             archived = obj.optBoolean("archived", false),
             serverMissing = obj.optBoolean("serverMissing", false),
+            lastSyncAt = obj.optLong("lastSyncAt", 0L),
+            spot = obj.optString("spot").takeIf { it.isNotBlank() },
+            queuedSec = obj.optInt("queuedSec", 0),
+            runningSec = obj.optInt("runningSec", 0),
+            staleSegments = obj.optInt("staleSegments", 0),
+            errorCode = obj.optString("errorCode").takeIf { it.isNotBlank() },
             // 老记录没有这一项：空串表示「不确定是哪台服务器」，不做归属拦截。
             serverId = obj.optString("serverId"),
             segments = project?.segments ?: emptyList(),

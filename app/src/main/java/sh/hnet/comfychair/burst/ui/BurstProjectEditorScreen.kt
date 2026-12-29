@@ -230,6 +230,7 @@ fun BurstProjectEditorScreen(
     val latestEdit = remember { AtomicReference(EditorEdit(0, initialProject)) }
 
     var project by remember { mutableStateOf(initialProject) }
+val submitting by BurstSubmitGate.active.collectAsState()
     var saveStateText by remember { mutableStateOf(context.getString(R.string.h3_burst_saved)) }
     var openSegmentIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -483,7 +484,8 @@ fun BurstProjectEditorScreen(
         withContext(Dispatchers.IO) {
             runCatching {
                 // 副本共用原项目那份素材文件，只有没有别的项目再用它时才删旧图。
-                if (!store.isFileUsedByOtherProject(old.localUri, projectId)) File(old.localUri).delete()
+                if (!store.isFileUsedByOtherProject(old.localUri, projectId) &&
+                    !store.isFileUsedByActiveTask(old.localUri)) File(old.localUri).delete()
             }
         }
         Toast.makeText(context, context.getString(R.string.h3_burst_asset_replaced), Toast.LENGTH_SHORT).show()
@@ -491,6 +493,8 @@ fun BurstProjectEditorScreen(
 
     /** 段内换一格：新建一张素材放到这个位置，位置前后不动。 */
     suspend fun replaceCell(segmentId: String, position: Int, uri: Uri, preferredName: String? = null) {
+        val beforeSegment = project.segments.firstOrNull { it.id == segmentId } ?: return
+        if (position !in visibleRefIds(beforeSegment).indices) return
         val asset = withContext(Dispatchers.IO) { importAsset(context, uri, project.assets.size + 1, preferredName) }
             .getOrElse { error ->
                 Toast.makeText(
@@ -1931,6 +1935,7 @@ fun BurstProjectEditorScreen(
                     Spacer(Modifier.height(14.dp))
                     Button(
                         onClick = {
+                            if (project.id in submitting) return@Button
                             if (project.segments.isEmpty()) {
                                 Toast.makeText(context, context.getString(R.string.h3_burst_need_segment), Toast.LENGTH_SHORT).show()
                                 return@Button
@@ -1939,6 +1944,7 @@ fun BurstProjectEditorScreen(
                             if (missing.isNotEmpty()) showPreflightPromptWarning = true
                             else onSubmitProject(project)
                         },
+                        enabled = project.id !in submitting,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(stringResource(R.string.h3_burst_submit_task))

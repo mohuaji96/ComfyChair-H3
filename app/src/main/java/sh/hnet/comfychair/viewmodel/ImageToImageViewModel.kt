@@ -670,8 +670,10 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
             canvas.drawPath(pathData.path, paint)
         }
 
-        // Apply feathering
-        return applyFeathering(maskBitmap, FEATHER_RADIUS)
+        // Apply feathering and release the unfeathered full-size bitmap.
+        val feathered = applyFeathering(maskBitmap, FEATHER_RADIUS)
+        if (feathered !== maskBitmap) maskBitmap.recycle()
+        return feathered
     }
 
     private fun applyFeathering(mask: Bitmap, radius: Int): Bitmap {
@@ -825,7 +827,21 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
         // The references fill the workflow's slots in their order; each full image is read from the media cache as it
         // is sent (only the small thumbnails stay in memory)
         val references = mutableMapOf<Int, String>()
-        val taken = state.usedReferences.zip(state.capabilities.referenceSlots)
+        val taken = state.usedReferences.zip(state.capabilities.referenceSlots).toList()
+        // Snapshot the full images before any upload starts: editing references during the
+        // upload must not change what this submission sends.
+        val fullBitmaps = mutableMapOf<Int, Bitmap>()
+        for ((i, pair) in taken.withIndex()) {
+            if (pair.first.serverName() != null) continue
+            val full = withContext(Dispatchers.IO) {
+                MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.IteReference(i + 1), applicationContext)
+            }
+            if (full == null) {
+                _events.emit(GenerationScreenEvent.ShowToast(R.string.error_save_image))
+                return null
+            }
+            fullBitmaps[i] = full
+        }
         for ((i, pair) in taken.withIndex()) {
             val (reference, slot) = pair
             val known = reference.serverName()
@@ -833,13 +849,18 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
                 references[slot] = known
                 continue
             }
-            val full = withContext(Dispatchers.IO) {
-                MediaStateHolder.getBitmap(MediaStateHolder.MediaKey.IteReference(i + 1), applicationContext)
-            } ?: continue
+            val full = fullBitmaps[i] ?: run {
+                _events.emit(GenerationScreenEvent.ShowToast(R.string.error_save_image))
+                return null
+            }
             val uploaded = SourceUploads.image(client, "reference_${i + 1}", full, null)
-            // A stall or refused credentials stop here; another failure goes on without the reference
-            if (uploaded.filename == null && SourceUploads.alertIfConnection(applicationContext, uploaded.failure)) return null
-            uploaded.filename?.let { references[slot] = it }
+            // A missing or refused reference must not silently submit fewer images.
+            if (uploaded.filename == null) {
+                SourceUploads.alertIfConnection(applicationContext, uploaded.failure)
+                _events.emit(GenerationScreenEvent.ShowToast(R.string.error_save_image))
+                return null
+            }
+            references[slot] = uploaded.filename
         }
 
         val p = state.editingParams
@@ -857,15 +878,17 @@ class ImageToImageViewModel : BaseGenerationViewModel<ImageToImageUiState>() {
         sourceImage: Bitmap,
         state: ImageToImageUiState
     ): String? {
-        // Generate mask
-        val maskBitmap = generateMaskBitmap()
+        // Generate mask off the main thread; full-size pixel work runs on Default.
+        val maskBitmap = withContext(Dispatchers.Default) { generateMaskBitmap() }
         if (maskBitmap == null) {
             _events.emit(GenerationScreenEvent.ShowToast(R.string.hint_paint_mask))
             return null
         }
 
         // Combine source image with mask in alpha channel
-        val imageWithMask = combineImageWithMask(sourceImage, maskBitmap)
+        val imageWithMask = withContext(Dispatchers.Default) {
+            combineImageWithMask(sourceImage, maskBitmap)
+        }
         maskBitmap.recycle()
 
         // Convert bitmap to PNG byte array

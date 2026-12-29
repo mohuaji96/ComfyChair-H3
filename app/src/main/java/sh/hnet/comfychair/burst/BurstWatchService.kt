@@ -141,8 +141,9 @@ class BurstWatchService : Service() {
             val pendingBefore = pendingStore.pending()
             val liveQueueCount = JobRegistry.queueState.value.ownActiveJobCount
 
+            val pausedBefore = store.listSnapshots().any { it.status == "paused" || it.status == "pausing" }
             if (liveBurstBefore.isEmpty() && pendingBefore.isEmpty() && liveQueueCount == 0) {
-                if (sawActiveWork && !ConnectionManager.isAppInForeground()) {
+                if (!pausedBefore && sawActiveWork && !ConnectionManager.isAppInForeground()) {
                     runCatching { postCompletionNotification() }
                 }
                 stopSelf()
@@ -160,9 +161,10 @@ class BurstWatchService : Service() {
                 }
                 var burstFailures = 0
                 liveBurstBefore.forEach { task ->
-                    if (runCatching { BurstTaskCoordinator.syncTaskStatus(this, client, store, task.id) }.isFailure) {
-                        burstFailures++
+                    val attempt = runCatching {
+                        BurstTaskCoordinator.syncTaskStatus(this, client, store, task.id)
                     }
+                    if (attempt.isFailure || attempt.getOrNull()?.isFailure == true) burstFailures++
                 }
                 if (liveQueueCount > 0) {
                     ConnectionManager.pollQueueStatus()
@@ -183,10 +185,15 @@ class BurstWatchService : Service() {
             consecutiveFailures = if (tickFailed) consecutiveFailures + 1 else 0
 
             val liveBurstAfter = store.listSnapshots().filter { it.status in LIVE }
-            val remainingH3 = pendingStore.pending().size
+            val pausedRemaining = store.listSnapshots().any { it.status == "paused" || it.status == "pausing" }
+            val ownJobs = JobRegistry.queueState.value.ownJobs
+            // Same H3 prompt is in both JobRegistry and PendingJobStore on the normal path:
+            // count it once, preferring the live JobRegistry copy.
+            val remainingH3 = pendingStore.pending().count { it.promptId !in ownJobs }
             val remainingQueue = JobRegistry.queueState.value.ownActiveJobCount
             if (liveBurstAfter.isEmpty() && remainingH3 == 0 && remainingQueue == 0) {
-                if (!ConnectionManager.isAppInForeground()) {
+                // Paused work is neither finished nor active: leave silently, never report done.
+                if (!pausedRemaining && sawActiveWork && !ConnectionManager.isAppInForeground()) {
                     runCatching { postCompletionNotification() }
                 }
                 stopSelf()
@@ -214,12 +221,15 @@ class BurstWatchService : Service() {
         jobs: List<PendingJobStore.PendingJob>
     ) {
         val endpoint = client.getBaseUrl().orEmpty()
+        val currentServerId = ConnectionManager.currentServerId.orEmpty()
         val queuedIds = fetchQueueIds(client)
         val now = System.currentTimeMillis()
         for (job in jobs) {
-            val onThisServer = job.serverId.isEmpty() || job.serverId == endpoint
-            val inHistory = onThisServer && isPromptInHistory(client, job.promptId)
-            val verdict = H3PendingPolicy.verdict(job, endpoint, queuedIds, inHistory, now)
+            val onThisServer = job.serverId.isEmpty() || job.serverId == endpoint || job.serverId == currentServerId
+            // Another server's record stays in the ledger; it is simply not checked/counted here.
+            if (!onThisServer) continue
+            val inHistory = isPromptInHistory(client, job.promptId)
+            val verdict = H3PendingPolicy.verdict(job, endpoint, queuedIds, inHistory, now, currentServerId)
             if (verdict != PendingVerdict.LIVE) {
                 runCatching { pendingStore.remove(job.promptId) }
             }

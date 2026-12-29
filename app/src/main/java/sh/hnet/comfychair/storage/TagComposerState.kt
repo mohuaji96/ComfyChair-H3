@@ -96,6 +96,15 @@ class TagComposerState(context: Context, profile: ContentProfile) {
     /** Keeps the seeding mark: a reset must not pull the old shared record back in. */
     fun clear() = prefs.edit().clear().putBoolean(KEY_SEEDED, true).apply()
 
+    /** Clears library-dependent picks/defaults only; strict mode, avoid-repeat and section
+     *  locks are user preferences independent of which catalogue is loaded. */
+    fun clearPicks() {
+        val editor = prefs.edit()
+        editor.remove(KEY_PICKS_SOLO).remove(KEY_PICKS_MULTI).remove(KEY_LEGACY)
+        prefs.all.keys.filter { it.startsWith(KEY_DEFAULTS_VERSION) }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     private fun keyFor(mode: String): String =
         if (mode == MODE_MULTI) KEY_PICKS_MULTI else KEY_PICKS_SOLO
 

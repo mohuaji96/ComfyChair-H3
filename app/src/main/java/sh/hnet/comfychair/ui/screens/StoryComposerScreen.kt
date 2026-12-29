@@ -116,9 +116,9 @@ fun StoryComposerScreen(onBack: () -> Unit) {
 
     // 键上档位：切 SFW/NSFW 后必须立刻丢掉上一档的已选词并读目标档存档，不能混写。
     var picks by remember(profile) { mutableStateOf<Map<String, StoryPick>>(emptyMap()) }
-    var detail by rememberSaveable { mutableStateOf(true) }
-    var dialogue by rememberSaveable { mutableStateOf(false) }
-    var pov by rememberSaveable { mutableStateOf(false) }
+    var detail by rememberSaveable(profile) { mutableStateOf(true) }
+    var dialogue by rememberSaveable(profile) { mutableStateOf(false) }
+    var pov by rememberSaveable(profile) { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
@@ -670,8 +670,11 @@ fun StoryComposerScreen(onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
-                    val lib = store.resetToDefault()
-                    say(context.getString(R.string.st_reset_done, lib.wordCount))
+                    scope.launch {
+                        val outcome = withContext(Dispatchers.IO) { runCatching { store.resetToDefault() } }
+                        outcome.onSuccess { lib -> say(context.getString(R.string.st_reset_done, lib.wordCount)) }
+                            .onFailure { say(it.message ?: context.getString(R.string.st_reset)) }
+                    }
                 }) { Text(stringResource(R.string.st_reset)) }
             },
             dismissButton = {
