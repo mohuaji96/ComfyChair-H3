@@ -94,6 +94,7 @@ fun BurstProjectCenterScreen(
     var projectToDelete by remember { mutableStateOf<BurstProject?>(null) }
     var projectToMove by remember { mutableStateOf<BurstProject?>(null) }
     var projectToSetStart by remember { mutableStateOf<BurstProject?>(null) }
+    var projectToReapplyParent by remember { mutableStateOf<BurstProject?>(null) }
 
     var showCreateSeries by remember { mutableStateOf(false) }
     var seriesToRename by remember { mutableStateOf<BurstSeries?>(null) }
@@ -419,7 +420,9 @@ fun BurstProjectCenterScreen(
                             onDeleteProject = { projectToDelete = it },
                             onMoveProject = { projectToMove = it },
                             onSetStartNumber = { projectToSetStart = it },
-                            onRestoreFollowParent = onRestoreFollowParent,
+                            onRestoreFollowParent = { projectId ->
+                                projectToReapplyParent = projects.firstOrNull { it.id == projectId }
+                            },
                             onCreateProject = { onCreateProjectInChapter(chapterSeries.id, detailChapter.id) }
                         )
                     }
@@ -623,6 +626,19 @@ fun BurstProjectCenterScreen(
                 projectToSetStart = null
             },
             onDismiss = { projectToSetStart = null }
+        )
+    }
+
+    projectToReapplyParent?.let { project ->
+        BurstConfirmDialog(
+            title = stringResource(R.string.h3_burst_reapply_parent_title),
+            message = stringResource(R.string.h3_burst_reapply_parent_msg),
+            confirmText = stringResource(R.string.h3_burst_reapply_parent_confirm),
+            onConfirm = {
+                onRestoreFollowParent(project.id)
+                projectToReapplyParent = null
+            },
+            onDismiss = { projectToReapplyParent = null }
         )
     }
 }
@@ -1106,7 +1122,7 @@ private fun ChapterDetailContent(
                     onDelete = { onDeleteProject(project) },
                     onMove = { onMoveProject(project) },
                     onSetStart = { onSetStartNumber(project) },
-                    onRestoreFollow = if (project.chapterId.isNotBlank() && hasOwnOverrides(project)) {
+                    onRestoreFollow = if (project.chapterId.isNotBlank()) {
                         { onRestoreFollowParent(project.id) }
                     } else null
                 )
@@ -1115,11 +1131,6 @@ private fun ChapterDetailContent(
         item { HelpFooter() }
     }
 }
-
-/** 项目有没有自己覆盖过配置；全跟随上级时不需要「恢复跟随」。 */
-private fun hasOwnOverrides(project: BurstProject): Boolean =
-    project.ownWorkflow || project.ownParamFields.isNotEmpty() || project.ownLoras ||
-        project.ownExtras || !project.inheritAssets || !project.inheritAudios
 
 @Composable
 private fun GroupRowCard(
@@ -1588,7 +1599,7 @@ private fun ProjectCard(
                     }
                     if (onRestoreFollow != null) {
                         DropdownMenuItem(
-                            text = { Text(stringResource(R.string.h3_burst_follow_parent)) },
+                            text = { Text(stringResource(R.string.h3_burst_reapply_parent)) },
                             onClick = { dismiss(); onRestoreFollow() }
                         )
                     }

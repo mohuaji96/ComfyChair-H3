@@ -1,0 +1,11 @@
+v0.10.6-h3
+Updates:
+- Series and chapter settings now act as templates when creating a project: new projects copy the chapter's settings, shared assets and audio first, falling back to the series when a chapter leaves them empty, while reusing underlying files
+- Projects are fully independent after creation: shared assets and audio can be replaced, unused, deleted or reordered freely, and later changes to series or chapters only affect newly created projects
+- Deleting or replacing assets in a project keeps underlying files that are still referenced by a series, chapter or another project
+- Existing projects inside a chapter automatically lock their currently effective settings and assets into the project when opened, preserving existing images and preventing later parent edits from disrupting them
+- Replaced "Follow series and chapter settings again" with "Reapply current parent settings" in the project menu with a confirmation dialog; projects stay independent afterwards
+- Added a matching "+ Add segment" button at the bottom of the segment list when it is not empty so long lists do not require scrolling back up
+- Adding a segment now copies the previous segment's asset switch, custom assets, audio switch and custom audio as well (prompt remains blank, and manual tail video still falls back to auto tail)
+Fixes:
+- Fixed replacing or reordering inherited assets in a project appearing to succeed but reverting when reopened

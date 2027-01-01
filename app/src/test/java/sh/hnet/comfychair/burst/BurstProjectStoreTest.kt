@@ -149,9 +149,11 @@ class BurstProjectStoreTest {
     }
 
     @Test
-    fun `segment creation inherits duration and loras but starts empty with public assets on`() {
+    fun `segment creation copies duration loras and asset audio settings from previous segment`() {
         val original = store.createBlankProject("分段继承测试")
-        val (p1, seg1) = store.addSegment(original)
+        val (withA1, a1) = store.addAsset(original, "file:///1.png", "1.png")
+        val (withAu1, au1) = store.addAudio(withA1, "/tmp/v1.m4a", "v1.m4a", 2.5)
+        val (p1, seg1) = store.addSegment(withAu1)
         // 名字不落盘：默认名由界面按当前语言给，英文界面才不会冒出中文「分段 1」。
         assertEquals("", seg1.name)
         assertTrue(seg1.prompt.isEmpty())
@@ -161,6 +163,10 @@ class BurstProjectStoreTest {
         val configuredSeg1 = seg1.copy(
             prompt = "第一段独有提示词",
             durationSeconds = 15,
+            usePublicAssets = false,
+            ownAssetIds = listOf(a1.id, "deleted-asset"),
+            usePublicAudios = false,
+            ownAudioIds = listOf(au1.id, "deleted-audio"),
             loras = listOf(BurstLoRA(modelName = "style_lora.safetensors", weight = 1.2f))
         )
         val p2 = store.updateSegment(p1, configuredSeg1)
@@ -169,8 +175,10 @@ class BurstProjectStoreTest {
         assertEquals("", seg2.name)
         assertTrue("新增分段提示词必须强制留空！", seg2.prompt.isEmpty())
         assertEquals(15, seg2.durationSeconds)
-        assertTrue(seg2.usePublicAssets)
-        assertTrue("自己加的图不继承", seg2.ownAssetIds.isEmpty())
+        assertFalse(seg2.usePublicAssets)
+        assertEquals(listOf(a1.id), seg2.ownAssetIds)
+        assertFalse(seg2.usePublicAudios)
+        assertEquals(listOf(au1.id), seg2.ownAudioIds)
         assertEquals(1, seg2.loras.size)
         assertEquals("style_lora.safetensors", seg2.loras[0].modelName)
         assertEquals(1.2f, seg2.loras[0].weight, 0.01f)

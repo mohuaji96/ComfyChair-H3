@@ -266,6 +266,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
     var showAdvanced by remember { mutableStateOf(false) }
     // 恢复默认会一次改掉整个项目的参数，点错很难手工撤回，所以先问一句
     var showRestoreDefaults by remember { mutableStateOf(false) }
+    var showReapplyParent by remember { mutableStateOf(false) }
     var customParam by remember { mutableStateOf<H3CommonParam?>(null) }
     var customText by remember { mutableStateOf("") }
 
@@ -1033,22 +1034,10 @@ val submitting by BurstSubmitGate.active.collectAsState()
                             )
                             if (project.chapterId.isNotBlank()) {
                                 DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.h3_burst_follow_parent)) },
+                                    text = { Text(stringResource(R.string.h3_burst_reapply_parent)) },
                                     onClick = {
                                         showMoreMenu = false
-                                        scope.launch {
-                                            val restored = withContext(Dispatchers.IO) {
-                                                store.restoreFollowParent(project.id)
-                                            }
-                                            if (restored != null) {
-                                                markTouched(restored)
-                                                Toast.makeText(
-                                                    context,
-                                                    context.getString(R.string.h3_burst_follow_parent_done),
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }
-                                        }
+                                        showReapplyParent = true
                                     },
                                     leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) }
                                 )
@@ -1159,14 +1148,10 @@ val submitting by BurstSubmitGate.active.collectAsState()
                                     },
                                     stringResource(R.string.h3_burst_unuse) to {
                                         publicSelected = -1
-                                        if (store.isInheritedAsset(project, id)) {
-                                             Toast.makeText(context, context.getString(R.string.h3_burst_err_inherited_asset), Toast.LENGTH_SHORT).show()
-                                         } else {
-                                             markTouched(
-                                                 if (groupConfig != null) store.withoutPublicAsset(project, id)
-                                                 else store.detachPublicAsset(project, id)
-                                             )
-                                         }
+                                        markTouched(
+                                            if (groupConfig != null) store.withoutPublicAsset(project, id)
+                                            else store.detachPublicAsset(project, id)
+                                        )
                                     },
                                     stringResource(R.string.h3_burst_delete) to {
                                         val asset = assetOf(id)
@@ -1180,14 +1165,10 @@ val submitting by BurstSubmitGate.active.collectAsState()
                                                 assetToDelete = asset
                                             } else {
                                                 publicSelected = -1
-                                                if (store.isInheritedAsset(project, id)) {
-                                                 Toast.makeText(context, context.getString(R.string.h3_burst_err_inherited_asset), Toast.LENGTH_SHORT).show()
-                                             } else {
-                                                 markTouched(
-                                                     if (groupConfig != null) store.withoutAsset(project, id)
-                                                     else store.removeAsset(project, id)
-                                                 )
-                                             }
+                                                markTouched(
+                                                    if (groupConfig != null) store.withoutAsset(project, id)
+                                                    else store.removeAsset(project, id)
+                                                )
                                             }
                                         }
                                     }
@@ -1272,6 +1253,27 @@ val submitting by BurstSubmitGate.active.collectAsState()
 
             // Card 2: 视频分段（配置页没有分段）
             if (groupConfig == null) item {
+                val handleAddSegment: () -> Unit = {
+                    val (updated, newSeg) = store.addSegment(project)
+                    val conflicts = store.conflictsFor(updated)
+                    if (conflicts.isNotEmpty()) {
+                        // 撞上别的项目已冻结的段号：直接拦下，不悄悄挪号。
+                        store.removeSegment(updated, newSeg.id)
+                        val c = conflicts.first()
+                        Toast.makeText(
+                            context,
+                            context.getString(
+                                R.string.h3_burst_err_number_conflict,
+                                c.projectName.ifBlank { context.getString(R.string.h3_burst_new_project_name) },
+                                BurstNumbering.format(c.segmentNumber)
+                            ),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } else {
+                        openSegmentIds = openSegmentIds + newSeg.id
+                        markTouched(updated)
+                    }
+                }
                 EditorCard(
                     title = stringResource(R.string.h3_burst_segments_title),
                     subtitle = stringResource(R.string.h3_burst_segments_sub)
@@ -1292,29 +1294,7 @@ val submitting by BurstSubmitGate.active.collectAsState()
                             }
                         }
                         Spacer(Modifier.width(6.dp))
-                        Button(
-                            onClick = {
-                                val (updated, newSeg) = store.addSegment(project)
-                                val conflicts = store.conflictsFor(updated)
-                                if (conflicts.isNotEmpty()) {
-                                    // 撞上别的项目已冻结的段号：直接拦下，不悄悄挪号。
-                                    store.removeSegment(updated, newSeg.id)
-                                    val c = conflicts.first()
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(
-                                            R.string.h3_burst_err_number_conflict,
-                                            c.projectName.ifBlank { context.getString(R.string.h3_burst_new_project_name) },
-                                            BurstNumbering.format(c.segmentNumber)
-                                        ),
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                } else {
-                                    openSegmentIds = openSegmentIds + newSeg.id
-                                    markTouched(updated)
-                                }
-                            }
-                        ) {
+                        Button(onClick = handleAddSegment) {
                             Text(stringResource(R.string.h3_burst_add_segment))
                         }
                     }
@@ -1419,6 +1399,15 @@ val submitting by BurstSubmitGate.active.collectAsState()
                                         }
                                     )
                                 }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            Button(onClick = handleAddSegment) {
+                                Text(stringResource(R.string.h3_burst_add_segment))
                             }
                         }
                     }
@@ -2069,20 +2058,45 @@ val submitting by BurstSubmitGate.active.collectAsState()
             message = stringResource(R.string.h3_burst_delete_asset_msg_refs, refsMessage),
             confirmText = stringResource(R.string.h3_burst_unlink_and_delete),
             onConfirm = {
-                if (store.isInheritedAsset(project, asset.id)) {
-                    Toast.makeText(context, context.getString(R.string.h3_burst_err_inherited_asset), Toast.LENGTH_SHORT).show()
-                } else {
-                    publicSelected = -1
-                    markTouched(
-                        if (groupConfig != null) store.withoutAsset(project, asset.id)
-                        else store.removeAsset(project, asset.id)
-                    )
-                }
+                publicSelected = -1
+                markTouched(
+                    if (groupConfig != null) store.withoutAsset(project, asset.id)
+                    else store.removeAsset(project, asset.id)
+                )
                 assetToDelete = null
                 assetReferences = null
             },
             onDismiss = { assetToDelete = null; assetReferences = null },
             danger = true
+        )
+    }
+
+    // Dialog: 重新套用上级当前配置
+    if (showReapplyParent) {
+        BurstConfirmDialog(
+            title = stringResource(R.string.h3_burst_reapply_parent_title),
+            message = stringResource(R.string.h3_burst_reapply_parent_msg),
+            confirmText = stringResource(R.string.h3_burst_reapply_parent_confirm),
+            onConfirm = {
+                showReapplyParent = false
+                scope.launch {
+                    val applied = withContext(Dispatchers.IO) {
+                        store.saveEditedProject(project)
+                        store.reapplyParentTemplate(project.id)
+                    }
+                    if (applied != null) {
+                        publicSelected = -1
+                        segmentSelected = emptyMap()
+                        markTouched(applied)
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.h3_burst_reapply_parent_done),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            },
+            onDismiss = { showReapplyParent = false }
         )
     }
 

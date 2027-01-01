@@ -77,14 +77,21 @@ object BurstResolver {
     )
 
     fun parentOf(series: BurstSeries, chapter: BurstChapter): ParentConfig {
-        val assets = (series.assets + chapter.assets).distinctBy { it.id }
+        val chAssetIds = chapter.assets.map { it.id }.toSet()
+        val chPublicIds = chapter.publicAssetIds.distinct().filter { it in chAssetIds }
+        val useChapterAssets = chPublicIds.isNotEmpty()
+        val assets = if (useChapterAssets) chapter.assets else series.assets
         val assetIds = assets.map { it.id }.toSet()
-        val publicIds = (series.publicAssetIds + chapter.publicAssetIds)
+        val publicIds = (if (useChapterAssets) chPublicIds else series.publicAssetIds)
             .distinct()
             .filter { it in assetIds }
-        val audios = (series.audios + chapter.audios).distinctBy { it.id }
+
+        val chAudioIds = chapter.audios.map { it.id }.toSet()
+        val chPublicAudioIds = chapter.publicAudioIds.distinct().filter { it in chAudioIds }
+        val useChapterAudios = chPublicAudioIds.isNotEmpty()
+        val audios = if (useChapterAudios) chapter.audios else series.audios
         val audioIds = audios.map { it.id }.toSet()
-        val publicAudioIds = (series.publicAudioIds + chapter.publicAudioIds)
+        val publicAudioIds = (if (useChapterAudios) chPublicAudioIds else series.publicAudioIds)
             .distinct()
             .filter { it in audioIds }
         return ParentConfig(
@@ -176,6 +183,67 @@ object BurstResolver {
             ownExtras = true,
             inheritAssets = false,
             inheritAudios = false
+        )
+    }
+
+    /** 老项目是不是还没把继承的配置与素材固定到自己名下。 */
+    fun needsOwnSnapshot(project: BurstProject): Boolean =
+        project.chapterId.isNotBlank() &&
+            project.seriesId.isNotBlank() &&
+            (
+                !project.ownWorkflow ||
+                    project.ownParamFields != ALL_PARAM_FIELDS ||
+                    !project.ownLoras ||
+                    !project.ownExtras ||
+                    project.inheritAssets ||
+                    project.inheritAudios
+                )
+
+    /**
+     * 把老项目当前生效的配置与素材原样固定到自己名下，保留所属剧集/章节与段号信息。
+     * 固定之后项目完全独立，再不受上级改动影响。
+     */
+    fun snapshotCurrent(project: BurstProject, series: List<BurstSeries>): BurstProject {
+        if (!needsOwnSnapshot(project)) return project
+        val effective = resolve(project, series)
+        return ownEverything(effective)
+    }
+
+    /**
+     * 用所属剧集/章节当前的模板覆盖本项目的配置与公共素材，并保持项目完全独立。
+     * 已有分段单独引用的旧图/旧音频保留在素材库里，避免出现孤儿引用。
+     */
+    fun applyParentTemplate(project: BurstProject, series: List<BurstSeries>): BurstProject {
+        if (project.chapterId.isBlank() || project.seriesId.isBlank()) return project
+        val s = findSeries(series, project.seriesId) ?: return project
+        val c = findChapter(s, project.chapterId) ?: return project
+        val parent = parentOf(s, c)
+
+        val keptAssetIds = project.segments.flatMap { seg ->
+            buildList {
+                addAll(seg.ownAssetIds)
+                addAll(seg.referencedAssetIds)
+                seg.manualVideoUri?.let { add(it) }
+            }
+        }.toSet()
+        val keptAssets = project.assets.filter { it.id in keptAssetIds }
+        val assets = (parent.assets + keptAssets).distinctBy { it.id }
+
+        val keptAudioIds = project.segments.flatMap { it.ownAudioIds }.toSet()
+        val keptAudios = project.audios.filter { it.id in keptAudioIds }
+        val audios = (parent.audios + keptAudios).distinctBy { it.id }
+
+        return ownEverything(
+            project.copy(
+                workflowId = parent.workflowId.ifBlank { project.workflowId },
+                defaultParams = parent.defaultParams,
+                loras = parent.loras,
+                extras = parent.extras,
+                assets = assets,
+                publicAssetIds = parent.publicAssetIds,
+                audios = audios,
+                publicAudioIds = parent.publicAudioIds
+            )
         )
     }
 

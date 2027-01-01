@@ -311,9 +311,8 @@ fun BurstWorkspaceModal(
                                 },
                                 onOpenProject = { id ->
                                     scope.launch(Dispatchers.IO) {
-                                        val proj = projectStore.loadProject(id)
-                                        // 打开编辑器前合成继承结果：编辑器拿到的始终是一份有效项目。
-                                        val resolved = proj?.let { projectStore.resolveForEdit(it) }
+                                        // 打开编辑器前：还没固化的老项目按当前生效值抄到自己名下并落盘，之后独立。
+                                        val resolved = projectStore.openForEdit(id)
                                         withContext(Dispatchers.Main) {
                                             if (resolved != null) {
                                                 currentProject = resolved
@@ -354,13 +353,13 @@ fun BurstWorkspaceModal(
                                 onRouteChange = { centerRoute = it },
                                 onRestoreFollowParent = { projectId ->
                                     scope.launch(Dispatchers.IO) {
-                                        val restored = projectStore.restoreFollowParent(projectId)
+                                        val applied = projectStore.reapplyParentTemplate(projectId)
                                         refreshProjects()
                                         withContext(Dispatchers.Main) {
-                                            if (restored != null) {
+                                            if (applied != null) {
                                                 Toast.makeText(
                                                     context,
-                                                    context.getString(R.string.h3_burst_follow_parent_done),
+                                                    context.getString(R.string.h3_burst_reapply_parent_done),
                                                     Toast.LENGTH_SHORT
                                                 ).show()
                                             }
@@ -427,9 +426,8 @@ fun BurstWorkspaceModal(
                                             defaultParams = initialDefaults,
                                             workflowId = workflowId
                                         )
-                                        val resolved = projectStore.resolveForEdit(created)
                                         withContext(Dispatchers.Main) {
-                                            currentProject = resolved
+                                            currentProject = created
                                             refreshProjects()
                                             navigateTo(BurstScreen.Editor)
                                         }

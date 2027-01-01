@@ -118,8 +118,50 @@ class BurstHierarchyTest {
         assertEquals("0.6 MP", resolved.defaultParams.resolution)
         assertEquals("series.safetensors", resolved.loras.single().modelName)
         assertEquals(mapOf("k" to "v"), resolved.extras)
-        assertEquals(listOf("s1", "c1", "p1"), resolved.assets.map { it.id })
-        assertEquals(listOf("s1", "c1", "p1"), resolved.publicAssetIds)
+        assertEquals(listOf("c1", "p1"), resolved.assets.map { it.id })
+        assertEquals(listOf("c1", "p1"), resolved.publicAssetIds)
+    }
+
+    @Test
+    fun `chapter assets replace series assets when present and fall back when empty`() {
+        val (projectStore, seriesStore, _) = newStores()
+        val sa = asset("sa")
+        val ca = asset("ca")
+        val sAudio = sh.hnet.comfychair.burst.model.BurstAudio(id = "sau", localUri = "/tmp/sau.mp3", fileName = "sau.mp3")
+        val cAudio = sh.hnet.comfychair.burst.model.BurstAudio(id = "cau", localUri = "/tmp/cau.mp3", fileName = "cau.mp3")
+        val series = seriesStore.createSeries("长篇", workflowId = "wf-s")
+        seriesStore.updateSeries(series.id) {
+            it.copy(
+                assets = listOf(sa),
+                publicAssetIds = listOf("sa"),
+                audios = listOf(sAudio),
+                publicAudioIds = listOf("sau")
+            )
+        }
+        val chWithAssets = seriesStore.addChapter(series.id, "有素材章")!!
+        val chEmpty = seriesStore.addChapter(series.id, "空素材章")!!
+        seriesStore.updateChapter(series.id, chWithAssets.id) {
+            it.copy(
+                assets = listOf(ca),
+                publicAssetIds = listOf("ca"),
+                audios = listOf(cAudio),
+                publicAudioIds = listOf("cau")
+            )
+        }
+
+        // 章节有图/音频：只抄章节的，不叠加剧集的
+        val p1 = projectStore.createProjectInChapter(series.id, chWithAssets.id, name = "项目1")
+        assertEquals(listOf("ca"), p1.assets.map { it.id })
+        assertEquals(listOf("ca"), p1.publicAssetIds)
+        assertEquals(listOf("cau"), p1.audios.map { it.id })
+        assertEquals(listOf("cau"), p1.publicAudioIds)
+
+        // 章节没有图/音频：向上抄剧集的
+        val p2 = projectStore.createProjectInChapter(series.id, chEmpty.id, name = "项目2")
+        assertEquals(listOf("sa"), p2.assets.map { it.id })
+        assertEquals(listOf("sa"), p2.publicAssetIds)
+        assertEquals(listOf("sau"), p2.audios.map { it.id })
+        assertEquals(listOf("sau"), p2.publicAudioIds)
     }
 
     @Test
@@ -191,8 +233,8 @@ class BurstHierarchyTest {
         assertEquals("", detached.chapterId)
         assertEquals("wf-s", detached.workflowId)
         assertEquals(14, detached.defaultParams.durationSeconds)
-        assertEquals(listOf("s1", "c1"), detached.assets.map { it.id })
-        assertEquals(listOf("s1", "c1"), detached.publicAssetIds)
+        assertEquals(listOf("c1"), detached.assets.map { it.id })
+        assertEquals(listOf("c1"), detached.publicAssetIds)
         assertTrue(detached.ownWorkflow)
         assertEquals(BurstResolver.ALL_PARAM_FIELDS, detached.ownParamFields)
         assertFalse(detached.inheritAssets)
@@ -416,71 +458,125 @@ class BurstHierarchyTest {
     }
 
     @Test
-    fun `project created in chapter follows parent and joins chapter end`() {
+    fun `project created in chapter snapshots parent template and joins chapter end`() {
         val (projectStore, seriesStore, _) = newStores()
         val series = seriesStore.createSeries("长篇", workflowId = "wf-s")
+        val sa = asset("sa")
+        seriesStore.updateSeries(series.id) {
+            it.copy(assets = listOf(sa), publicAssetIds = listOf("sa"))
+        }
         val chapter = seriesStore.addChapter(series.id, "第一章")!!
         val p = projectStore.createProjectInChapter(series.id, chapter.id, name = "项目A")
-        assertFalse(p.ownWorkflow)
-        assertTrue(p.inheritAssets)
+        assertTrue(p.ownWorkflow)
+        assertEquals(BurstResolver.ALL_PARAM_FIELDS, p.ownParamFields)
+        assertTrue(p.ownLoras)
+        assertTrue(p.ownExtras)
+        assertFalse(p.inheritAssets)
+        assertFalse(p.inheritAudios)
         assertEquals(1, p.chapterOrder)
-        val resolved = projectStore.resolveForEdit(p)
-        assertEquals("wf-s", resolved.workflowId)
+        assertEquals("wf-s", p.workflowId)
+        assertEquals(listOf("sa"), p.assets.map { it.id })
+        assertEquals(listOf("sa"), p.publicAssetIds)
     }
 
     @Test
-    fun `editor save marks only the changed fields as overridden`() {
+    fun `changing series after project creation leaves existing project untouched until reapplied`() {
         val (projectStore, seriesStore, _) = newStores()
         val series = seriesStore.createSeries(
             "长篇",
             workflowId = "wf-s",
             defaultParams = BurstDefaultParams(durationSeconds = 15, steps = 30)
         )
+        val sa = asset("sa")
+        seriesStore.updateSeries(series.id) {
+            it.copy(assets = listOf(sa), publicAssetIds = listOf("sa"))
+        }
         val chapter = seriesStore.addChapter(series.id, "第一章")!!
         val created = projectStore.createProjectInChapter(series.id, chapter.id, name = "项目A")
-        val effective = projectStore.resolveForEdit(created)
-        assertEquals(15, effective.defaultParams.durationSeconds)
+        assertEquals(15, created.defaultParams.durationSeconds)
+        assertEquals(listOf("sa"), created.publicAssetIds)
 
-        // 只改时长：时长变成本项目覆盖，其它仍跟随
-        val edited = effective.copy(defaultParams = effective.defaultParams.copy(durationSeconds = 6))
-        projectStore.saveEditedProject(edited)
-        val stored = projectStore.loadProject(created.id)!!
-        assertEquals(setOf(BurstResolver.PARAM_DURATION), stored.ownParamFields)
-        assertEquals(6, stored.defaultParams.durationSeconds)
-        assertFalse(stored.ownWorkflow)
-        assertEquals("wf-s", projectStore.resolveForEdit(stored).workflowId)
+        // 剧集换工作流、改参数、换素材：已建好的项目保持原样
+        val sb = asset("sb")
+        seriesStore.updateSeries(series.id) {
+            it.copy(
+                workflowId = "wf-new",
+                defaultParams = BurstDefaultParams(durationSeconds = 6, steps = 12),
+                assets = listOf(sb),
+                publicAssetIds = listOf("sb")
+            )
+        }
+        val reloaded = projectStore.loadProject(created.id)!!
+        assertEquals("wf-s", reloaded.workflowId)
+        assertEquals(15, reloaded.defaultParams.durationSeconds)
+        assertEquals(listOf("sa"), reloaded.publicAssetIds)
 
-        // 恢复跟随：覆盖清空，有效值回到上级
-        val restored = projectStore.restoreFollowParent(created.id)!!
-        assertEquals(15, restored.defaultParams.durationSeconds)
-        assertTrue(projectStore.loadProject(created.id)!!.ownParamFields.isEmpty())
+        // 显式重新套用上级当前配置后才更新，并且依然独立
+        val reapplied = projectStore.reapplyParentTemplate(created.id)!!
+        assertEquals("wf-new", reapplied.workflowId)
+        assertEquals(6, reapplied.defaultParams.durationSeconds)
+        assertEquals(listOf("sb"), reapplied.publicAssetIds)
+        assertFalse(reapplied.inheritAssets)
+        assertTrue(reapplied.ownWorkflow)
     }
 
     @Test
-    fun `inherited assets are not duplicated into the stored project`() {
+    fun `opening a legacy inheriting project snapshots its effective config and assets`() {
         val (projectStore, _, _) = newStores()
         val store2 = projectStore.seriesStore()
-        val series = store2.createSeries("长篇")
+        val series = store2.createSeries("长篇", workflowId = "wf-s")
         val sa = asset("sa")
         store2.updateSeries(series.id) {
             it.copy(assets = listOf(sa), publicAssetIds = listOf("sa"))
         }
         val chapter = store2.addChapter(series.id, "第一章")!!
+        val legacy = projectStore.saveProject(
+            BurstProject(
+                id = "legacy-p",
+                name = "老继承项目",
+                seriesId = series.id,
+                chapterId = chapter.id,
+                chapterOrder = 1,
+                ownWorkflow = false,
+                ownParamFields = emptySet(),
+                ownLoras = false,
+                ownExtras = false,
+                inheritAssets = true,
+                inheritAudios = true
+            )
+        ).let { projectStore.loadProject("legacy-p")!! }
+        assertTrue(BurstResolver.needsOwnSnapshot(legacy))
+
+        val opened = projectStore.openForEdit(legacy.id)!!
+        assertFalse(BurstResolver.needsOwnSnapshot(opened))
+        assertEquals("wf-s", opened.workflowId)
+        assertEquals(listOf("sa"), opened.assets.map { it.id })
+        assertEquals(listOf("sa"), opened.publicAssetIds)
+
+        // 之后剧集清空素材，老项目已经固化，不丢图
+        store2.updateSeries(series.id) { it.copy(assets = emptyList(), publicAssetIds = emptyList()) }
+        val after = projectStore.loadProject(legacy.id)!!
+        assertEquals(listOf("sa"), after.assets.map { it.id })
+        assertEquals(listOf("sa"), after.publicAssetIds)
+    }
+
+    @Test
+    fun `reapplying parent template keeps old assets still referenced by segments`() {
+        val (projectStore, seriesStore, _) = newStores()
+        val sa = asset("sa")
+        val sb = asset("sb")
+        val series = seriesStore.createSeries("长篇")
+        seriesStore.updateSeries(series.id) { it.copy(assets = listOf(sa), publicAssetIds = listOf("sa")) }
+        val chapter = seriesStore.addChapter(series.id, "第一章")!!
         val created = projectStore.createProjectInChapter(series.id, chapter.id, name = "项目A")
-        val effective = projectStore.resolveForEdit(created)
-        assertEquals(listOf("sa"), effective.assets.map { it.id })
-        // 项目自己再加一张
-        val added = effective.copy(
-            assets = effective.assets + asset("own"),
-            publicAssetIds = effective.publicAssetIds + "own"
-        )
-        projectStore.saveEditedProject(added)
-        val stored = projectStore.loadProject(created.id)!!
-        assertEquals(listOf("own"), stored.assets.map { it.id })
-        assertEquals(listOf("own"), stored.publicAssetIds)
-        val resolved = projectStore.resolveForEdit(stored)
-        assertEquals(listOf("sa", "own"), resolved.assets.map { it.id })
-        assertEquals(listOf("sa", "own"), resolved.publicAssetIds)
+        val (withSeg, s1) = projectStore.addSegment(created)
+        projectStore.updateSegment(withSeg, s1.copy(usePublicAssets = false, ownAssetIds = listOf("sa")))
+
+        seriesStore.updateSeries(series.id) { it.copy(assets = listOf(sb), publicAssetIds = listOf("sb")) }
+        val reapplied = projectStore.reapplyParentTemplate(created.id)!!
+        assertEquals(listOf("sb"), reapplied.publicAssetIds)
+        assertTrue(reapplied.assets.any { it.id == "sa" })
+        assertTrue(reapplied.assets.any { it.id == "sb" })
     }
 
     @Test

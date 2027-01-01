@@ -617,6 +617,8 @@ class BurstProjectStore(private val rootDir: File) {
         val lastSeg = project.segments.lastOrNull()
 
         val segment = if (lastSeg != null) {
+            val knownAssets = project.assets.map { it.id }.toSet()
+            val knownAudios = project.audios.map { it.id }.toSet()
             BurstSegment(
                 id = UUID.randomUUID().toString(),
                 name = "",
@@ -626,13 +628,11 @@ class BurstProjectStore(private val rootDir: File) {
                 continuationMode = if (lastSeg.continuationMode == ContinuationMode.MANUAL_VIDEO)
                     ContinuationMode.AUTO_TAIL else lastSeg.continuationMode,
                 manualVideoUri = null,
-                // 新建段默认跟随公共素材；自己加的图不继承，跟着上一段走的只有时长、衔接与 LoRA。
-                usePublicAssets = true,
-                ownAssetIds = emptyList(),
-                // 音频同理：跟随公共音频，段级那条「换个人说话」不往下传，否则新段会莫名其妙
-                // 沿用上一段别人的声音。
-                usePublicAudios = true,
-                ownAudioIds = emptyList(),
+                // 连同上一段的素材与音频设置一起复制，只过滤掉项目里已经删掉的引用。
+                usePublicAssets = lastSeg.usePublicAssets,
+                ownAssetIds = lastSeg.ownAssetIds.filter { it in knownAssets }.distinct(),
+                usePublicAudios = lastSeg.usePublicAudios,
+                ownAudioIds = lastSeg.ownAudioIds.filter { it in knownAudios }.distinct(),
                 loras = lastSeg.loras.map { it.copy(id = UUID.randomUUID().toString()) }
             )
         } else {
@@ -720,84 +720,33 @@ class BurstProjectStore(private val rootDir: File) {
     private fun allTaskSnapshots(): List<BurstTaskSnapshot> =
         runCatching { BurstTaskStore(tasksDir()).listSnapshots() }.getOrDefault(emptyList())
 
-    /** 打开编辑器前把继承结果合成一份普通项目。 */
+    /**
+     * 打开编辑器前读项目：老项目如果还留着动态继承态，先按当前生效值固化到自己名下并落盘，
+     * 之后项目完全独立，不再受剧集或章节后续改动影响。
+     */
+    fun openForEdit(projectId: String): BurstProject? = synchronized(lock) {
+        val loaded = loadProject(projectId) ?: return null
+        if (!BurstResolver.needsOwnSnapshot(loaded)) return loaded
+        val snapped = BurstResolver.snapshotCurrent(loaded, loadSeries())
+        saveProject(snapped)
+        snapped
+    }
+
+    /** 打开编辑器前把继承结果合成一份普通项目（只读，不落盘）。 */
     fun resolveForEdit(project: BurstProject): BurstProject =
         BurstResolver.resolve(project, loadSeries())
 
     /**
-     * 编辑器保存的是「合成后的有效项目」。这里把改动折回存储形态：
-     * 与上次有效值不同的配置才记成本项目覆盖，上级素材不重复写进项目自己的素材表。
+     * 编辑器保存的项目本身就是独立完整的配置与素材；如果遇到还没固化的老项目，一并标为项目自有，
+     * 不再剔除曾经继承过来的素材。
      */
     fun saveEditedProject(incoming: BurstProject): Boolean = synchronized(lock) {
-        val stored = loadProject(incoming.id)
-        if (stored == null || stored.chapterId.isBlank() || stored.seriesId.isBlank()) {
-            saveProject(incoming)
-            return true
+        val toSave = if (incoming.chapterId.isNotBlank() && incoming.seriesId.isNotBlank()) {
+            BurstResolver.ownEverything(incoming)
+        } else {
+            incoming
         }
-        val seriesList = loadSeries()
-        val s = BurstResolver.findSeries(seriesList, stored.seriesId)
-        val c = BurstResolver.findChapter(s, stored.chapterId)
-        if (s == null || c == null) {
-            saveProject(incoming)
-            return true
-        }
-        val parent = BurstResolver.parentOf(s, c)
-        val old = BurstResolver.resolve(stored, seriesList)
-
-        var next = stored.copy(
-            name = incoming.name,
-            segments = incoming.segments,
-            declarationAuto = incoming.declarationAuto,
-            archived = incoming.archived,
-            coverAssetId = incoming.coverAssetId,
-            chapterOrder = incoming.chapterOrder,
-            manualStartNumber = incoming.manualStartNumber
-        )
-
-        if (incoming.workflowId != old.workflowId) {
-            next = next.copy(ownWorkflow = true, workflowId = incoming.workflowId)
-        }
-
-        val ownFields = next.ownParamFields.toMutableSet()
-        var params = next.defaultParams
-        if (incoming.defaultParams.durationSeconds != old.defaultParams.durationSeconds) {
-            ownFields.add(BurstResolver.PARAM_DURATION)
-            params = params.copy(durationSeconds = incoming.defaultParams.durationSeconds)
-        }
-        if (incoming.defaultParams.steps != old.defaultParams.steps) {
-            ownFields.add(BurstResolver.PARAM_STEPS)
-            params = params.copy(steps = incoming.defaultParams.steps)
-        }
-        if (incoming.defaultParams.aspect != old.defaultParams.aspect) {
-            ownFields.add(BurstResolver.PARAM_ASPECT)
-            params = params.copy(aspect = incoming.defaultParams.aspect)
-        }
-        if (incoming.defaultParams.resolution != old.defaultParams.resolution) {
-            ownFields.add(BurstResolver.PARAM_RESOLUTION)
-            params = params.copy(resolution = incoming.defaultParams.resolution)
-        }
-        next = next.copy(defaultParams = params, ownParamFields = ownFields)
-
-        if (incoming.loras != old.loras) {
-            next = next.copy(ownLoras = true, loras = incoming.loras)
-        }
-        if (incoming.extras != old.extras) {
-            next = next.copy(ownExtras = true, extras = incoming.extras)
-        }
-
-        // 上级素材只借用，不写进项目自己的素材表；项目自己加的图仍留在项目里。
-        val inheritedAssetIds = if (stored.inheritAssets) parent.assets.map { it.id }.toSet() else emptySet()
-        next = next.copy(
-            assets = incoming.assets.filterNot { it.id in inheritedAssetIds },
-            publicAssetIds = incoming.publicAssetIds.filterNot { it in inheritedAssetIds }
-        )
-        val inheritedAudioIds = if (stored.inheritAudios) parent.audios.map { it.id }.toSet() else emptySet()
-        next = next.copy(
-            audios = incoming.audios.filterNot { it.id in inheritedAudioIds },
-            publicAudioIds = incoming.publicAudioIds.filterNot { it in inheritedAudioIds }
-        )
-
-        saveProject(next)
+        saveProject(toSave)
         true
     }
 
@@ -879,7 +828,7 @@ class BurstProjectStore(private val rootDir: File) {
         return null
     }
 
-    /** 在章节里新建项目：默认全部跟随上级，排在章节末尾。 */
+    /** 在章节里新建项目：把剧集/章节当前模板完整抄一份存到项目名下，排在章节末尾，之后项目完全独立。 */
     fun createProjectInChapter(
         seriesId: String,
         chapterId: String,
@@ -889,11 +838,12 @@ class BurstProjectStore(private val rootDir: File) {
     ): BurstProject = synchronized(lock) {
         val order = BurstNumbering.nextOrder(listProjects(), chapterId)
         val created = createBlankProject(name = name, defaultParams = defaultParams, workflowId = workflowId)
-        val updated = BurstResolver.inheritingDefaults(created).copy(
+        val attached = created.copy(
             seriesId = seriesId,
             chapterId = chapterId,
             chapterOrder = order
         )
+        val updated = BurstResolver.applyParentTemplate(attached, loadSeries())
         saveProject(updated)
         updated
     }
@@ -1051,14 +1001,20 @@ class BurstProjectStore(private val rootDir: File) {
         seriesStore().deleteSeries(seriesId)
     }
 
-    /** 编辑器里「恢复跟随上级」：重置覆盖标记，重新合成有效项目。 */
-    fun restoreFollowParent(projectId: String): BurstProject? = synchronized(lock) {
+    /**
+     * 重新套用上级当前配置：把所属剧集/章节当前的模板和公共素材抄一份覆盖本项目，
+     * 覆盖完本项目依然独立，不会因为上级后续改动再跟着变。
+     */
+    fun reapplyParentTemplate(projectId: String): BurstProject? = synchronized(lock) {
         val p = loadProject(projectId) ?: return null
-        if (p.chapterId.isBlank()) return p
-        val updated = BurstResolver.followParent(p)
+        if (p.chapterId.isBlank() || p.seriesId.isBlank()) return p
+        val updated = BurstResolver.applyParentTemplate(p, loadSeries())
         saveProject(updated)
-        BurstResolver.resolve(updated, loadSeries())
+        updated
     }
+
+    /** 兼容旧调用名，等价于 [reapplyParentTemplate]。 */
+    fun restoreFollowParent(projectId: String): BurstProject? = reapplyParentTemplate(projectId)
 
     private fun BurstProject.toSummary() = BurstProjectSummary(
         id = id,
